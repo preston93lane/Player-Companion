@@ -45,7 +45,7 @@
 .hero { background: linear-gradient(var(--band), var(--band-low)); color: var(--on-band); border-bottom: 2px solid var(--gilt); padding: 0 max(16px, calc(50vw - 574px)) 16px }
 .who h1 { font-size: 42px } .who p { margin: 4px 0 14px } .hint { margin: 10px 0 0; font-size: 16px }
 .hero .main { background: none; border-color: currentColor; color: inherit }
-.hero .tile { background: rgb(0 0 0 / .24); border-color: rgb(247 236 230 / .28); color: inherit } .hero :focus-visible { outline-color: var(--on-band) }
+.hero .tile { background: rgb(0 0 0 / .24); border-color: rgb(240 222 170 / .28); color: inherit } .hero :focus-visible { outline-color: var(--on-band) }
 .tiles, .abs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
 .tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px }
 .abs .tile { border-radius: 5px 5px 0 0; border-bottom: 0 } .save { width: 100%; border: 1px solid var(--line); background: none; border-radius: 0 0 5px 5px; min-height: 44px; padding: 0 }
