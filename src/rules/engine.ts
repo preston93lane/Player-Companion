@@ -1,7 +1,7 @@
 // Works out every number on the sheet from the player's choices, and keeps the reasons.
 import { ABILITIES, BG_PACKS, CLASS, GIST, SKILLS, FEAT_LINE, abName, type Ab, type Pack } from './meta'
 import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, METAMAGIC, SPECIES, SPELL, TRAIT, WEAPON, type Armor, type Trait, type Weapon } from './data'
-import type { Character } from './character'
+import type { Character, Worn } from './character'
 
 export type Why = { label: string; n: number }
 export type Scored = { value: number; why: Why[]; note?: string }
@@ -120,6 +120,39 @@ export function readySpells(c: Character): Ready[] {
 
 // ---------------------------------------------------------------- gear
 export const packs = (c: Character): [Pack | undefined, Pack | undefined] => [CLASS[c.classId]?.packs[c.gear.classPack], c.gear.bgPack ? undefined : BG_PACKS[c.background]]
+const isShield = (id = '') => ARMOR.get(id)?.kind === 'shield'
+const isSuit = (id = '') => ARMOR.has(id) && !isShield(id)
+const hands = (id = '') => isShield(id) ? 1 : WEAPON.has(id) ? (WEAPON.get(id)!.props.includes('two-handed') ? 2 : 1) : 0
+/** What the character is wearing and holding. Until the player swaps something, we dress them sensibly. */
+export function equipped(c: Character): Worn[] {
+  if (c.gear.equipped) return c.gear.equipped
+  const own = gearIds(c)
+  const dex = mod(abilities(c).dex.value), worth = (a: Armor) => a.base + (a.kind === 'heavy' ? 0 : a.kind === 'medium' ? Math.min(dex, 2) : dex)
+  const suits = own.filter(isSuit).map(i => ARMOR.get(i)!).filter(a => canUseArmor(c, a.kind)).sort((a, b) => worth(b) - worth(a))
+  const bare = Math.max(...bareWays(c).map(w => sum(w.why).value)), out = suits[0] && worth(suits[0]) >= bare ? [suits[0].id] : []
+  const arms = own.filter(i => WEAPON.has(i)), first = arms.find(i => canUseWeapon(c, WEAPON.get(i)!)) ?? arms[0], light = (i: string) => WEAPON.get(i)!.props.includes('light') && !WEAPON.get(i)!.ranged
+  if (first) out.push(first)
+  if (c.classId !== 'monk' && canUseArmor(c, 'shield') && own.includes('shield') && (!first || hands(first) === 1)) out.push('shield')
+  else if (first && light(first)) { const other = arms.find(i => i !== first && light(i)); if (other) out.push(other) }
+  return out.map(id => ({ id }))
+}
+/** Put something on or take it off. Anything that no longer fits in two hands is put away, longest-held first. */
+export function swapGear(c: Character, id: string): Character {
+  let on = equipped(c)
+  if (on.some(w => w.id === id)) on = on.filter(w => w.id !== id)
+  else {
+    if (isSuit(id)) on = on.filter(w => !isSuit(w.id))
+    on = [...on, { id }]
+    while (on.reduce((n, w) => n + hands(w.id), 0) > 2) { const drop = on.find(w => hands(w.id) && w.id !== id)!; on = on.filter(w => w !== drop) }
+  }
+  return { ...c, gear: { ...c.gear, equipped: on } }
+}
+/** Take off anything the character no longer owns, such as after choosing a different starting kit. */
+export function tidyGear(c: Character): Character {
+  const own = gearIds(c), on = c.gear.equipped
+  return !on || on.every(w => own.includes(w.id!)) ? c : { ...c, gear: { ...c.gear, equipped: on.filter(w => own.includes(w.id!)) } }
+}
+export const freeHands = (c: Character) => Math.max(0, 2 - equipped(c).reduce((n, w) => n + hands(w.id), 0))
 /** A kit as people read it: "8 javelins" rather than "Javelin, 8 javelins". */
 export const packItems = (p: Pack) => [...p.ids.filter(i => !p.also.includes(`${i}s`)).map(i => ARMOR.get(i)?.name ?? WEAPON.get(i)!.name), ...p.also.split(', ').filter(Boolean)]
 export const gearIds = (c: Character) => [...new Set([...packs(c).flatMap(p => p?.ids ?? []), ...c.gear.extra])]
@@ -132,26 +165,35 @@ export function canUseWeapon(c: Character, w: Weapon) {
   const m = CLASS[c.classId].martial
   return m === 'all' || (m === 'light' && w.props.includes('light')) || (m === 'finesse' && (w.props.includes('finesse') || w.props.includes('light')))
 }
+type Way = { why: Why[]; wearing?: Armor; noShield?: boolean }
+/** The ways to work out Armor Class with no armor on. */
+function bareWays(c: Character): Way[] {
+  const ab = abilities(c), dex = { label: 'Dexterity', n: mod(ab.dex.value) }, ways: Way[] = [{ why: [{ label: 'No armor', n: 10 }, dex] }]
+  if (c.classId === 'barbarian') ways.push({ why: [{ label: 'Unarmored Defense', n: 10 }, dex, { label: 'Constitution', n: mod(ab.con.value) }] })
+  if (c.classId === 'monk') ways.push({ noShield: true, why: [{ label: 'Unarmored Defense', n: 10 }, dex, { label: 'Wisdom', n: mod(ab.wis.value) }] })
+  if (subclassId(c) === 'draconic-sorcery') ways.push({ why: [{ label: 'Draconic Resilience', n: 10 }, dex, { label: 'Charisma', n: mod(ab.cha.value) }] })
+  return ways
+}
 export function armorClass(c: Character): Scored & { wearing?: Armor; shield: boolean } {
-  const ab = abilities(c), dex = mod(ab.dex.value), gear = gearIds(c).map(i => ARMOR.get(i)).filter(Boolean) as Armor[]
-  const shield = gear.some(a => a.kind === 'shield') && canUseArmor(c, 'shield')
-  type Way = { why: Why[]; wearing?: Armor; noShield?: boolean }
-  const ways: Way[] = [{ why: [{ label: 'No armor', n: 10 }, { label: 'Dexterity', n: dex }] }]
-  if (c.classId === 'barbarian') ways.push({ why: [{ label: 'Unarmored Defense', n: 10 }, { label: 'Dexterity', n: dex }, { label: 'Constitution', n: mod(ab.con.value) }] })
-  if (c.classId === 'monk') ways.push({ noShield: true, why: [{ label: 'Unarmored Defense', n: 10 }, { label: 'Dexterity', n: dex }, { label: 'Wisdom', n: mod(ab.wis.value) }] })
-  if (subclassId(c) === 'draconic-sorcery') ways.push({ why: [{ label: 'Draconic Resilience', n: 10 }, { label: 'Dexterity', n: dex }, { label: 'Charisma', n: mod(ab.cha.value) }] })
-  for (const a of gear) if (a.kind !== 'shield' && canUseArmor(c, a.kind)) {
+  const dex = mod(abilities(c).dex.value), on = equipped(c), guard = on.find(w => isShield(w.id)), held = !!guard, shield = held && canUseArmor(c, 'shield'), suit = on.find(w => isSuit(w.id)), a = ARMOR.get(suit?.id ?? '')
+  let ways = bareWays(c).filter(w => !(w.noShield && held))
+  if (a) {
     const why = [{ label: a.name, n: a.base }]
+    if (suit!.bonus) why.push({ label: suit!.name ?? 'Magic armor', n: suit!.bonus })
     if (a.kind === 'light') why.push({ label: 'Dexterity', n: dex })
     if (a.kind === 'medium') why.push({ label: dex > 2 ? 'Dexterity (2 at most in medium armor)' : 'Dexterity', n: Math.min(dex, 2) })
     if (hasFeat(c, 'defense')) why.push({ label: 'Defense', n: 1 })
-    ways.push({ why, wearing: a })
+    ways = [{ why, wearing: a }]
   }
-  const scored = ways.map(w => { const s = shield && !w.noShield; return { ...sum(s ? [...w.why, { label: 'Shield', n: 2 }] : w.why), wearing: w.wearing, shield: s } })
-  const best = scored.reduce((a, b) => b.value > a.value ? b : a)
-  best.note = best.shield ? 'Take off 2 when you put the shield away to use both hands.' : undefined
-  const mage = 13 + dex + (shield ? 2 : 0)
-  if (!best.wearing && mage > best.value && readySpells(c).some(s => s.id === 'mage-armor')) best.note = `Cast Mage Armor and this becomes ${mage} for 8 hours.`
+  const more: Why[] = shield ? [{ label: 'Shield', n: 2 }] : []
+  if (shield && guard!.bonus) more.push({ label: guard!.name ?? 'Magic shield', n: guard!.bonus })
+  for (const w of on) if (w.ac) more.push({ label: w.name ?? 'Magic item', n: w.ac })
+  const best = ways.map(w => ({ ...sum([...w.why, ...more]), wearing: w.wearing, shield: held })).reduce((x, y) => y.value > x.value ? y : x)
+  const mage = 13 + dex + more.reduce((n, w) => n + w.n, 0), notes: string[] = []
+  if (a && !canUseArmor(c, a.kind)) notes.push(`You are not trained in ${a.name.toLowerCase()}. You can't cast spells in it, and anything using Strength or Dexterity has Disadvantage.`)
+  if (held && !shield) notes.push('You are not trained with shields, so yours adds nothing.')
+  if (!a && mage > best.value && readySpells(c).some(s => s.id === 'mage-armor')) notes.push(`Cast Mage Armor and this becomes ${mage} for 8 hours.`)
+  best.note = notes.join(' ') || undefined
   return best
 }
 
@@ -189,6 +231,7 @@ export function save(c: Character, a: Ab): Scored & { trained: boolean } {
   const trained = D.classes[c.classId].saves.includes(a) || (c.classId === 'rogue' && c.level >= 15 && (a === 'wis' || a === 'cha')) || (c.classId === 'monk' && c.level >= 14)
   if (trained) why.push({ label: 'Proficiency', n: prof(c.level) })
   if (c.classId === 'paladin' && c.level >= 6) why.push({ label: 'Aura of Protection', n: Math.max(1, mod(ab.cha.value)) })
+  for (const w of equipped(c)) if (w.saves) why.push({ label: w.name ?? 'Magic item', n: w.saves })
   const t = new Set(traitList(c).map(t => t.id)), notes: string[] = []
   if (c.classId === 'barbarian' && c.level >= 2 && a === 'dex') notes.push('Advantage, from Danger Sense.')
   if (t.has('gnomish-cunning') && ['int', 'wis', 'cha'].includes(a)) notes.push('Advantage, from Gnomish Cunning.')
@@ -215,13 +258,14 @@ export function casting(c: Character, ab = CLASS[c.classId]?.cast): { ab: Ab; dc
 }
 export const slots = (c: Character) => row(c).slots.map((n, i) => ({ lv: i + 1, n })).filter(s => s.n)
 
-export type Attack = { id: string; name: string; hit?: Scored; dc?: string; dmg: string; why: Why[]; range: string; mastery?: string; note?: string }
+export type Attack = { id: string; key: string; name: string; hit?: Scored; dc?: string; dmg: string; range: string; mastery?: string; note?: string }
 export function attacks(c: Character): Attack[] {
   const ab = abilities(c), p = prof(c.level), out: Attack[] = [], M = (a: Ab) => mod(ab[a].value), inv = invocations(c)
   const mastered = new Set(Object.keys(c.picks).filter(k => k.startsWith('mastery:')).flatMap(k => c.picks[k])), die = c.classId === 'monk' ? row(c).res.martial_arts_die : 0
   const plus = (n: number) => n ? ` ${n < 0 ? '−' : '+'} ${Math.abs(n)}` : ''
-  const armed = gearIds(c).map(i => WEAPON.get(i)).filter(Boolean) as Weapon[]
-  for (const w of armed) {
+  const lone = freeHands(c) > 0, armed = equipped(c).filter(x => WEAPON.has(x.id ?? ''))
+  armed.forEach((held, i) => {
+    const w = WEAPON.get(held.id!)!, magic = held.bonus ?? 0
     const monk = die > 0 && !w.ranged && (!w.martial || w.props.includes('light')), blade = inv.includes('pact-of-the-blade') && !w.ranged
     const can: Ab[] = w.ranged ? ['dex'] : ['str']
     if (w.props.includes('finesse')) can.push(w.ranged ? 'str' : 'dex')
@@ -229,16 +273,18 @@ export function attacks(c: Character): Attack[] {
     const a = can.reduce((x, y) => M(y) > M(x) ? y : x), why = [{ label: abName(a), n: M(a) }]
     if (canUseWeapon(c, w) || blade) why.push({ label: 'Proficiency', n: p })
     if (w.ranged && hasFeat(c, 'archery')) why.push({ label: 'Archery', n: 2 })
-    const size = +(w.dice.split('d')[1] ?? 0), dice = monk && die > size ? `1d${die}` : w.dice
+    if (magic) why.push({ label: held.name ?? 'Magic weapon', n: magic })
+    const both = !!w.two && lone, base = both ? w.two : w.dice, size = +(base.split('d')[1] ?? 0), dice = monk && die > size ? `1d${die}` : base
     const notes = []
-    if (w.two) notes.push(`${w.two}${plus(M(a))} in two hands`)
+    if (both && dice === w.two) notes.push(`${w.dice}${plus(M(a) + magic)} if your other hand is busy`)
+    else if (w.two && !both) notes.push(`${w.two}${plus(M(a) + magic)} with your other hand free`)
     if (w.props.includes('light')) notes.push('Light: attack with a second light weapon as a bonus action')
     if (w.props.includes('two-handed')) notes.push('Needs both hands')
     if (!canUseWeapon(c, w) && !blade) notes.push('You are not trained with this')
-    out.push({ id: w.id, name: w.name, hit: sum(why), dmg: `${dice}${plus(M(a))} ${w.type.toLowerCase()}`, why: [{ label: abName(a), n: M(a) }], range: w.range === '5' ? (w.props.includes('reach') ? '10 ft' : '5 ft') : `${w.range} ft`, mastery: mastered.has(w.id) ? w.mastery : undefined, note: notes.join('. ') || undefined })
-  }
+    out.push({ id: w.id, key: `${w.id}-${i}`, name: held.name ?? w.name, hit: sum(why), dmg: `${dice}${plus(M(a) + magic)} ${w.type.toLowerCase()}`, range: w.range === '5' ? (w.props.includes('reach') ? '10 ft' : '5 ft') : `${w.range} ft`, mastery: mastered.has(w.id) ? w.mastery : undefined, note: notes.join('. ') || undefined })
+  })
   const fist: Ab = die && M('dex') > M('str') ? 'dex' : 'str'
-  out.push({ id: 'unarmed', name: 'Unarmed strike', hit: sum([{ label: abName(fist), n: M(fist) }, { label: 'Proficiency', n: p }]), dmg: die ? `1d${die}${plus(M(fist))} bludgeoning` : `${Math.max(0, 1 + M(fist))} bludgeoning`, why: [], range: '5 ft', note: 'Or grapple or shove instead of damage' })
+  out.push({ id: 'unarmed', key: 'unarmed', name: 'Unarmed strike', hit: sum([{ label: abName(fist), n: M(fist) }, { label: 'Proficiency', n: p }]), dmg: die ? `1d${die}${plus(M(fist))} bludgeoning` : `${Math.max(0, 1 + M(fist))} bludgeoning`, range: '5 ft', note: 'Or grapple or shove instead of damage' })
   const step = c.level >= 17 ? 4 : c.level >= 11 ? 3 : c.level >= 5 ? 2 : 1
   for (const r of readySpells(c)) {
     const s = SPELL.get(r.id)!
@@ -247,7 +293,7 @@ export function attacks(c: Character): Attack[] {
     let add = 0; const mine = r.from === D.classes[c.classId].name
     if (inv.includes('agonizing-blast') && got(c, 'inv:agonizing-blast')[0] === s.id) add += M('cha')
     if (mine && got(c, 'strikes')[0] === 'cantrip') add += M('wis')
-    out.push({ id: s.id, name: s.name, hit: s.atk ? k.hit : undefined, dc: s.save ? `${abName(s.save)} save, DC ${k.dc.value}` : undefined, dmg: `${beams ? s.dice : s.dice.replace(/^1/, String(step))}${plus(add)} ${(s.dtype[0] ?? '').toLowerCase()}`.trim(), why: [], range: s.range, note: beams ? `${step} beams, roll to hit for each` : undefined })
+    out.push({ id: s.id, key: s.id, name: s.name, hit: s.atk ? k.hit : undefined, dc: s.save ? `${abName(s.save)} save, DC ${k.dc.value}` : undefined, dmg: `${beams ? s.dice : s.dice.replace(/^1/, String(step))}${plus(add)} ${(s.dtype[0] ?? '').toLowerCase()}`.trim(), range: s.range, note: beams ? `${step} beams, roll to hit for each` : undefined })
   }
   return out
 }

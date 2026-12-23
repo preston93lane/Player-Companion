@@ -3,7 +3,7 @@ import { blank, type Character } from '../src/rules/character'
 import { autofill, choices, prune, status } from '../src/rules/choices'
 import { ALL_BACKGROUNDS, ALL_SPECIES, arrayFor } from './helpers'
 import { D, SPELL } from '../src/rules/data'
-import { abilities, armorClass, attacks, casting, features, gains, hitPoints, initiative, readySpells, resources, save, skill, slots, speed } from '../src/rules/engine'
+import { abilities, armorClass, attacks, casting, equipped, features, freeHands, gains, hitPoints, initiative, readySpells, resources, save, skill, slots, speed, swapGear } from '../src/rules/engine'
 import { CLASS, GIST } from '../src/rules/meta'
 
 const made = new Map<string, Character>()
@@ -88,7 +88,7 @@ describe('numbers worked out by hand', () => {
   })
   it('monk walks past heavier options and grows a bigger die', () => {
     const c = make('monk', 5)
-    expect(attacks(c).find(a => a.id === 'dagger')!.dmg).toMatch(/^1d8/)
+    expect(attacks(swapGear(c, 'dagger')).find(a => a.id === 'dagger')!.dmg).toMatch(/^1d8/)
     expect(armorClass(c).shield).toBe(false)
     expect(speed(c).value).toBe(40)
   })
@@ -124,6 +124,59 @@ describe('numbers worked out by hand', () => {
     expect(at('druid', 5).has('fireball')).toBe(true)
     expect(at('paladin', 5).has('find-steed')).toBe(true)
     expect(at('sorcerer', 9).has('summon-dragon')).toBe(true)
+  })
+})
+
+describe('equipped gear', () => {
+  const worn = (c: Character) => equipped(c).map(w => w.id)
+  const ids = (c: Character) => attacks(c).filter(a => a.range && a.id !== 'unarmed').map(a => a.id)
+  it('dresses you sensibly before you touch anything', () => {
+    expect(worn(make('paladin', 1))).toEqual(['chain-mail', 'longsword', 'shield'])
+    expect(worn(make('monk', 1))).not.toContain('shield')
+  })
+  it('AC follows armor and shield', () => {
+    const c = make('paladin', 1)
+    expect(armorClass(c).value).toBe(18)
+    expect(armorClass(swapGear(c, 'shield')).value).toBe(16)
+    expect(armorClass(swapGear(swapGear(c, 'shield'), 'chain-mail')).value).toBe(10)
+  })
+  it('only what you hold can attack, and two hands are the limit', () => {
+    const c = make('paladin', 1, { gear: { classPack: 0, bgPack: 0, extra: ['greatsword'] } })
+    expect(ids(c)).toEqual(['longsword'])
+    const big = swapGear(c, 'greatsword')
+    expect(ids(big)).toEqual(['greatsword'])
+    expect(worn(big)).toEqual(['chain-mail', 'greatsword'])
+    expect(armorClass(big).value).toBe(16)
+    expect(freeHands(big)).toBe(0)
+  })
+  it('a versatile weapon hits harder with a free hand', () => {
+    const c = make('paladin', 1), dmg = (x: Character) => attacks(x).find(a => a.id === 'longsword')!.dmg
+    expect(dmg(c)).toMatch(/^1d8/); expect(dmg(swapGear(c, 'shield'))).toMatch(/^1d10/)
+  })
+  it('a shield or armor turns off the monk bonuses, and untrained armor warns', () => {
+    const m = make('monk', 5, { gear: { classPack: 0, bgPack: 0, extra: ['shield', 'chain-mail'] } })
+    const s = swapGear(m, 'shield')
+    expect(speed(m).value - speed(s).value).toBe(10)
+    expect(armorClass(s).why.some(w => w.label === 'Wisdom' || w.label === 'Shield')).toBe(false)
+    expect(armorClass(swapGear(m, 'chain-mail')).note).toContain('not trained')
+  })
+  it('magic items from a live bag, and two of the same weapon', () => {
+    const p = make('paladin', 1), c = { ...p, gear: { ...p.gear, equipped: [{ id: 'plate-armor', bonus: 1 }, { id: 'longsword', name: 'Longsword (+1)', bonus: 1 }, { id: 'longsword' }, { name: 'Ring of Protection', ac: 1, saves: 1 }] } }
+    expect(armorClass(c).value).toBe(20)
+    expect(armorClass(c).why.at(-1)).toEqual({ label: 'Ring of Protection', n: 1 })
+    expect(save(c, 'int').value - save(p, 'int').value).toBe(1)
+    const [a, b] = attacks(c)
+    expect([a.name, b.name, a.hit!.value - b.hit!.value]).toEqual(['Longsword (+1)', 'Longsword', 1])
+    expect(a.key).not.toBe(b.key)
+    expect([a.dmg, b.dmg]).toEqual(['1d8 + 4 slashing', '1d8 + 3 slashing'])
+  })
+  it('an empty list means nothing equipped', () => {
+    const p = make('paladin', 1), c = { ...p, gear: { ...p.gear, equipped: [] } }
+    expect(armorClass(c).value).toBe(10); expect(attacks(c)[0].id).toBe('unarmed')
+  })
+  it('gear you no longer own comes off', () => {
+    const c = swapGear(make('paladin', 1, { gear: { classPack: 0, bgPack: 0, extra: ['greatsword'] } }), 'greatsword')
+    expect(worn(prune({ ...c, gear: { ...c.gear, extra: [] } }))).toEqual(['chain-mail'])
   })
 })
 

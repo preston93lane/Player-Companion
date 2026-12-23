@@ -1,6 +1,8 @@
 import type { Ab } from './meta'
 export type Scores = Record<Ab, number>
 export type Entry = { name: string; text: string; uses?: number }
+/** One thing worn or held. `id` is an SRD weapon or armor. `bonus` is a magic weapon's or armor's plus; `ac` and `saves` are for things like a Ring of Protection. */
+export type Worn = { id?: string; name?: string; bonus?: number; ac?: number; saves?: number }
 /** Everything the player decided. Every number on the sheet is worked out from this. */
 export type Character = {
   id: string; name: string; classId: string; level: number
@@ -10,7 +12,7 @@ export type Character = {
   notes: Record<string, Entry[]>                 // content typed in from the player's own books
   own: { species: string; speed: number; traits: string[]; background: string }
   hp: Record<number, number>                     // rolled hit points by level; missing means the average
-  gear: { classPack: number; bgPack: number; extra: string[] }
+  gear: { classPack: number; bgPack: number; extra: string[]; equipped?: Worn[] }     // equipped: missing means our suggestion, empty means nothing
   before?: string                                // the character as it was before the last level up
 }
 export const blank = (): Character => ({

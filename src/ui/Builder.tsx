@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import type { Character } from '../rules/character'
 import { autofill, choices, got, prune, status, suggest, type Choice } from '../rules/choices'
 import { ARMOR, BACKGROUND, D, FEAT, WEAPON } from '../rules/data'
-import { armorClass, bgName, className, features, gearIds, hitPoints, mod, packItems, sign, speciesName, speed, subName } from '../rules/engine'
+import { armorClass, bgName, className, features, gearIds, hitPoints, mod, packItems, sign, speciesName, speed, subName, tidyGear } from '../rules/engine'
 import { ABILITIES, BG_LINE, BG_PACKS, CLASS, SKILLS, SPECIES_LINE, abName, type Ab } from '../rules/meta'
-import { MapStrip, Rules, Step } from './bits'
+import { MapStrip, Rules, Section, Step } from './bits'
 import { Bump, Question, Row, Write } from './Question'
 
 export type StepId = { id: string; room: string; q?: Choice }
@@ -122,7 +122,8 @@ export function Num({ id, label, value, min, max, set }: { id: string; label: st
   useEffect(() => setT(String(value)), [value])
   return <input id={'num-' + id} className="num" type="number" inputMode="numeric" aria-label={label} min={min} max={max} value={t} onFocus={e => e.target.select()} onChange={e => { setT(e.target.value); const n = +e.target.value; if (Number.isInteger(n) && n >= min && n <= max) set(n) }} onBlur={() => setT(String(value))} />
 }
-export function Gear({ c, set }: { c: Character; set: (c: Character) => void }) {
+export function Gear({ c, set: save }: { c: Character; set: (c: Character) => void }) {
+  const set = (n: Character) => save(tidyGear(n))
   const [find, setFind] = useState(''), bg = BG_PACKS[c.background], have = gearIds(c), f = find.trim().toLowerCase()
   const nameOf = (i: string) => ARMOR.get(i)?.name ?? WEAPON.get(i)?.name ?? i
   const all = [...D.armor.map(a => ({ id: a.id, name: a.name, line: a.kind === 'shield' ? '+2 Armor Class' : `Armor ${a.base}, ${a.kind}` })), ...D.weapons.map(w => ({ id: w.id, name: w.name, line: `${w.dice} ${w.type.toLowerCase()}` }))]
@@ -133,7 +134,7 @@ export function Gear({ c, set }: { c: Character; set: (c: Character) => void }) 
     {c.gear.extra.length > 0 && <div className="tally">{c.gear.extra.map(i => <button key={i} className="chip" aria-label={`Remove ${nameOf(i)}`} onClick={() => set({ ...c, gear: { ...c.gear, extra: c.gear.extra.filter(x => x !== i) } })}>{nameOf(i)}<span aria-hidden>×</span></button>)}</div>}
     <input type="search" id="gearfind" aria-label="Search weapons and armor" placeholder="Search weapons and armor" value={find} onChange={e => setFind(e.target.value)} />
     {f && <ul className="opts">{all.filter(a => a.name.toLowerCase().includes(f)).map(a => <Row key={a.id} multi on={have.includes(a.id)} o={{ ...a, off: have.includes(a.id) && !c.gear.extra.includes(a.id) ? 'Already in your kit' : undefined }} tap={() => { set({ ...c, gear: { ...c.gear, extra: c.gear.extra.includes(a.id) ? c.gear.extra.filter(x => x !== a.id) : [...c.gear.extra, a.id] } }) }} />)}</ul>}
-    <p className="help">Your best armor goes on by itself, and your weapons show up as attacks.</p>
+    <p className="help">You can swap what you wear and hold at any time on the sheet.</p>
   </section>
 }
 function Finish({ c, set, go, open }: { c: Character; set: (c: Character) => void; go: (s: string) => void; open?: StepId }) {
@@ -142,7 +143,7 @@ function Finish({ c, set, go, open }: { c: Character; set: (c: Character) => voi
     <label className="field">Name<input id="name" value={c.name} onChange={e => set({ ...c, name: e.target.value })} autoComplete="off" /></label>
     <p>Level {c.level} {speciesName(c).toLowerCase()} {className(c).toLowerCase()}{subName(c) && `, ${subName(c)}`}. {bgName(c)} background.</p>
     {open?.q && <button className="quiet wide" onClick={() => go(open.id)}>Still open: {open.q.title}</button>}
-    <h2>What you can do</h2><ul className="plainlist">{f.slice(0, 8).map(x => <li key={x.id}><b>{x.name}</b><br />{x.line}</li>)}</ul>{f.length > 8 && <p className="help">And {f.length - 8} more on the sheet.</p>}
+    <Section title="What you can do"><ul className="plainlist">{f.slice(0, 8).map(x => <li key={x.id}><b>{x.name}</b><br />{x.line}</li>)}</ul>{f.length > 8 && <p className="help">And {f.length - 8} more on the sheet.</p>}</Section>
   </section>
 }
 export { Rules }

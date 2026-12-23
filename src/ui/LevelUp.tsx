@@ -3,7 +3,7 @@ import type { Character } from '../rules/character'
 import { choices, prune, status } from '../rules/choices'
 import { D } from '../rules/data'
 import { abilities, attacks, casting, className, gains, hitPoints, mod, prof, sign, slots, speed, subclassId, armorClass } from '../rules/engine'
-import { MapStrip, Rules } from './bits'
+import { MapStrip, Rules, Section } from './bits'
 import { Question } from './Question'
 import { Num, usePrefill } from './Builder'
 
@@ -15,8 +15,8 @@ export function changes(a: Character, b: Character): [string, string, string][] 
   add('Spell save DC', casting(a)?.dc.value ?? 0, casting(b)?.dc.value ?? 0)
   const sl = (c: Character) => new Map(slots(c).map(s => [s.lv, s.n])), x = sl(a), y = sl(b)
   for (let i = 1; i < 10; i++) add(`Level ${i} spell slots`, x.get(i) ?? 0, y.get(i) ?? 0)
-  const was = new Map(attacks(a).map(k => [k.id, k]))
-  for (const k of attacks(b)) { const o = was.get(k.id); if (o && k.id !== 'unarmed') { if (o.hit && k.hit) add(`${k.name} to hit`, sign(o.hit.value), sign(k.hit.value)); add(`${k.name} damage`, o.dmg, k.dmg) } }
+  const was = new Map(attacks(a).map(k => [k.key, k]))
+  for (const k of attacks(b)) { const o = was.get(k.key); if (o && k.id !== 'unarmed') { if (o.hit && k.hit) add(`${k.name} to hit`, sign(o.hit.value), sign(k.hit.value)); add(`${k.name} damage`, o.dmg, k.dmg) } }
   const ra = D.classes[a.classId].table[a.level - 1].res, rb = D.classes[b.classId].table[b.level - 1].res
   add('Sneak Attack dice', ra.sneak_attack ?? 0, rb.sneak_attack ?? 0); add('Rage damage', ra.rage_damage_bonus ?? 0, rb.rage_damage_bonus ?? 0)
   return out
@@ -38,12 +38,12 @@ export function LevelUp({ was, draft: c, step, seen, set, done, quit }: { was: C
     <MapStrip rooms={ids.map((x, i) => ({ id: x, name: x === 'gains' ? 'What you get' : x === 'hp' ? 'Hit points' : x === 'done' ? 'Finish' : qs.find(q => q.key === x)!.title, state: i < at ? 'done' : i === at ? 'now' : 'ahead', go: i <= at ? () => go(i) : undefined }))} />
     <main>
       {id === 'gains' && <section><h1>Level {L}</h1><p className="help">{qs.length ? `Here is what you get. Then you make ${qs.length === 1 ? 'one choice' : 'a few choices'}.` : 'Here is what you get. There is nothing to choose this time.'}</p>
-        <ul className="cards">{got.map(g => <li key={g.id}><Gain g={g} /></li>)}{!got.length && <li><b>Stronger numbers</b><br />No new feature at this level, but see what goes up below.</li>}</ul>
-        <h2>What goes up</h2><Changes list={changes(was, c)} /></section>}
+        <Section title="New at this level"><ul className="list">{got.map(g => <li key={g.id}><Gain g={g} /></li>)}{!got.length && <li><b>Stronger numbers</b><br />No new feature at this level, but see what goes up below.</li>}</ul></Section>
+        <Section title="What goes up"><Changes list={changes(was, c)} /></Section></section>}
       {id === 'hp' && <HP c={c} set={n => set(n)} die={die} con={con} avg={avg} />}
       {q && <Question c={c} q={q} set={n => set(prune(n))} />}
-      {id === 'done' && <section><h1>Ready for level {L}</h1><p className="help">Nothing is saved until you tap the button.</p><h2>What goes up</h2><Changes list={changes(was, c)} />
-        {next.length > 0 && <><h2>Coming up</h2><ul className="plainlist">{next.map(({ l, g }) => <li key={l}><b>Level {l}</b><br />{g.map(x => x.name).join(', ')}</li>)}</ul></>}</section>}
+      {id === 'done' && <section><h1>Ready for level {L}</h1><p className="help">Nothing is saved until you tap the button.</p><Section title="What goes up"><Changes list={changes(was, c)} /></Section>
+        {next.length > 0 && <Section title="Coming up"><ul className="plainlist">{next.map(({ l, g }) => <li key={l}><b>Level {l}</b><br />{g.map(x => x.name).join(', ')}</li>)}</ul></Section>}</section>}
     </main>
     <footer className="dock"><div className="nav">{at > 0 && <button className="quiet" onClick={() => go(at - 1)}>Back</button>}<button className="main" disabled={!!wait} onClick={() => id === 'done' ? done() : go(at + 1)}>{wait || (id === 'done' ? `Become level ${L}` : 'Next')}</button></div></footer>
   </div>

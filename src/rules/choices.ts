@@ -1,7 +1,7 @@
 import { ABILITIES, ARTISAN, CLASS, FEAT_LINE, GIST, INSTRUMENTS, LANGUAGES, MASTERY_LINE, SKILLS, abName, type Ab } from './meta'
 import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, SPECIES, SPELL, WEAPON, type Spell } from './data'
 import type { Character } from './character'
-import { abilities, canUseWeapon, featList, knownSpells, skillSet, spellbook, type Scored } from './engine'
+import { abilities, canUseWeapon, featList, knownSpells, skillSet, spellbook, tidyGear, type Scored } from './engine'
 
 export type Opt = { id: string; name: string; line?: string; text?: string; off?: string; tag?: string }
 export type Choice = {
@@ -266,7 +266,7 @@ export function autofill(c: Character, only?: (q: Choice) => boolean): Character
 }
 /** Drop answers that no longer belong to any question, such as wizard spells after switching class. */
 export function prune(c: Character): Character {
-  let n = c
+  let n = tidyGear(c)
   for (let i = 0; i < 6; i++) {
     const qs = new Map(choices(n).map(q => [q.key, q])), picks: Record<string, string[]> = {}
     for (const [k, v] of Object.entries(n.picks)) { const q = qs.get(k); if (q) picks[k] = q.kind === 'bump' ? v.filter(a => q.opts.some(o => o.id === a)) : v.filter(a => q.opts.some(o => o.id === a && !o.off)) }

@@ -18,6 +18,10 @@ export function Rules({ text }: { text: string }) {
   }); flush(-1)
   return <div className="rules">{out.map((o, i) => <Fragment key={i}>{o}</Fragment>)}</div>
 }
+/** A framed block with its title in a band across the top. Every group of things on a screen goes in one. */
+export function Section({ title, help, wide, children }: { title: string; help?: string; wide?: boolean; children: ReactNode }) {
+  return <section className={'panel' + (wide ? ' span' : '')}><h2>{title}</h2><div className="panel-body">{help && <p className="help">{help}</p>}{children}</div></section>
+}
 export type Sheet = { title: string; body: ReactNode } | null
 export function Pop({ sheet, close }: { sheet: Sheet; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
