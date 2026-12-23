@@ -13,6 +13,7 @@ const readable = (p: Pdf, what: string) => {
   expect(Math.min(...p.sizes), `${what} smallest type`).toBeGreaterThanOrEqual(SMALL)
   expect(p.edge.left, `${what} left edge`).toBeGreaterThanOrEqual(PAGE.side - 1)
   expect(p.edge.right, `${what} right edge`).toBeLessThanOrEqual(PAGE.w - PAGE.side + 1)
+  p.placed.forEach((h, i) => { const next = p.placed[i + 1]; if (h.heading && next) expect([next.heading, next.page, next.x], `${what} heading ${i} stays with its box`).toEqual([false, h.page, h.x]) })
   expect(p.edge.bottom, `${what} bottom edge`).toBeLessThanOrEqual(PAGE.h - 20)
 }
 
@@ -26,6 +27,7 @@ describe('printed sheet', () => {
       for (const n of [...features(c).map(f => f.name), ...readySpells(c).map(s => SPELL.get(s.id)!.name)]) expect(p.titles, `${id} ${l}`).toContain(n)
     }
   })
+  it('keeps a heading with the box after it', () => readable(printSheet(make('wizard', 1, { species: 'elf', background: 'sage' }), 'full'), 'elf sage wizard'))
   it('copes with long names, long homebrew and letters the font lacks', () => {
     const text = 'A very long rule from another book. '.repeat(400), c = make('fighter', 3, { name: 'Ünwieldy Łongname von Extraordinarily Lengthy the Third 🐉 of Somewhere', notes: { species: [{ name: 'Supercalifragilisticexpialidocious'.repeat(3), text, uses: 150 }] } })
     readable(printSheet(c, 'full'), 'odd'); readable(printSheet(c, 'short'), 'odd short')

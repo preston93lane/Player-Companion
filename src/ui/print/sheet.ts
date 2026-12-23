@@ -33,17 +33,25 @@ class Flow {
   heading(t: string, need = 90) {
     if (this.room < need) this.next()
     else if (this.col.y > this.from + 3) this.col.y += 6
-    const c = this.col; this.p.text(t, c.x, c.y + 14, { f: 'title', size: 16, color: ACCENT }); c.y += 21
+    const c = this.col; this.p.placed.push({ heading: true, page: this.p.doc.getNumberOfPages(), x: c.x }); this.p.text(t, c.x, c.y + 14, { f: 'title', size: 16, color: ACCENT }); c.y += 21
   }
+  private waiting = ''
+  /** A heading that is only drawn along with the box after it, so it never sits alone at the foot of a column. */
+  headed(t: string) { this.waiting = t }
+  private get lead() { return this.waiting ? 21 + (this.col.y > this.from + 3 ? 6 : 0) : 0 }
   box(title: string, tag: string, strips: Strip[]) {
+    if (!this.col.bottom) this.next()     // the very first box opens the first page
     let left = strips, more = false; this.p.titles.push(title)
     do {
       const c = this.col, head = this.p.strips(more ? `${title}, continued` : title, c.w - PAD * 2 - (tag ? this.p.width(this.p.clean(tag), 'body', SMALL) + 10 : 0), { f: 'bold', size: 11.5 }), top = tall(head) + 2, spare = PAD * 2 - 1 + top
       let n = left.length
-      if (tall(left) + spare > c.bottom - c.y) {
-        n = tall(left) + spare < 170 ? 0 : fit(left, c.bottom - c.y - spare)     // short boxes move on whole, long ones split
+      const room = c.bottom - c.y - this.lead
+      if (tall(left) + spare > room) {
+        n = tall(left) + spare < 170 ? 0 : fit(left, room - spare)     // short boxes move on whole, long ones split
         if (!n) { if (c.y <= this.from + 24) n = 1; else { this.next(); continue } }
       }
+      if (this.waiting) { this.heading(this.waiting, 0); this.waiting = '' }
+      this.p.placed.push({ heading: false, page: this.p.doc.getNumberOfPages(), x: c.x })
       const part = left.slice(0, n), h = tall(part) + spare
       let y = c.y + PAD - 1
       for (const s of head) { s.draw(c.x + PAD, y); y += s.h }
@@ -183,13 +191,13 @@ function powers(p: Pdf, c: Character, flow: Flow, detail: Detail) {
   const f = features(c), body = COL - PAD * 2
   for (const [when, title] of [...PARTS.map(([w, n]) => [w, w === 'action' ? 'Powers that use your action' : `${n} powers`]), ['always', 'Always on, or part of something else']]) {
     const mine = f.filter(x => x.when === when); if (!mine.length) continue
-    flow.heading(title)
+    flow.headed(title)
     for (const x of mine) flow.box(x.name, x.from, detail === 'full' && x.text ? p.rules(x.text, body) : p.strips(x.line, body))
   }
 }
 function magic(p: Pdf, c: Character, flow: Flow, detail: Detail) {
   const l = readySpells(c), k = casting(c), body = COL - PAD * 2; if (!l.length) return
-  flow.heading('Spells', 150)
+  flow.headed('Spells')
   if (k) flow.box('Casting', '', p.strips(`Spell attacks **${sign(k.hit.value)}**. Enemies save against **${k.dc.value}**. Uses ${abName(k.ab)}.${slots(c).length ? ' Cross off spell slots on page 1.' : ''}`, body))
   const card = (r: Ready) => {
     const x = SPELL.get(r.id)!, w = casting(c, r.ab), free = r.free === 'will' ? 'at will' : r.free ? `${r.free} free a ${r.from === 'Signature Spells' ? 'rest' : 'day'}` : ''
@@ -198,9 +206,9 @@ function magic(p: Pdf, c: Character, flow: Flow, detail: Detail) {
     const text = x.text + (x.up ? `\n**With a higher ${x.lv ? 'slot' : 'level'}.** ${x.up}` : '')
     flow.box(x.name, free || (r.from === className(c) ? '' : r.from), [...p.strips(cap(meta), body, { f: 'italic', after: 3 }), ...(detail === 'full' ? p.rules(text, body) : p.strips(short(x.text), body))])
   }
-  for (const lv of [...new Set(l.map(r => SPELL.get(r.id)!.lv))]) { flow.heading(lv ? `Level ${lv} spells` : 'Cantrips'); l.filter(r => SPELL.get(r.id)!.lv === lv).forEach(card) }
+  for (const lv of [...new Set(l.map(r => SPELL.get(r.id)!.lv))]) { flow.headed(lv ? `Level ${lv} spells` : 'Cantrips'); l.filter(r => SPELL.get(r.id)!.lv === lv).forEach(card) }
   const book = [...spellbook(c)].filter(i => !l.some(r => r.id === i)).map(i => SPELL.get(i)!).sort((a, b) => a.lv - b.lv || a.name.localeCompare(b.name))
-  if (book.length) { flow.heading('In your book, not prepared'); flow.box('Swap these in after a long rest', '', book.flatMap(x => p.strips(`**${x.name}** (${x.lv}) ${spellLine(x)}`, body, { after: 2 }))) }
+  if (book.length) { flow.headed('In your book, not prepared'); flow.box('Swap these in after a long rest', '', book.flatMap(x => p.strips(`**${x.name}** (${x.lv}) ${spellLine(x)}`, body, { after: 2 }))) }
 }
 /** Whole sentences from the start of the rules, enough to recognise the spell. The dots say that there is more in the book. */
 export function short(t: string, enough = 110) {
@@ -216,7 +224,7 @@ function gear(p: Pdf, c: Character, flow: Flow) {
   const items = [...worn.map(w => ({ n: w.name, tag: 'equipped' })), ...owned.map(n => ({ n, tag: '' }))]
   flow.heading('Gear', 300)     // straight after the last power when there is room, to save a page
   const c0 = flow.col, foot = 46, row = (n: string, tag: string) => { const col = flow.col, s = p.strips(n, col.w - 66), h = Math.max(20, tall(s) + 7); if (col.y + h > col.bottom - foot) { flow.next(); return row2(n, tag) } return row2(n, tag) }
-  const row2 = (n: string, tag: string) => { const col = flow.col, s = p.strips(n, col.w - 66), h = Math.max(20, tall(s) + 7); let y = col.y + h - tall(s) - 3; for (const t of s) { t.draw(col.x + 2, y); y += t.h } if (tag) p.text(tag, col.x + col.w - 2, col.y + h - 6, { size: SMALL, color: QUIET, align: 'right' }); col.y += h; p.line(col.x, col.y, col.x + col.w, col.y, RULE, .5) }
+  const row2 = (n: string, tag: string) => { p.placed.push({ heading: false, page: p.doc.getNumberOfPages(), x: flow.col.x }); const col = flow.col, s = p.strips(n, col.w - 66), h = Math.max(20, tall(s) + 7); let y = col.y + h - tall(s) - 3; for (const t of s) { t.draw(col.x + 2, y); y += t.h } if (tag) p.text(tag, col.x + col.w - 2, col.y + h - 6, { size: SMALL, color: QUIET, align: 'right' }); col.y += h; p.line(col.x, col.y, col.x + col.w, col.y, RULE, .5) }
   for (const i of items) row(i.n, i.tag)
   while (flow.col === c0 && c0.y + 20 <= c0.bottom - foot) row2('', '')
   if (flow.col === c0) flow.next()

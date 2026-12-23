@@ -25,6 +25,7 @@ export class Pdf {
   sizes = new Set<number>()
   titles: string[] = []
   spilled = false
+  placed: { heading: boolean; page: number; x: number }[] = []
   edge = { left: PAGE.w, right: 0, bottom: 0 }
   private widths = new Map<string, number>()
   private glyphs = {} as Record<Face, Record<number, number>>
