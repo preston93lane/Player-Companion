@@ -9,6 +9,7 @@ import { Rules, Section, WhyBody, type Sheet } from './bits'
 import { Question } from './Question'
 import { Gear } from './Builder'
 import { Equip } from './Equip'
+import { PrintPanel } from './print/PrintPanel'
 
 const TABS = [['stats', 'Stats'], ['moves', 'Powers'], ['spells', 'Spells'], ['choices', 'Choices']]
 const WHEN: [When, string, string][] = [['action', 'Uses your action', 'One of these on your turn, instead of attacking.'], ['bonus', 'Bonus action', 'One a turn, on top of your action.'], ['reaction', 'Reaction', 'One a round, often on someone else’s turn.'], ['always', 'Always on, or part of something else', '']]
@@ -75,7 +76,7 @@ function Spells({ c, show }: { c: Character; show: (s: Sheet) => void }) {
     {lv.map(n => <Section key={n} title={n ? `Level ${n}` : 'Cantrips'} help={n ? undefined : 'Cast these as often as you like.'}><ul className="rows">{l.filter(r => SPELL.get(r.id)!.lv === n).map(r => <li key={r.id}><button onClick={open(r.id, r.from, r.ab)}><span><b>{SPELL.get(r.id)!.name}</b><small>{spellLine(SPELL.get(r.id)!)}</small></span>{r.free && <strong className="tag">{free(r.free, r.from)}</strong>}</button></li>)}</ul></Section>)}
     {book.length > 0 && <Section title="In your book, not prepared" help="Swap these in after a long rest, under Choices."><ul className="rows">{book.map(x => <li key={x.id}><button onClick={open(x.id)}><span><b>{x.name}</b><small>Level {x.lv}, {spellLine(x)}</small></span></button></li>)}</ul></Section>}</>
 }
-function Choices({ c, set, back, remove, backup }: Props) {
+function Choices({ c, set, show, back, remove, backup }: Props) {
   const [key, setKey] = useState(''), qs = choices(c), q = qs.find(x => x.key === key), lvs = [...new Set(qs.map(x => x.lv))].sort((a, b) => a - b)
   const name = (x: (typeof qs)[0]) => x.kind === 'write' ? (c.notes[x.key] ?? []).map(n => n.name).filter(Boolean).join(', ') : x.kind === 'bump' ? [...new Set(got(c, x.key))].map(a => `${abName(a)} +${got(c, x.key).filter(y => y === a).length}`).join(', ') : got(c, x.key).map(i => x.opts.find(o => o.id === i)?.name).join(', ')
   if (key === 'gear') return <><Gear c={c} set={set} /><button className="main wide" onClick={() => setKey('')}>Done</button></>
@@ -84,5 +85,5 @@ function Choices({ c, set, back, remove, backup }: Props) {
     {qs.some(x => status(c, x) === 'todo') && <button className="quiet wide" onClick={() => set(autofill(c))}>Fill the open ones with our suggestions</button>}
     <label className="field">Name<input id="rename" value={c.name} onChange={e => set({ ...c, name: e.target.value })} /></label>
     {lvs.map(l => <Section key={l} title={`Level ${l}`}><ul className="rows">{qs.filter(x => x.lv === l).map(x => <li key={x.key}><button onClick={() => { setKey(x.key); scrollTo(0, 0) }}><span><b>{x.title}</b><small>{name(x) || 'Nothing yet'}</small></span>{status(c, x) === 'todo' && <strong className="tag warn">Open</strong>}</button></li>)}{l === 1 && <li><button onClick={() => { setKey('gear'); scrollTo(0, 0) }}><span><b>Weapons and armor</b><small>Change what you carry</small></span></button></li>}</ul></Section>)}
-    <Section title="Manage"><div className="stack">{back && <button className="quiet" onClick={back}>Go back to level {c.level - 1}</button>}<button className="quiet" onClick={backup}>Copy a backup</button><button className="quiet danger" onClick={remove}>Delete character</button></div></Section></>
+    <Section title="Manage"><div className="stack">{back && <button className="quiet" onClick={back}>Go back to level {c.level - 1}</button>}<button className="quiet" onClick={() => show({ title: 'Print character sheet', body: <PrintPanel c={c} /> })}>Print character sheet</button><button className="quiet" onClick={backup}>Copy a backup</button><button className="quiet danger" onClick={remove}>Delete character</button></div></Section></>
 }
