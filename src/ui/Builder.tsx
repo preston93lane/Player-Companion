@@ -64,17 +64,17 @@ export function Builder({ draft: c, step, set, done, quit }: { draft: Character;
 const PLAYS: [string, string][] = [['fight', 'Hit things'], ['magic', 'Cast spells'], ['help', 'Help my friends'], ['sneak', 'Sneak and scheme']]
 const TRACK = ['', 'Little to track', 'Some to track', 'A lot to track']
 export const arrayOf = (id: string) => Object.fromEntries(ABILITIES.map((a, i) => [a.id, CLASS[id].array[i]])) as Record<Ab, number>
-function ClassStep({ c, put }: { c: Character; put: (c: Character) => void }) {
+export function ClassStep({ c, put, fixedLevel }: { c: Character; put: (c: Character) => void; fixedLevel?: boolean }) {
   const [want, setWant] = useState('')
   const list = Object.entries(CLASS).filter(([, m]) => !want || m.plays.includes(want)).sort((a, b) => want ? a[1].plays.indexOf(want) - b[1].plays.indexOf(want) || a[1].track - b[1].track : 0)
   return <section><h1>What sounds fun?</h1><p className="help">Pick a class. It decides most of what you do in the game.</p>
     <div className="filters">{PLAYS.map(([id, n]) => <button key={id} className="filter" aria-pressed={want === id} onClick={() => setWant(want === id ? '' : id)}>{n}</button>)}</div>
     <ul className="opts">{list.map(([id, m]) => <Row key={id} on={c.classId === id} tap={() => c.classId !== id && put({ ...c, classId: id, method: 'array', base: arrayOf(id), gear: { ...c.gear, classPack: 0 } })}
       o={{ id, name: D.classes[id].name, tag: TRACK[m.track], line: m.line, text: D.classes[id].features.filter(f => f.levels[0] <= 5 && !/improvement$/.test(f.id)).map(f => `**Level ${f.levels[0]}: ${f.name}.** ${f.text.split('\n')[0]}`).join('\n\n') }} />)}</ul>
-    <div className="inline"><span><b>Starting level</b><br /><small>Already playing? Set your current level and rebuild the character here.</small></span><Step label="starting level" value={c.level} min={1} max={20} set={level => put({ ...c, level })} /></div>
+    {!fixedLevel && <div className="inline"><span><b>Starting level</b><br /><small>Already playing? Set your current level and rebuild the character here.</small></span><Step label="starting level" value={c.level} min={1} max={20} set={level => put({ ...c, level })} /></div>}
   </section>
 }
-function BackgroundStep({ c, put }: { c: Character; put: (c: Character) => void }) {
+export function BackgroundStep({ c, put }: { c: Character; put: (c: Character) => void }) {
   const mine = CLASS[c.classId]?.main[0]
   return <section><h1>Who were you before?</h1><p className="help">Your background gives you two skills, a starting feat and three ability points.</p>
     <ul className="opts">{[...D.backgrounds].sort((a, b) => +b.abilities.includes(mine) - +a.abilities.includes(mine)).map(b => <Row key={b.id} good={b.abilities.includes(mine)} on={c.background === b.id} tap={() => put({ ...c, background: b.id })}
@@ -83,12 +83,12 @@ function BackgroundStep({ c, put }: { c: Character; put: (c: Character) => void 
     {c.background === 'custom' && <label className="field">Background name<input id="bgname" value={c.own.background} onChange={e => put({ ...c, own: { ...c.own, background: e.target.value } })} /></label>}
   </section>
 }
-function SpeciesStep({ c, put }: { c: Character; put: (c: Character) => void }) {
+export function SpeciesStep({ c, put }: { c: Character; put: (c: Character) => void }) {
   return <section><h1>What are you?</h1><p className="help">Any species works with any class, so pick the one you like.</p>
     <ul className="opts">{D.species.map(s => <Row key={s.id} on={c.species === s.id} tap={() => put({ ...c, species: s.id })} o={{ id: s.id, name: s.name, tag: `Speed ${s.speed}`, line: SPECIES_LINE[s.id], text: s.traits.map(t => `**${t.name}.** ${t.text}`).join('\n\n') }} />)}
       <Row on={c.species === 'custom'} tap={() => put({ ...c, species: 'custom' })} o={{ id: 'custom', name: 'One from your own book', line: 'Or a mix, such as a halfling elf. Borrow traits and add your own.' }} /></ul></section>
 }
-function OwnSpecies({ c, put }: { c: Character; put: (c: Character) => void }) {
+export function OwnSpecies({ c, put }: { c: Character; put: (c: Character) => void }) {
   const own = (x: Partial<Character['own']>) => put({ ...c, own: { ...c.own, ...x } })
   const pool = D.species.map(s => ({ s, traits: s.traits.filter(t => !['elven-lineage', 'gnomish-lineage', 'giant-ancestry', 'fiendish-legacy'].includes(t.id)) }))
   const seen = new Set<string>()
@@ -102,7 +102,7 @@ function OwnSpecies({ c, put }: { c: Character; put: (c: Character) => void }) {
 }
 const COST: Record<number, number> = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 }
 export const buyLeft = (c: Character) => c.method === 'buy' ? 27 - ABILITIES.reduce((n, a) => n + (COST[c.base[a.id]] ?? 99), 0) : 0
-function Scores({ c, set, boost }: { c: Character; set: (c: Character) => void; boost?: Choice }) {
+export function Scores({ c, set, boost }: { c: Character; set: (c: Character) => void; boost?: Choice }) {
   const [held, hold] = useState<Ab | ''>(''), m = CLASS[c.classId], left = buyLeft(c)
   const method = (id: Character['method']) => { hold(''); set({ ...c, method: id, base: id === 'array' ? arrayOf(c.classId) : id === 'buy' ? (Object.fromEntries(ABILITIES.map(a => [a.id, Math.min(15, Math.max(8, arrayOf(c.classId)[a.id]))])) as Character['base']) : c.base }) }
   const tap = (a: Ab) => { if (!held) return hold(a); set({ ...c, base: { ...c.base, [a]: c.base[held], [held]: c.base[a] } }); hold('') }

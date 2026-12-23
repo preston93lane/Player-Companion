@@ -11,7 +11,13 @@ import { load, readBackup, store, type Saved } from './store'
 export function App() {
   const [s, setS] = useState<Saved>(load), [sheet, show] = useState<Sheet>(null), [toast, setToast] = useState<{ text: string; undo?: Saved } | null>(null), [kept, setKept] = useState(true)
   useEffect(() => { setKept(store(s)) }, [s])
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 8000); return () => clearTimeout(t) }, [toast])
+  useEffect(() => {
+    if (!toast) return
+    // It goes away with the next tap elsewhere, so it never covers a button and Undo can't take back later changes.
+    const away = (e: Event) => { if (!(e.target as Element).closest?.('.toast')) setToast(null) }
+    const t = setTimeout(() => setToast(null), 8000), on = setTimeout(() => document.addEventListener('click', away), 0)
+    return () => { clearTimeout(t); clearTimeout(on); document.removeEventListener('click', away) }
+  }, [toast])
   const v = s.view, put = (c: Character) => setS(o => ({ ...o, chars: o.chars.some(x => x.id === c.id) ? o.chars.map(x => x.id === c.id ? c : x) : [...o.chars, c] }))
   const view = (view: Saved['view']) => { setS(o => ({ ...o, view })); scrollTo(0, 0) }
   const c = v.at === 'sheet' || v.at === 'level' ? s.chars.find(x => x.id === v.id) : undefined

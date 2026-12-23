@@ -1,0 +1,36 @@
+import type { Character } from '../rules/character'
+import { SPELL, type Spell } from '../rules/data'
+import { attacks, casting, sign } from '../rules/engine'
+import { abName, type Ab } from '../rules/meta'
+import { Callout, Rules } from './bits'
+
+const up = (s: string) => s[0].toUpperCase() + s.slice(1)
+const time = (s: Spell) => up(s.time.replace('bonus-action', 'bonus action').replace(/^(\d+)([a-z]+)$/, '$1 $2'))
+const NEEDS: Record<string, string> = { V: 'Voice', S: 'Free hand', M: 'Material' }
+/** What the spell's dice are for. */
+const diceFor = (s: Spell) => s.dtype[0] ? `${up(s.dtype[0])} damage` : /regains?.{0,40}hit points/i.test(s.text) ? 'Healing' : 'Dice'
+/** The few facts that tell one spell from another in a list. */
+export function SpellRow({ c, id, free, open }: { c: Character; id: string; free?: string; open: () => void }) {
+  const s = SPELL.get(id)!, dice = diceOf(c, s)
+  return <li><button className="card" onClick={open}><b className="card-name">{s.name}</b><span className="chips">
+    {dice && <span className="strong">{dice} {s.dtype[0]?.toLowerCase() ?? (diceFor(s) === 'Healing' ? 'healing' : '')}</span>}{s.atk && <span>Attack roll</span>}{s.save && <span>{abName(s.save)} save</span>}
+    {s.time !== 'action' && <span>{time(s)}</span>}<span>{s.range}</span>{s.conc && <span>Concentration</span>}{s.rit && <span>Ritual</span>}{free && <span className="good">{free}</span>}</span></button></li>
+}
+function diceOf(c: Character, s: Spell) { const a = !s.lv && attacks(c).find(a => a.id === s.id); return a ? a.dmg.replace(/ [a-z]+$/, '') : s.dice }
+export function SpellCard({ c, id, from, ab }: { c: Character; id: string; from?: string; ab?: Ab }) {
+  const s = SPELL.get(id)!, k = casting(c, ab), dice = diceOf(c, s), beams = !s.lv && attacks(c).find(a => a.id === id)?.note
+  const facts: [string, string, string?][] = [['Casting time', time(s), s.react.replace(/^which you take /, '')], ['Range', s.range], ['Lasts', up(s.dur)], ['You need', s.comp.split('').map(x => NEEDS[x]).join(', '), s.mat]]
+  return <div className="spell">
+    <p className="spell-kind">{s.lv ? `Level ${s.lv}` : 'Cantrip'}, {s.school}{from && `. From ${from}`}</p>
+    <div className="callouts">
+      {k && s.atk && <Callout value={sign(k.hit.value)} name="Spell attack bonus" help="Roll a d20 and add this. Match their Armor Class or beat it to hit." />}
+      {k && s.save && <Callout value={k.dc.value} name="Spell save DC" help={`They roll a ${abName(s.save)} save and must reach this number to resist.`} />}
+      {dice && <Callout value={dice} name={diceFor(s)} help={beams ? beams + '.' : diceFor(s) === 'Dice' ? 'See below for when you roll this.' : 'Roll this many dice and add them up.'} />}
+    </div>
+    <dl className="spell-facts">{facts.map(([n, v, more]) => <div key={n}><dt>{n}</dt><dd>{v}{more && <small>{up(more)}</small>}</dd></div>)}</dl>
+    {s.conc && <p className="spell-note"><b>Concentration.</b> It ends early if you cast another concentration spell, or fail a Constitution save after taking damage.</p>}
+    {s.rit && <p className="spell-note"><b>Ritual.</b> Take 10 extra minutes to cast it without a spell slot.</p>}
+    <h3>What it does</h3><Rules text={s.text} />
+    {s.up && <div className="boost"><h3>{s.lv ? 'With a higher slot' : 'As you level up'}</h3><Rules text={s.up} /></div>}
+  </div>
+}

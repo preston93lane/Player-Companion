@@ -2,12 +2,12 @@ import { useState, type ReactNode } from 'react'
 import type { Character } from '../rules/character'
 import { autofill, choices, got, prune, status } from '../rules/choices'
 import { SPELL, WEAPON, ARMOR, D } from '../rules/data'
-import { spellLine } from '../rules/choices'
 import { abilities, armorClass, attacks, bgName, casting, className, features, hitPoints, initiative, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, spellbook, subName, type Scored, type When } from '../rules/engine'
 import { ABILITIES, MASTERY_LINE, SKILLS, abName } from '../rules/meta'
-import { Rules, Section, WhyBody, type Sheet } from './bits'
+import { Callout, Rules, Section, WhyBody, type Sheet } from './bits'
 import { Question } from './Question'
-import { Gear } from './Builder'
+import { BackgroundStep, ClassStep, Gear, OwnSpecies, Scores, SpeciesStep, buyLeft } from './Builder'
+import { SpellCard, SpellRow } from './SpellCard'
 import { Equip } from './Equip'
 import { PrintPanel } from './print/PrintPanel'
 
@@ -37,7 +37,7 @@ function Stats({ c, show, set }: Props) {
   const ab = abilities(c), k = casting(c), why = (title: string, s: Scored, plain = false, extra?: string) => () => show({ title, body: <WhyBody s={s} plain={plain} extra={extra} /> })
   return <>
     <Equip c={c} set={set} />
-    <Section title="Attacks"><ul className="rows">{attacks(c).map(a => <li key={a.key}><button onClick={() => show({ title: a.name, body: <>{a.hit && <WhyBody s={a.hit} extra="Roll a d20 and add this to hit." />}{a.dc && <p>No attack roll. The target makes a {a.dc}.</p>}<p><b>Damage</b> {a.dmg}</p>{a.mastery && <p><b>{a.mastery}</b> {MASTERY_LINE[a.mastery]}. {D.masteries[a.mastery]}</p>}{a.note && <p>{a.note}.</p>}{SPELL.has(a.id) && <Rules text={SPELL.get(a.id)!.text} />}</> })}>
+    <Section title="Attacks"><ul className="rows">{attacks(c).map(a => <li key={a.key}><button onClick={() => show({ title: a.name, body: SPELL.has(a.id) ? <SpellCard c={c} id={a.id} ab={readySpells(c).find(r => r.id === a.id)?.ab} /> : <>{a.hit && <WhyBody s={a.hit} extra="Roll a d20 and add this to hit." />}<p><b>Damage</b> {a.dmg}</p>{a.mastery && <p><b>{a.mastery}</b> {MASTERY_LINE[a.mastery]}. {D.masteries[a.mastery]}</p>}{a.note && <p>{a.note}.</p>}</> })}>
       <span><b>{a.name}</b><small>{[a.dmg, a.range, a.mastery].filter(Boolean).join(', ')}</small></span><strong>{a.hit ? sign(a.hit.value) : a.dc!.replace(/^(\w{3})\w* save, /, '$1 ')}</strong></button></li>)}</ul></Section>
     <Section title="Abilities and saves" help="The big number is what you add to a roll. The save is for resisting something."><ul className="abs">{ABILITIES.map(a => { const s = save(c, a.id), v = ab[a.id]; return <li key={a.id}><button className="tile" onClick={why(a.name, v, true, a.use + '.')}><b>{sign(mod(v.value))}</b><span>{a.name}</span><small>Score {v.value}</small></button><button className={'save ' + (s.trained ? 'trained' : '')} onClick={why(`${a.name} save`, s)}>Save {sign(s.value)}</button></li> })}</ul></Section>
     <Section title="Skills"><ul className="rows two">{Object.keys(SKILLS).map(id => { const s = skill(c, id); return <li key={id}><button onClick={why(SKILLS[id][0], s, false, SKILLS[id][2] + '.')}><span className={s.trained ? 'trained' : ''}>{SKILLS[id][0]}{s.expert ? ' (doubled)' : ''}</span><strong>{sign(s.value)}</strong></button></li> })}</ul>
@@ -69,21 +69,40 @@ function Move({ f }: { f: { name: string; line: string; text: string; from: stri
 }
 function Spells({ c, show }: { c: Character; show: (s: Sheet) => void }) {
   const l = readySpells(c), k = casting(c), s = slots(c), lv = [...new Set(l.map(r => SPELL.get(r.id)!.lv))], book = [...spellbook(c)].filter(i => !l.some(r => r.id === i)).map(i => SPELL.get(i)!).sort((a, b) => a.lv - b.lv)
-  const free = (f: number | 'will' | undefined, from: string) => f === 'will' ? 'at will' : f ? `${f} free a ${from === 'Signature Spells' ? 'rest' : 'day'}` : ''
-  const open = (id: string, from = '', ab = k?.ab) => () => { const x = SPELL.get(id)!, w = casting(c, ab); show({ title: x.name, body: <><p>{x.lv ? `Level ${x.lv}` : 'Cantrip'} {x.school}. {spellLine(x)}.</p><p>Lasts: {x.dur}. Needs: {x.comp.split('').join(', ') || x.comp}{x.mat && ` (${x.mat})`}.</p>{w && (x.atk || x.save) && <p>{x.atk ? `You roll d20 ${sign(w.hit.value)}.` : `They make a ${abName(x.save)} save against ${w.dc.value}.`}</p>}<Rules text={x.text + (x.up ? `\n\n**With a higher slot.** ${x.up}` : '')} />{from && <p className="help">From {from}.</p>}</> }) }
-  return <>{k && <Section wide title="Spellcasting"><p>Your spell attacks add <b>{sign(k.hit.value)}</b>. Enemies save against <b>{k.dc.value}</b>.</p>
+  const free = (f: number | 'will' | undefined, from: string) => f === 'will' ? 'Free at will' : f ? `${f} free a ${from === 'Signature Spells' ? 'rest' : 'day'}` : ''
+  const open = (id: string, from = '', ab = k?.ab) => () => show({ title: SPELL.get(id)!.name, body: <SpellCard c={c} id={id} from={from} ab={ab} /> })
+  return <>{k && <Section wide title="Spellcasting"><div className="callouts">
+      <Callout value={k.dc.value} name="Spell save DC" help="Enemies must roll this number or higher to resist your spells." onClick={() => show({ title: 'Spell save DC', body: <WhyBody s={k.dc} plain extra="Enemies must roll this number or higher to resist your spells." /> })} />
+      <Callout value={sign(k.hit.value)} name="Spell attack bonus" help="Add this to your d20 when a spell asks for an attack roll." onClick={() => show({ title: 'Spell attack bonus', body: <WhyBody s={k.hit} extra="Add this to your d20 when a spell asks for an attack roll." /> })} /></div>
+    {s.length > 0 && <h3>Spell slots</h3>}
     {s.length > 0 && <div className="slots">{s.map(x => <div key={x.lv}><span>Level {x.lv}</span><b aria-label={`${x.n} slots`}>{'●'.repeat(x.n)}</b></div>)}</div>}</Section>}
-    {lv.map(n => <Section key={n} title={n ? `Level ${n}` : 'Cantrips'} help={n ? undefined : 'Cast these as often as you like.'}><ul className="rows">{l.filter(r => SPELL.get(r.id)!.lv === n).map(r => <li key={r.id}><button onClick={open(r.id, r.from, r.ab)}><span><b>{SPELL.get(r.id)!.name}</b><small>{spellLine(SPELL.get(r.id)!)}</small></span>{r.free && <strong className="tag">{free(r.free, r.from)}</strong>}</button></li>)}</ul></Section>)}
-    {book.length > 0 && <Section title="In your book, not prepared" help="Swap these in after a long rest, under Choices."><ul className="rows">{book.map(x => <li key={x.id}><button onClick={open(x.id)}><span><b>{x.name}</b><small>Level {x.lv}, {spellLine(x)}</small></span></button></li>)}</ul></Section>}</>
+    {lv.map(n => <Section key={n} title={n ? `Level ${n}` : 'Cantrips'} help={n ? undefined : 'Cast these as often as you like.'}><ul className="cards">{l.filter(r => SPELL.get(r.id)!.lv === n).map(r => <SpellRow key={r.id} c={c} id={r.id} free={free(r.free, r.from)} open={open(r.id, r.from, r.ab)} />)}</ul></Section>)}
+    {book.length > 0 && <Section title="In your book, not prepared" help="Swap these in after a long rest, under Choices."><ul className="cards">{book.map(x => <SpellRow key={x.id} c={c} id={x.id} open={open(x.id)} />)}</ul></Section>}</>
+}
+/** The choices that make the character who they are. From level 2 they are locked, so nobody changes one by accident. */
+const ROOTS = [['class', 'Class'], ['background', 'Background'], ['species', 'Species'], ['abilities', 'Ability scores']]
+const isRoot = (key: string) => /^(bg:|sp:|boost$|lineage|skills$|tools$|languages$|order$)/.test(key)
+function Root({ c, id, done, cancel }: { c: Character; id: string; done: (c: Character) => void; cancel: () => void }) {
+  const [d, setD] = useState(c), put = (n: Character) => setD(prune(n)), boost = choices(d).find(q => q.key === 'boost')
+  const wait = id === 'background' && d.background === 'custom' && !d.own.background.trim() || id === 'species' && d.species === 'custom' && !d.own.species.trim() ? 'Give it a name' : id === 'abilities' && (buyLeft(d) < 0 || boost && status(d, boost) === 'todo') ? 'Use every point' : ''
+  const open = choices(d).filter(q => status(d, q) === 'todo' && !(q.key in c.picks && status(c, q) === 'todo')).length
+  return <>{id === 'class' ? <ClassStep c={d} put={put} fixedLevel /> : id === 'background' ? <BackgroundStep c={d} put={put} /> : id === 'abilities' ? <Scores c={d} set={setD} boost={boost} /> : <><SpeciesStep c={d} put={put} />{d.species === 'custom' && <OwnSpecies c={d} put={put} />}</>}
+    {open > 0 && id !== 'abilities' && <p className="spell-note">This change opens {open === 1 ? 'one choice' : `${open} choices`} for you to answer again. They will be marked Open.</p>}
+    <footer className="dock over"><div className="nav"><button className="quiet" onClick={cancel}>Cancel</button><button className="main" disabled={!!wait} onClick={() => done(d)}>{wait || 'Save change'}</button></div></footer></>
 }
 function Choices({ c, set, show, back, remove, backup }: Props) {
-  const [key, setKey] = useState(''), qs = choices(c), q = qs.find(x => x.key === key), lvs = [...new Set(qs.map(x => x.lv))].sort((a, b) => a - b)
+  const [key, setKey] = useState(''), [free, setFree] = useState(false), locked = c.level > 1 && !free, qs = choices(c), q = qs.find(x => x.key === key), lvs = [...new Set(qs.map(x => x.lv))].sort((a, b) => a - b)
   const name = (x: (typeof qs)[0]) => x.kind === 'write' ? (c.notes[x.key] ?? []).map(n => n.name).filter(Boolean).join(', ') : x.kind === 'bump' ? [...new Set(got(c, x.key))].map(a => `${abName(a)} +${got(c, x.key).filter(y => y === a).length}`).join(', ') : got(c, x.key).map(i => x.opts.find(o => o.id === i)?.name).join(', ')
-  if (key === 'gear') return <><Gear c={c} set={set} /><button className="main wide" onClick={() => setKey('')}>Done</button></>
-  if (q) return <><Question c={c} q={q} set={n => set(prune(n))} /><button className="main wide" disabled={status(c, q) === 'todo'} onClick={() => { setKey(''); scrollTo(0, 0) }}>{status(c, q) === 'todo' ? 'Finish this pick' : 'Done'}</button></>
+  if (key === 'gear') return <><Gear c={c} set={set} /><footer className="dock over"><div className="nav"><button className="main" onClick={() => setKey('')}>Done</button></div></footer></>
+  if (q) return <><Question c={c} q={q} set={n => set(prune(n))} /><footer className="dock over"><div className="nav"><button className="main" disabled={status(c, q) === 'todo'} onClick={() => { setKey(''); scrollTo(0, 0) }}>{status(c, q) === 'todo' ? 'Finish this pick' : 'Done'}</button></div></footer></>
+  const leave = () => { setKey(''); scrollTo(0, 0) }, enter = (k: string) => () => { setKey(k); scrollTo(0, 0) }
+  if (ROOTS.some(r => r[0] === key)) return <Root c={c} id={key} cancel={leave} done={n => { set(n); leave() }} />
+  const rootLine: Record<string, string> = { class: className(c), background: bgName(c), species: speciesName(c), abilities: ABILITIES.map(a => `${a.name.slice(0, 3)} ${c.base[a.id]}`).join(', ') + ' before boosts' }
   return <><p className="help">Everything you picked. Tap one to change it.</p>
     {qs.some(x => status(c, x) === 'todo') && <button className="quiet wide" onClick={() => set(autofill(c))}>Fill the open ones with our suggestions</button>}
     <label className="field">Name<input id="rename" value={c.name} onChange={e => set({ ...c, name: e.target.value })} /></label>
-    {lvs.map(l => <Section key={l} title={`Level ${l}`}><ul className="rows">{qs.filter(x => x.lv === l).map(x => <li key={x.key}><button onClick={() => { setKey(x.key); scrollTo(0, 0) }}><span><b>{x.title}</b><small>{name(x) || 'Nothing yet'}</small></span>{status(c, x) === 'todo' && <strong className="tag warn">Open</strong>}</button></li>)}{l === 1 && <li><button onClick={() => { setKey('gear'); scrollTo(0, 0) }}><span><b>Weapons and armor</b><small>Change what you carry</small></span></button></li>}</ul></Section>)}
+    {c.level > 1 && <div className="lock"><span><b>{locked ? 'Early choices are locked' : 'Early choices are unlocked'}</b><small>{locked ? 'Class, background, species, ability scores and starting skills were set at level 1.' : 'Lock them again when you are done.'}</small></span><button className="quiet" onClick={() => setFree(!free)}>{locked ? 'Unlock' : 'Lock'}</button></div>}
+    <Section title="Who you are"><ul className="rows">{ROOTS.map(([id, n]) => <li key={id}><button disabled={locked} onClick={enter(id)}><span><b>{n}</b><small>{rootLine[id]}</small></span>{locked && <strong className="tag quiet-tag">Locked</strong>}</button></li>)}</ul></Section>
+    {lvs.map(l => <Section key={l} title={`Level ${l}`}><ul className="rows">{qs.filter(x => x.lv === l).map(x => { const shut = locked && isRoot(x.key) && status(c, x) === 'done'; return <li key={x.key}><button disabled={shut} onClick={enter(x.key)}><span><b>{x.title}</b><small>{name(x) || 'Nothing yet'}</small></span>{status(c, x) === 'todo' ? <strong className="tag warn">Open</strong> : shut && <strong className="tag quiet-tag">Locked</strong>}</button></li> })}{l === 1 && <li><button onClick={() => { setKey('gear'); scrollTo(0, 0) }}><span><b>Weapons and armor</b><small>Change what you carry</small></span></button></li>}</ul></Section>)}
     <Section title="Manage"><div className="stack">{back && <button className="quiet" onClick={back}>Go back to level {c.level - 1}</button>}<button className="quiet" onClick={() => show({ title: 'Print character sheet', body: <PrintPanel c={c} /> })}>Print character sheet</button><button className="quiet" onClick={backup}>Copy a backup</button><button className="quiet danger" onClick={remove}>Delete character</button></div></Section></>
 }

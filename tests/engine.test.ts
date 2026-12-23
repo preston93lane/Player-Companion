@@ -4,6 +4,7 @@ import { autofill, choices, prune, status } from '../src/rules/choices'
 import { ALL_BACKGROUNDS, ALL_SPECIES, arrayFor } from './helpers'
 import { D, SPELL } from '../src/rules/data'
 import { abilities, armorClass, attacks, casting, equipped, features, freeHands, gains, hitPoints, initiative, readySpells, resources, save, skill, slots, speed, swapGear } from '../src/rules/engine'
+import { breakUp } from '../src/ui/bits'
 import { CLASS, GIST } from '../src/rules/meta'
 
 const made = new Map<string, Character>()
@@ -204,4 +205,9 @@ it('every class feature has a plain summary', () => {
   expect(all.filter(f => !GIST[f.id]).map(f => f.id)).toEqual([])
   expect([...D.invocations.map(i => 'inv_' + i.id), ...D.metamagic.map(m => 'meta_' + m.id)].filter(k => !GIST[k])).toEqual([])
   expect(SPELL.get('bless')!.atk).toBe(false); expect(SPELL.get('fire-bolt')!.atk).toBe(true)
+})
+
+it('long rules text is broken up without losing a word', () => {
+  for (const s of D.spells) for (const line of s.text.split('\n')) expect(breakUp(line).join(' ')).toBe(line)
+  expect(breakUp(SPELL.get('fireball')!.text).length).toBeGreaterThan(1)
 })

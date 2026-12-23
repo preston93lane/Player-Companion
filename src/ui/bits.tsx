@@ -2,21 +2,39 @@ import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import type { Scored } from '../rules/engine'
 import { sign } from '../rules/engine'
 
-const inline = (t: string) => t.split(/(\*\*.+?\*\*|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g).map((p, i) => p.startsWith('**') ? <b key={i}>{p.slice(2, -2)}</b> : /^([*_]).+\1$/.test(p) ? <i key={i}>{p.slice(1, -1)}</i> : p)
-/** Rules text: paragraphs, bold, bullet lists and small tables. */
+/** The parts of a rule people look for at the table: dice, saves, conditions, areas. */
+const KEY = /(\b\d+d\d+(?: ?[+−-] ?\d+)?(?: (?:Acid|Bludgeoning|Cold|Fire|Force|Lightning|Necrotic|Piercing|Poison|Psychic|Radiant|Slashing|Thunder))?(?: damage)?|\b(?:Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) saving throws?|\b(?:Blinded|Charmed|Deafened|Frightened|Grappled|Incapacitated|Invisible|Paralyzed|Petrified|Poisoned|Prone|Restrained|Stunned|Unconscious) condition|\bhalf as much damage|\b(?:Adv|Disadv)antage\b|\b\d+-foot(?:-\w+)*(?: (?:Sphere|Cone|Cube|Line|Cylinder|Emanation))?)/g
+const inline = (t: string) => t.split(/(\*\*.+?\*\*|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g).map((p, i) => p.startsWith('**') ? <b key={i}>{p.slice(2, -2)}</b> : /^([*_]).+\1$/.test(p) ? <i key={i}>{p.slice(1, -1)}</i> : <Fragment key={i}>{p.split(KEY).map((x, j) => j % 2 ? <b key={j} className="key">{x}</b> : x)}</Fragment>)
+/** Long paragraphs are broken between sentences, so no block runs past a few lines. */
+export function breakUp(t: string, max = 230): string[] {
+  const out: string[] = []
+  for (const s of t.split(/(?<=[.!?]["”)]?) (?=[A-Z"“*])/)) if (out.length && (out.at(-1)!.length + s.length < max || s.length < 40)) out[out.length - 1] += ' ' + s; else out.push(s)
+  return out
+}
+const LEAD = /^\*\*_?(.+?)[.:]?_?\*\*\s*(.*)$/
+const block = (l: string, k: number | string) => {
+  const m = l.match(LEAD)
+  return m ? <div className="sub" key={k}><h4>{m[1].replace(/[.:_]+$/, '')}</h4>{breakUp(m[2]).map((x, i) => x && <p key={i}>{inline(x)}</p>)}</div> : <Fragment key={k}>{breakUp(l).map((x, i) => <p key={i}>{inline(x)}</p>)}</Fragment>
+}
+/** Rules text: short paragraphs, a titled block for each named part, bullet lists and small tables. */
 export function Rules({ text }: { text: string }) {
   const out: ReactNode[] = []; let rows: string[][] = [], items: string[] = []
   const flush = (k: number) => {
     if (rows.length) { const [h, ...b] = rows; out.push(<table key={'t' + k}><thead><tr>{h.map((x, i) => <th key={i}>{inline(x)}</th>)}</tr></thead><tbody>{b.map((r, i) => <tr key={i}>{r.map((x, j) => <td key={j}>{inline(x)}</td>)}</tr>)}</tbody></table>); rows = [] }
-    if (items.length) { out.push(<ul key={'u' + k}>{items.map((x, i) => <li key={i}>{inline(x)}</li>)}</ul>); items = [] }
+    if (items.length) { out.push(items.every(x => LEAD.test(x)) ? <Fragment key={'u' + k}>{items.map(block)}</Fragment> : <ul key={'u' + k}>{items.map((x, i) => <li key={i}>{inline(x)}</li>)}</ul>); items = [] }
   }
   text.split('\n').forEach((raw, k) => {
     const l = raw.trim()
     if (l.startsWith('|')) { const r = l.slice(1, -1).split('|').map(s => s.trim()); if (!r.every(x => /^:?-+:?$/.test(x))) rows.push(r); return }
     if (/^[-*] /.test(l)) { items.push(l.slice(2)); return }
-    flush(k); if (l) out.push(<p key={k}>{inline(l.replace(/^#+ /, '').replace(/^Table: /, ''))}</p>)
+    flush(k); if (l) out.push(/^(#+ |Table: )/.test(l) ? <h4 key={k}>{l.replace(/^(#+ |Table: )/, '')}</h4> : block(l, k))
   }); flush(-1)
   return <div className="rules">{out.map((o, i) => <Fragment key={i}>{o}</Fragment>)}</div>
+}
+/** One number that matters, shown big, with its real name and what to do with it. */
+export function Callout({ value, name, help, onClick }: { value: ReactNode; name: string; help: string; onClick?: () => void }) {
+  const inside = <><b>{value}</b><span><strong>{name}</strong><small>{help}</small></span></>
+  return onClick ? <button className="callout" onClick={onClick}>{inside}</button> : <div className="callout">{inside}</div>
 }
 /** A framed block with its title in a band across the top. Every group of things on a screen goes in one. */
 export function Section({ title, help, wide, children }: { title: string; help?: string; wide?: boolean; children: ReactNode }) {
