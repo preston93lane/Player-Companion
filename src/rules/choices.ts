@@ -1,0 +1,280 @@
+import { ABILITIES, ARTISAN, CLASS, FEAT_LINE, GIST, INSTRUMENTS, LANGUAGES, MASTERY_LINE, SKILLS, abName, type Ab } from './meta'
+import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, SPECIES, SPELL, WEAPON, type Spell } from './data'
+import type { Character } from './character'
+import { abilities, canUseWeapon, featList, knownSpells, skillSet, spellbook, type Scored } from './engine'
+
+export type Opt = { id: string; name: string; line?: string; text?: string; off?: string; tag?: string }
+export type Choice = {
+  key: string; lv: number; title: string; help: string; count: number; kind: 'pick' | 'bump' | 'write' | 'spells'
+  opts: Opt[]; rec: string[]; cap?: number; max?: number; optional?: boolean; more?: number
+}
+export const got = (c: Character, k: string) => c.picks[k] ?? []
+const levelsOf = (c: Character, id: string) => {
+  const cl = D.classes[c.classId]
+  return cl.features.find(f => f.id === id)?.levels ?? cl.subclass.features.find(f => f.id === id)?.levels ?? []
+}
+export const spellLine = (s: Spell) => {
+  const how = s.atk ? 'Attack roll' : s.save ? `${s.save[0].toUpperCase() + s.save.slice(1)} save` : ''
+  const time = s.time === 'action' ? '' : s.time === 'bonus-action' ? 'Bonus action' : s.time === 'reaction' ? 'Reaction' : s.time.replace(/^(\d+)-?(\w+)$/, '$1 $2')
+  return [s.dice && `${s.dice} ${s.dtype[0] ?? ''}`.trim(), how, time, s.range, s.conc && 'Concentration', s.rit && 'Ritual'].filter(Boolean).join(', ')
+}
+const spellOpt = (s: Spell): Opt => ({ id: s.id, name: s.name, tag: s.lv ? `Level ${s.lv}` : 'Cantrip', line: spellLine(s), text: s.text + (s.up ? `\n\n**With a higher slot.** ${s.up}` : '') })
+
+export function choices(c: Character): Choice[] {
+  const out: Choice[] = []
+  if (!c.classId) return out
+  const meta = CLASS[c.classId], cl = D.classes[c.classId], bg = BACKGROUND.get(c.background), sp = SPECIES.get(c.species)
+  const known = (except: string) => knownSpells(c, except)
+  const add = (x: Partial<Choice> & Pick0) => out.push({ kind: 'pick', help: '', count: 1, opts: [], rec: [], ...x } as Choice)
+  type Pick0 = { key: string; lv: number; title: string }
+  const skills = (key: string, lv: number, title: string, help: string, count: number, from: string[], rec: string[] = []) => {
+    const have = skillSet(c, key)
+    add({ key, lv, title, help, count, rec: [...rec, ...from.filter(s => !rec.includes(s))].filter(s => !have.has(s)),
+      opts: from.map(id => ({ id, name: SKILLS[id][0], line: SKILLS[id][2], tag: abName(SKILLS[id][1]), off: have.has(id) ? 'You already have this' : undefined })) })
+  }
+  const expertise = (key: string, lv: number, count: number, from?: string[]) => {
+    const { prof, expert } = skillSetFull(c, key)
+    const l = (from ?? Object.keys(SKILLS)).filter(s => prof.has(s))
+    const good = [...meta.recSkills, ...l].filter((s, i, a) => l.includes(s) && a.indexOf(s) === i && !expert.has(s))
+    add({ key, lv, title: count > 1 ? `Double down on ${count} skills` : 'Double down on a skill', help: 'Your proficiency bonus counts twice for these. Pick what you roll most.', count,
+      rec: good, opts: l.map(id => ({ id, name: SKILLS[id][0], line: SKILLS[id][2], off: expert.has(id) ? 'Already doubled' : undefined })) })
+  }
+  const spells = (key: string, lv: number, title: string, help: string, count: number, pool: Spell[], extraRec: string[] = []) => {
+    if (count < 1) return
+    const have = known(key), max = Math.max(...pool.map(s => s.lv), 0)
+    const good = [...extraRec, ...meta.spells].map(i => SPELL.get(i)!).filter(s => s && pool.includes(s))
+    const rank = [...good.filter(s => s.lv === max), ...good.filter(s => s.lv !== max).sort((a, b) => b.lv - a.lv), ...[...pool].sort((a, b) => b.lv - a.lv)]
+    add({ key, lv, title, help, count, kind: 'spells', opts: pool.map(s => ({ ...spellOpt(s), off: have.has(s.id) ? 'You already have this' : undefined })),
+      rec: [...new Set((max === 1 ? [...good, ...pool] : rank).map(s => s.id))].filter(i => !have.has(i)) })
+  }
+  const list = (cls: string[], ok: (s: Spell) => boolean) => D.spells.filter(s => ok(s) && s.cls.some(x => cls.includes(x)))
+  const bump = (key: string, lv: number, title: string, help: string, count: number, from: Ab[], cap: number, max: number, optional = false) => {
+    const now = abilities(c, key, lv)
+    const order = [...meta.main, ...ABILITIES.map(a => a.id).sort((a, b) => now[b].value - now[a].value)].filter((a, i, l) => from.includes(a) && l.indexOf(a) === i)
+    const rec: string[] = [], v = Object.fromEntries(order.map(a => [a, now[a].value])) as Record<string, number>
+    const put = (a: string) => { rec.push(a); v[a]++ }
+    const room = (a: string) => v[a] < max && rec.filter(x => x === a).length < cap
+    while (rec.length < count) {                                        // finish odd scores first, then the main abilities
+      const left = count - rec.length
+      const a = order.find(a => room(a) && v[a] % 2 === 1 && meta.main.includes(a)) ?? (left > 1 ? order.find(a => room(a) && cap > 1) : undefined)
+        ?? order.find(a => room(a) && v[a] % 2 === 1) ?? order.find(room)
+      if (!a) break
+      put(a); if (left > 1 && v[a] % 2 === 1 && room(a)) put(a)
+    }
+    add({ key, lv, title, help, count, kind: 'bump', cap, max, optional, rec, opts: from.map(a => ({ id: a, name: abName(a), line: ABILITIES.find(x => x.id === a)!.use })) })
+  }
+  const write = (key: string, lv: number, title: string, help: string, more = 1, optional = false) => add({ key, lv, title, help, count: 1, kind: 'write', more, optional })
+  const styles = (key: string, lv: number) => {
+    const have = new Set(featList(c, key).map(f => f.id))
+    const opts: Opt[] = D.feats.filter(f => f.type === 'fighting-style').map(f => ({ id: f.id, name: f.name, line: FEAT_LINE[f.id], text: f.text, off: have.has(f.id) ? 'You already have this' : undefined }))
+    if (c.classId === 'paladin') opts.push({ id: 'blessed-warrior', name: 'Blessed Warrior', line: 'Two cleric cantrips instead of a fighting bonus.' })
+    if (c.classId === 'ranger') opts.push({ id: 'druidic-warrior', name: 'Druidic Warrior', line: 'Two druid cantrips instead of a fighting bonus.' })
+    opts.push({ id: 'custom', name: 'One from your own book', line: 'Type in its name and what it does.' })
+    add({ key, lv, title: 'Fighting style', help: 'A bonus that is always on. Match it to how you fight.', opts, rec: (c.classId === 'ranger' ? ['archery', 'defense'] : ['defense', 'great-weapon-fighting']).filter(x => !have.has(x)) })
+    const cls = got(c, key)[0] === 'blessed-warrior' ? 'cleric' : got(c, key)[0] === 'druidic-warrior' ? 'druid' : ''
+    if (cls) spells(key + ':cantrips', lv, `Two ${cls} cantrips`, 'Small spells you can cast as often as you like.', 2, list([cls], s => !s.lv), ['guidance', 'sacred-flame', 'starry-wisp'])
+    if (got(c, key)[0] === 'custom') write(key + ':own', lv, 'Your fighting style', 'Copy it from your book. It stays on this device.')
+  }
+  const featOpts = (key: string, types: string[], lv: number): Opt[] => {
+    const have = featList(c, key), ab = abilities(c, key, lv)
+    return D.feats.filter(f => types.includes(f.type)).map(f => {
+      let off: string | undefined
+      if (have.some(h => h.id === f.id) && !['ability-score-improvement', 'skilled', 'magic-initiate'].includes(f.id)) off = 'You already have this'
+      if (f.id === 'grappler' && Math.max(ab.str.value, ab.dex.value) < 13) off = 'Needs Strength or Dexterity 13'
+      if (f.id === 'boon-of-spell-recall' && !meta.cast) off = 'Needs spellcasting'
+      return { id: f.id, name: f.name, line: FEAT_LINE[f.id], text: f.text, off }
+    }).concat([{ id: 'custom', name: 'A feat from your own book', line: 'Type in its name and what it does.', text: '', off: undefined }])
+  }
+  /** Follow-up questions a feat brings with it. */
+  const featExtras = (key: string, lv: number, id: string, fixed?: string) => {
+    const all = ABILITIES.map(a => a.id)
+    if (id === 'ability-score-improvement') bump(key + ':ab', lv, 'Raise your abilities', 'Two points. Put both in one ability, or split them. Even numbers are what count.', 2, all, 2, 20)
+    if (id === 'grappler') bump(key + ':ab', lv, 'Grappler: raise an ability', 'One point.', 1, ['str', 'dex'], 1, 20)
+    if (id.startsWith('boon-')) bump(key + ':ab', lv, 'Epic Boon: raise an ability', 'One point, and it can go past 20.', 1, all, 1, 30)
+    if (id === 'skilled') skills(key + ':skills', lv, 'Skilled: three skills', 'Pick any three.', 3, Object.keys(SKILLS), ['perception', 'stealth', 'insight', 'persuasion'])
+    if (id === 'magic-initiate') {
+      const others = featList(c, key).filter(f => f.id === 'magic-initiate').map(f => f.list)
+      if (!fixed) add({ key: key + ':list', lv, title: 'Magic Initiate: whose magic?', help: 'You learn from one spell list.', rec: ['wizard', 'cleric', 'druid'].filter(x => !others.includes(x)),
+        opts: [['cleric', 'Healing and protection'], ['druid', 'Nature and weather'], ['wizard', 'A bit of everything']].map(([i, l]) => ({ id: i, name: D.classes[i].name, line: l, off: others.includes(i) ? 'Already taken from this list' : undefined })) })
+      const from = fixed ?? got(c, key + ':list')[0]
+      if (from) {
+        const cast = meta.cast && ['int', 'wis', 'cha'].includes(meta.cast) ? meta.cast : (['int', 'wis', 'cha'] as Ab[]).sort((a, b) => abilities(c, '', lv)[b].value - abilities(c, '', lv)[a].value)[0]
+        add({ key: key + ':ab', lv, title: 'Magic Initiate: which ability powers it?', help: 'Pick your highest of the three.', rec: [cast], opts: (['int', 'wis', 'cha'] as Ab[]).map(a => ({ id: a, name: abName(a), line: `Yours is ${abilities(c, '', lv)[a].value}` })) })
+        const nice = CLASS[from].spells
+        spells(key + ':cantrips', lv, `Two ${from} cantrips`, 'From Magic Initiate. Cast them as often as you like.', 2, list([from], s => !s.lv), nice)
+        spells(key + ':spell', lv, `One level 1 ${from} spell`, 'From Magic Initiate. One free cast a day.', 1, list([from], s => s.lv === 1), nice)
+      }
+    }
+    if (id === 'custom') {
+      write(key + ':own', lv, 'Your feat', 'Copy it from your book. It stays on this device.')
+      bump(key + ':ab', lv, 'Does the feat raise an ability?', 'Many feats add 1 to an ability. Leave it alone if yours does not.', 1, all, 1, 20, true)
+    }
+  }
+  const feat = (key: string, lv: number, title: string, help: string, types: string[], rec: string[]) => {
+    add({ key, lv, title, help, rec, opts: featOpts(key, types, lv) })
+    if (got(c, key)[0]) featExtras(key, lv, got(c, key)[0])
+  }
+
+  // ---- where you come from
+  if (bg || c.background === 'custom') {
+    const from = bg?.abilities ?? ABILITIES.map(a => a.id)
+    if (!bg) {
+      skills('bg:skills', 1, 'Skills from your background', 'Two skills your past taught you.', 2, Object.keys(SKILLS), ['perception', 'insight', 'stealth'])
+      feat('bg:feat', 1, 'Feat from your background', 'Every background comes with one starting feat.', ['origin'], ['alert', 'skilled'])
+    } else featExtras('bg:feat', 1, bg.feat, bg.id === 'acolyte' ? 'cleric' : bg.id === 'sage' ? 'wizard' : undefined)
+    bump('boost', 1, 'Background boost', `Three points from being ${bg ? /^[AEIOU]/.test(bg.name) ? 'an ' + bg.name.toLowerCase() : 'a ' + bg.name.toLowerCase() : 'who you were'}: 2 and 1, or 1 to each of three.`, 3, from, 2, 20)
+  }
+  if (sp?.lineages.length) add({ key: 'lineage', lv: 1, title: { elf: 'Which elven lineage?', gnome: 'Forest or rock gnome?', goliath: "Which giant's gift?", tiefling: 'Which legacy?', dragonborn: 'Which dragon?' }[sp.id] ?? 'Which kind?', help: 'This sets a few of your species traits.',
+    rec: [{ elf: 'elven-lineage-wood-elf', gnome: 'gnomish-lineage-forest-gnome', goliath: 'giant-ancestry-stones-endurance', tiefling: 'fiendish-legacy-infernal', dragonborn: 'draconic-ancestor-red' }[sp.id]!],
+    opts: sp.lineages.map(l => ({ id: l.id, name: l.name, line: sp.id === 'dragonborn' ? l.traits.map(t => t.name).find(n => /resist/i.test(n)) : l.traits.map(t => t.name.replace(/^.*: /, '') + (t.level > 1 ? ` (level ${t.level})` : '')).join(', '), text: l.traits.map(t => `**${t.name}.** ${t.text}`).join('\n\n') })) })
+  if (sp && ['elf', 'gnome', 'tiefling'].includes(sp.id)) add({ key: 'lineage:ab', lv: 1, title: 'Which ability powers your species magic?', help: 'Pick your highest of the three.', rec: [(['int', 'wis', 'cha'] as Ab[]).sort((a, b) => abilities(c, '', 1)[b].value - abilities(c, '', 1)[a].value)[0]],
+    opts: (['int', 'wis', 'cha'] as Ab[]).map(a => ({ id: a, name: abName(a), line: `Yours is ${abilities(c, '', 1)[a].value}` })) })
+  const traits = new Set(sp ? sp.traits.map(t => t.id) : c.species === 'custom' ? c.own.traits : [])
+  if (traits.has('keen-senses')) skills('sp:skill', 1, 'Keen Senses', 'One skill from your sharp senses.', 1, ['insight', 'perception', 'survival'], ['perception', 'insight', 'survival'])
+  if (traits.has('skillful')) skills('sp:skill2', 1, 'One more skill', 'Humans pick up an extra skill.', 1, Object.keys(SKILLS), ['perception', 'stealth', 'insight'])
+  if (traits.has('versatile')) feat('sp:feat', 1, 'Your extra feat', 'Humans start with one more feat.', ['origin'], ['skilled', 'alert'].filter(f => !featList(c, 'sp:feat').some(x => x.id === f) || f === 'skilled'))
+
+  // ---- class choices, level by level
+  const styleLv: Record<string, number[]> = { fighter: [1], paladin: [2], ranger: [2] }
+  const sub = got(c, 'subclass')[0], home = sub === 'custom'
+  const subLevels = [...new Set(cl.subclass.features.flatMap(f => f.levels))]
+  const invCount = (l: number) => cl.table[l - 1]?.res.eldritch_invocations ?? 0
+  for (let l = 1; l <= c.level; l++) {
+    const row = cl.table[l - 1], prev = cl.table[l - 2], maxSlot = row.slots.reduce((m, n, i) => n ? i + 1 : m, 0), prevMax = (prev?.slots ?? []).reduce((m, n, i) => n ? i + 1 : m, 0)
+    if (l === 1) {
+      skills('skills', 1, `Pick ${meta.skills[0]} skills`, 'What your class trained you in.', meta.skills[0], meta.skills[1], meta.recSkills)
+      if (c.classId === 'bard') add({ key: 'tools', lv: 1, title: 'Three instruments', help: 'What you can play.', count: 3, rec: ['Lute', 'Flute', 'Drum'], opts: INSTRUMENTS.map(n => ({ id: n, name: n })) })
+      if (c.classId === 'monk') add({ key: 'tools', lv: 1, title: 'A craft or an instrument', help: 'Something you practised at the monastery.', rec: ['Flute'], opts: [...INSTRUMENTS, ...ARTISAN].map(n => ({ id: n, name: n })) })
+      const n = c.classId === 'rogue' ? 3 : 2
+      add({ key: 'languages', lv: 1, title: `${n === 3 ? 'Three' : 'Two'} languages`, help: 'You also speak Common. Ask your DM which ones matter in the campaign.', count: n, rec: ['Elvish', 'Dwarvish', 'Goblin'], opts: LANGUAGES.map(n => ({ id: n, name: n })) })
+      if (c.classId === 'cleric') add({ key: 'order', lv: 1, title: 'What kind of cleric?', help: 'Closer to the fighting, or closer to the magic.', rec: ['thaumaturge'], opts: [{ id: 'protector', name: 'Protector', line: 'Heavy armor and martial weapons.' }, { id: 'thaumaturge', name: 'Thaumaturge', line: 'One more cantrip, and better at Arcana and Religion.' }] })
+      if (c.classId === 'druid') add({ key: 'order', lv: 1, title: 'What kind of druid?', help: 'Closer to the magic, or closer to the fighting.', rec: ['magician'], opts: [{ id: 'magician', name: 'Magician', line: 'One more cantrip, and better at Arcana and Nature.' }, { id: 'warden', name: 'Warden', line: 'Medium armor and martial weapons.' }] })
+    }
+    // subclass first, so its own questions can follow
+    if (l === 3) {
+      add({ key: 'subclass', lv: 3, title: `Choose your ${cl.name.toLowerCase()} subclass`, help: 'The biggest choice you make. It decides what you become from here to level 20.', rec: [cl.subclass.id],
+        opts: [{ id: cl.subclass.id, name: cl.subclass.name, line: cl.subclass.features.filter(f => f.levels[0] === 3).map(f => GIST[f.id]).join(' '), text: cl.subclass.text + '\n\n' + cl.subclass.features.map(f => `**Level ${f.levels[0]}: ${f.name}.** ${f.text}`).join('\n\n') },
+          { id: 'custom', name: 'One from your own book', line: 'Type in its name and features. Superiority dice and other limited uses get tracked too.' }] })
+      if (home) write('subclass:own', 3, 'Name your subclass', 'For example, the name printed in your book.')
+    }
+    if (home && subLevels.includes(l)) write(`subfeat:${l}`, l, `Subclass features at level ${l}`, 'Add each feature your book lists for this level. You can fill this in later.', 8, true)
+
+    const mast = (n: number) => { const m = meta.mastery; return c.classId === 'fighter' ? m[n >= 16 ? 3 : n >= 10 ? 2 : n >= 4 ? 1 : 0] : c.classId === 'barbarian' ? m[n >= 10 ? 2 : n >= 4 ? 1 : 0] : m[0] ?? 0 }
+    const newMast = mast(l) - (l > 1 ? mast(l - 1) : 0)
+    if (newMast) {
+      const key = `mastery:${l}`, have = new Set(Object.keys(c.picks).filter(k => k.startsWith('mastery:') && k !== key).flatMap(k => c.picks[k]))
+      const ok = D.weapons.filter(x => canUseWeapon(c, x) && (c.classId !== 'barbarian' || !x.ranged))
+      const mine = meta.packs[c.gear.classPack]?.ids.filter(i => WEAPON.has(i)) ?? []
+      add({ key, lv: l, title: l === 1 ? `Master ${newMast} weapons` : 'Master one more weapon', help: 'These get a bonus effect when you use them. You can swap one after a long rest.', count: newMast,
+        rec: [...mine, ...meta.recMastery].filter((x, i, a) => a.indexOf(x) === i && !have.has(x) && ok.some(o => o.id === x)),
+        opts: ok.map(x => ({ id: x.id, name: x.name, line: `${x.mastery}: ${MASTERY_LINE[x.mastery]}`, tag: `${x.dice} ${x.type.toLowerCase()}`, text: D.masteries[x.mastery], off: have.has(x.id) ? 'Already mastered' : undefined })) })
+    }
+    if (styleLv[c.classId]?.includes(l)) styles(`style:${l}`, l)
+    if (sub === 'champion' && l === 7) styles('style:7', 7)
+
+    if (c.classId === 'barbarian' && l === 3) skills('primal', 3, 'One more skill', 'From Primal Knowledge.', 1, meta.skills[1], ['perception', 'survival'])
+    if (c.classId === 'rogue' && [1, 6].includes(l)) expertise(`expert:${l}`, l, 2)
+    if (c.classId === 'bard' && [2, 9].includes(l)) expertise(`expert:${l}`, l, 2)
+    if (c.classId === 'ranger' && l === 2) { expertise('expert:2', 2, 1); add({ key: 'languages:2', lv: 2, title: 'Two more languages', help: 'Picked up on your travels.', count: 2, rec: LANGUAGES.filter(x => !got(c, 'languages').includes(x)), opts: LANGUAGES.map(n => ({ id: n, name: n, off: got(c, 'languages').includes(n) ? 'You already speak it' : undefined })) }) }
+    if (c.classId === 'ranger' && l === 9) expertise('expert:9', 9, 2)
+    if (c.classId === 'wizard' && l === 2) expertise('expert:2', 2, 1, ['arcana', 'history', 'investigation', 'medicine', 'nature', 'religion'])
+    if (sub === 'college-of-lore' && l === 3) skills('lore', 3, 'Three more skills', 'Lore bards know something about everything.', 3, Object.keys(SKILLS), ['insight', 'stealth', 'arcana', 'investigation'])
+    if (sub === 'college-of-lore' && l === 6) spells('discoveries', 6, 'Two spells from other classes', 'Always ready, and they don’t count against your limit.', 2, list(['cleric', 'druid', 'wizard'], s => s.lv <= maxSlot), ['fireball', 'counterspell', 'spirit-guardians'])
+    if (sub === 'hunter' && l === 3) add({ key: 'prey', lv: 3, title: "Hunter's Prey", help: 'You can switch after any rest.', rec: ['colossus'], opts: [{ id: 'colossus', name: 'Colossus Slayer', line: 'An extra 1d8 once a turn against anything already hurt.' }, { id: 'horde', name: 'Horde Breaker', line: 'An extra attack on a second enemy next to the first.' }] })
+    if (sub === 'hunter' && l === 7) add({ key: 'tactics', lv: 7, title: 'Defensive Tactics', help: 'You can switch after any rest.', rec: ['multiattack'], opts: [{ id: 'escape', name: 'Escape the Horde', line: 'Enemies have Disadvantage when you walk away from them.' }, { id: 'multiattack', name: 'Multiattack Defense', line: 'After one hit, the same enemy has Disadvantage on the rest of its attacks.' }] })
+    if (sub === 'circle-of-the-land' && l === 3) add({ key: 'land', lv: 3, title: 'Which land are you tied to?', help: 'Sets your extra spells. You can change it after a long rest.', rec: ['arid'], opts: [['arid', 'Arid', 'Fire: Burning Hands, then Fireball'], ['polar', 'Polar', 'Cold and control: Hold Person, then Sleet Storm'], ['temperate', 'Temperate', 'Mobility: Misty Step, then Lightning Bolt'], ['tropical', 'Tropical', 'Web, then Stinking Cloud and Polymorph']].map(([i, n, x]) => ({ id: i, name: n, line: x })) })
+    if (sub === 'draconic-sorcery' && l === 6) add({ key: 'element', lv: 6, title: 'Your dragon element', help: 'You resist it, and add Charisma to its damage.', rec: ['Fire'], opts: ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison'].map(n => ({ id: n, name: n })) })
+    if (sub === 'fiend-patron' && l === 10) add({ key: 'resist', lv: 10, title: 'Which damage do you resist?', help: 'You can change it after any rest.', rec: ['Fire'], opts: ['Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning', 'Necrotic', 'Piercing', 'Poison', 'Psychic', 'Radiant', 'Slashing', 'Thunder'].map(n => ({ id: n, name: n })) })
+    if (c.classId === 'cleric' && l === 7) add({ key: 'strikes', lv: 7, title: 'Blessed Strikes', help: 'Pick the one that matches what you do most turns.', rec: ['cantrip'], opts: [{ id: 'weapon', name: 'Divine Strike', line: 'An extra 1d8 on one weapon hit each turn.' }, { id: 'cantrip', name: 'Potent Spellcasting', line: 'Add Wisdom to cleric cantrip damage.' }] })
+    if (c.classId === 'druid' && l === 7) add({ key: 'strikes', lv: 7, title: 'Elemental Fury', help: 'Pick the one that matches what you do most turns.', rec: ['cantrip'], opts: [{ id: 'cantrip', name: 'Potent Spellcasting', line: 'Add Wisdom to druid cantrip damage.' }, { id: 'weapon', name: 'Primal Strike', line: 'An extra 1d8 on one weapon or animal hit each turn.' }] })
+    if (c.classId === 'sorcerer' && [2, 10, 17].includes(l)) {
+      const have = [2, 10, 17].filter(x => x !== l).flatMap(x => got(c, `meta:${x}`))
+      add({ key: `meta:${l}`, lv: l, title: 'Two Metamagic options', help: 'Ways to bend a spell, paid for with sorcery points.', count: 2, rec: ['quickened-spell', 'twinned-spell', 'subtle-spell', 'empowered-spell', 'heightened-spell', 'careful-spell'].filter(x => !have.includes(x)),
+        opts: D.metamagic.map(m => ({ id: m.id, name: m.name, tag: m.cost?.replace('Sorcery ', ''), line: GIST['meta_' + m.id], text: m.text, off: have.includes(m.id) ? 'You already have this' : undefined })) })
+    }
+    // spells
+    if (meta.cast) {
+      const extra = l === 1 && ((c.classId === 'cleric' && got(c, 'order')[0] === 'thaumaturge') || (c.classId === 'druid' && got(c, 'order')[0] === 'magician')) ? 1 : 0
+      const nc = row.cantrips - (prev?.cantrips ?? 0) + extra
+      spells(`cantrip:${l}`, l, nc > 1 ? `${nc} cantrips` : 'One more cantrip', 'Small spells you can cast as often as you like. Have at least one that deals damage.', nc, list([c.classId], s => !s.lv))
+      const np = row.prepared - (prev?.prepared ?? 0)
+      const magical = c.classId === 'bard' && l >= 10 ? ['bard', 'cleric', 'druid', 'wizard'] : [c.classId]
+      const news = maxSlot > prevMax && l > 1 ? ` You can now cast level ${maxSlot} spells.` : ''
+      if (c.classId === 'wizard') {
+        spells(`book:${l}`, l, l === 1 ? 'Six spells for your spellbook' : 'Two new spells for your book', `Everything you know. Each day you prepare some of them.${news}`, l === 1 ? 6 : 2, list(['wizard'], s => s.lv > 0 && s.lv <= maxSlot))
+        if (sub === 'evoker' && l === 3) spells('savant:3', 3, 'Two free evocation spells', 'Added to your book by your subclass.', 2, list(['wizard'], s => s.school === 'evocation' && s.lv > 0 && s.lv <= 2), ['scorching-ray', 'shatter', 'burning-hands'])
+        if (sub === 'evoker' && l > 3 && maxSlot > prevMax) spells(`savant:${l}`, l, 'A free evocation spell', 'Added to your book by your subclass.', 1, list(['wizard'], s => s.school === 'evocation' && s.lv > 0 && s.lv <= maxSlot))
+        const book = [...spellbook(c)].map(i => SPELL.get(i)!).filter(s => s.lv <= maxSlot)
+        if (np > 0) spells(`spell:${l}`, l, np > 1 ? `Prepare ${np} spells` : 'Prepare one more spell', 'Chosen from your book. You can change the list after every long rest.', np, book)
+      } else spells(`spell:${l}`, l, np > 1 ? `${np} spells` : 'One new spell', `These use your spell slots.${news}`, np, list(magical, s => s.lv > 0 && s.lv <= maxSlot))
+      const arc = { 11: 6, 13: 7, 15: 8, 17: 9 }[l]
+      if (c.classId === 'warlock' && arc) spells(`arcanum:${l}`, l, `A level ${arc} spell`, 'Your Mystic Arcanum: once a day, no slot needed.', 1, list(['warlock'], s => s.lv === arc))
+      if (c.classId === 'wizard' && l === 18) for (const n of [1, 2]) add({ key: `mastered:${n}`, lv: 18, title: `Cast a level ${n} spell at will`, help: 'From your book, and it must take an action.', kind: 'spells', rec: [n === 1 ? 'magic-missile' : 'scorching-ray', ...[...spellbook(c)]].filter((x, i, a) => a.indexOf(x) === i && spellbook(c).has(x) && SPELL.get(x)!.lv === n && SPELL.get(x)!.time === 'action'), opts: [...spellbook(c)].map(i => SPELL.get(i)!).filter(s => s.lv === n && s.time === 'action').map(spellOpt) })
+      if (c.classId === 'wizard' && l === 20) { const o = [...spellbook(c)].map(i => SPELL.get(i)!).filter(s => s.lv === 3); add({ key: 'signature', lv: 20, title: 'Two signature spells', help: 'Level 3 spells from your book, always ready.', count: 2, kind: 'spells', rec: ['fireball', 'counterspell', ...o.map(s => s.id)].filter((x, i, a) => a.indexOf(x) === i && o.some(s => s.id === x)), opts: o.map(spellOpt) }) }
+    }
+    const inv = invCount(l) - (l > 1 ? invCount(l - 1) : 0)
+    if (inv > 0) {
+      const key = `inv:${l}`, have = Object.keys(c.picks).filter(k => /^inv:\d+$/.test(k) && k !== key && +k.slice(4) <= c.level).flatMap(k => c.picks[k]), mine = new Set([...have, ...got(c, key)])
+      const blast = [...known('')].some(i => { const s = SPELL.get(i)!; return !s.lv && s.dice && s.cls.includes('warlock') })
+      add({ key, lv: l, title: inv > 1 ? `${inv} invocations` : 'One invocation', help: 'Permanent tricks from your patron. You can swap one each level.', count: inv,
+        rec: ['pact-of-the-tome', 'agonizing-blast', 'repelling-blast', 'devils-sight', 'eldritch-mind', 'gift-of-the-depths', 'one-with-shadows', 'fiendish-vigor', 'whispers-of-the-grave', 'visions-of-distant-realms', 'gift-of-the-protectors', 'mask-of-many-faces', 'misty-visions', 'witch-sight', 'armor-of-shadows', 'otherworldly-leap', 'ascendant-step'].filter(x => !have.includes(x) && (INVOCATION.get(x)!.level ?? 1) <= l),
+        opts: D.invocations.map(i => ({ id: i.id, name: i.name, text: i.text, line: GIST['inv_' + i.id], tag: i.level ? `Level ${i.level}+` : undefined,
+          off: have.includes(i.id) ? 'You already have this' : (i.level ?? 1) > l ? `Needs level ${i.level}` : i.needs && !mine.has(i.needs) ? `Needs ${INVOCATION.get(i.needs)!.name}` : /Cantrip/.test(i.pre ?? '') && !blast ? 'Needs a damaging cantrip' : undefined })) })
+      for (const p of got(c, key)) {
+        const cans = [...known('')].map(i => SPELL.get(i)!).filter(s => !s.lv && s.dice && s.cls.includes('warlock'))
+        if (['agonizing-blast', 'repelling-blast', 'eldritch-spear'].includes(p)) { const ok = p === 'repelling-blast' ? cans.filter(s => s.atk) : cans; add({ key: `inv:${p}`, lv: l, title: `${INVOCATION.get(p)!.name}: which cantrip?`, help: 'Usually Eldritch Blast.', rec: ['eldritch-blast', ...ok.map(s => s.id)].filter((x, i, a) => ok.some(s => s.id === x) && a.indexOf(x) === i), opts: ok.map(spellOpt) }) }
+        if (p === 'lessons-of-the-first-ones') feat('inv:lessons', l, 'Lessons of the First Ones', 'One starting feat.', ['origin'], ['alert', 'skilled'])
+        if (p === 'pact-of-the-tome') {
+          spells('inv:tome0', l, 'Three cantrips for your book', 'From any class.', 3, D.spells.filter(s => !s.lv), ['guidance', 'light', 'mending', 'sacred-flame', 'vicious-mockery'])
+          spells('inv:tome1', l, 'Two rituals for your book', 'From any class. Cast them without a slot if you take ten minutes.', 2, D.spells.filter(s => s.lv === 1 && s.rit), ['find-familiar', 'detect-magic', 'comprehend-languages', 'identify'])
+        }
+      }
+    }
+    if (levelsOf(c, `${c.classId}_ability-score-improvement`).includes(l)) feat(`asi:${l}`, l, 'Better abilities, or a feat', 'Raising your main ability is the safe pick until it reaches 20.', ['general', 'origin'], ['ability-score-improvement'])
+    if (l === 19) feat('asi:19', 19, 'Your Epic Boon', 'A power for the end of the campaign.', ['epic-boon'], [meta.cast && !['paladin', 'ranger'].includes(c.classId) ? 'boon-of-spell-recall' : 'boon-of-combat-prowess'])
+  }
+  return out
+}
+function skillSetFull(c: Character, except: string) {
+  const expert = new Set(Object.keys(c.picks).filter(k => k.startsWith('expert:') && k !== except).flatMap(k => c.picks[k]))
+  return { prof: skillSet(c, except), expert }
+}
+export type Status = 'done' | 'todo'
+/** Has this question been answered, and is the answer still allowed? */
+export function status(c: Character, q: Choice): Status {
+  const p = got(c, q.key)
+  if (q.kind === 'write') return q.optional || (c.notes[q.key] ?? []).some(n => n.name.trim()) ? 'done' : 'todo'
+  if (q.kind === 'bump') {
+    const total = p.length === q.count || (q.optional && p.length <= q.count)
+    return total && p.every(a => q.opts.some(o => o.id === a) && p.filter(x => x === a).length <= q.cap!) ? 'done' : 'todo'
+  }
+  const ok = p.filter(i => q.opts.some(o => o.id === i && !o.off)).length, able = q.opts.filter(o => !o.off).length
+  return ok === p.length && ok >= Math.min(q.count, able) && ok <= q.count ? 'done' : 'todo'
+}
+export const suggest = (q: Choice): string[] => q.kind === 'bump' ? q.rec : q.rec.filter(r => q.opts.some(o => o.id === r && !o.off)).slice(0, q.count)
+/** Answer everything still open with our suggestions. Follow-up questions appear as answers go in, so repeat until none are left. */
+export function autofill(c: Character, only?: (q: Choice) => boolean): Character {
+  let n = c
+  for (let i = 0; i < 400; i++) {
+    const q = choices(n).find(q => status(n, q) === 'todo' && q.kind !== 'write' && (!only || only(q)))
+    if (!q) return n
+    const s = suggest(q)
+    n = { ...n, picks: { ...n.picks, [q.key]: s } }
+    if (status(n, choices(n).find(x => x.key === q.key)!) === 'todo') return n
+  }
+  return n
+}
+/** Drop answers that no longer belong to any question, such as wizard spells after switching class. */
+export function prune(c: Character): Character {
+  let n = c
+  for (let i = 0; i < 6; i++) {
+    const qs = new Map(choices(n).map(q => [q.key, q])), picks: Record<string, string[]> = {}
+    for (const [k, v] of Object.entries(n.picks)) { const q = qs.get(k); if (q) picks[k] = q.kind === 'bump' ? v.filter(a => q.opts.some(o => o.id === a)) : v.filter(a => q.opts.some(o => o.id === a && !o.off)) }
+    if (JSON.stringify(picks) === JSON.stringify(n.picks)) return n
+    n = { ...n, picks }
+  }
+  return n
+}
+export type { Scored }
+export const armorName = (id: string) => ARMOR.get(id)?.name ?? WEAPON.get(id)?.name ?? id
+export const featName = (id: string) => FEAT.get(id)?.name ?? id

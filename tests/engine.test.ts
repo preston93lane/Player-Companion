@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest'
+import { blank, type Character } from '../src/rules/character'
+import { autofill, choices, prune, status } from '../src/rules/choices'
+import { ALL_BACKGROUNDS, ALL_SPECIES, arrayFor } from './helpers'
+import { D, SPELL } from '../src/rules/data'
+import { abilities, armorClass, attacks, casting, features, gains, hitPoints, initiative, readySpells, resources, save, skill, slots, speed } from '../src/rules/engine'
+import { CLASS, GIST } from '../src/rules/meta'
+
+const made = new Map<string, Character>()
+const make = (classId: string, level: number, over: Partial<Character> = {}): Character => {
+  const key = JSON.stringify([classId, level, over])
+  if (!made.has(key)) made.set(key, build(classId, level, over))
+  return made.get(key)!
+}
+const build = (classId: string, level: number, over: Partial<Character>): Character =>
+  autofill({ ...blank(), id: 't', name: 'Test', classId, level, species: 'orc', background: 'soldier', base: arrayFor(classId), ...over })
+const open = (c: Character) => choices(c).filter(q => status(c, q) === 'todo').map(q => q.key)
+
+describe('every class, every level', () => {
+  for (const id of Object.keys(CLASS)) it(id, () => {
+    let up = make(id, 1)
+    for (let l = 1; l <= 20; l++) {
+      const c = make(id, l)
+      expect(open(c), `${id} ${l} created directly`).toEqual([])
+      if (l > 1) up = autofill({ ...up, level: l })
+      expect(open(up), `${id} ${l} levelled up`).toEqual([])
+      for (const x of [c, up]) {
+        expect(prune(x).picks, 'nothing we suggest gets thrown away').toEqual(x.picks)
+        const ids = readySpells(x).map(s => s.id)
+        expect(new Set(ids).size).toBe(ids.length)
+        expect(ids.every(i => SPELL.has(i))).toBe(true)
+        expect(hitPoints(x).value).toBeGreaterThan(0)
+        for (const f of features(x)) expect(f.line.length, f.id).toBeGreaterThan(5)
+        for (const r of resources(x)) expect(r.max, r.name).toBeGreaterThan(0)
+        attacks(x)
+      }
+    }
+  })
+  it('every species with every background', () => {
+    for (const s of ALL_SPECIES) for (const b of ALL_BACKGROUNDS) for (const k of ['wizard', 'fighter']) expect(open(make(k, 5, { species: s, background: b })), `${s} ${b} ${k}`).toEqual([])
+  })
+})
+
+describe('how many of each thing', () => {
+  const count = (c: Character, re: RegExp) => Object.keys(c.picks).filter(k => re.test(k)).flatMap(k => c.picks[k]).length
+  it('cantrips and prepared spells match the class tables', () => {
+    for (const id of Object.keys(CLASS)) if (CLASS[id].cast) for (const l of [1, 3, 5, 9, 14, 20]) {
+      const c = make(id, l), row = D.classes[id].table[l - 1], more = ['thaumaturge', 'magician'].includes(c.picks.order?.[0]) ? 1 : 0
+      expect(count(c, /^cantrip:/), `${id} ${l} cantrips`).toBe(row.cantrips + more)
+      expect(count(c, /^spell:/), `${id} ${l} prepared`).toBe(row.prepared)
+    }
+  })
+  it('wizard book and warlock invocations', () => {
+    expect(count(make('wizard', 5), /^book:/)).toBe(14)
+    expect(count(make('wizard', 5), /^savant:/)).toBe(3)
+    expect(count(make('warlock', 5), /^inv:\d+$/)).toBe(5)
+  })
+  it('no spell is above what the character can cast', () => {
+    for (const id of Object.keys(CLASS)) if (CLASS[id].cast) for (let l = 1; l <= 20; l++) {
+      const c = make(id, l), top = Math.max(0, ...slots(c).map(s => s.lv))
+      for (const k of Object.keys(c.picks).filter(k => k.startsWith('spell:'))) for (const s of c.picks[k]) expect(SPELL.get(s)!.lv).toBeLessThanOrEqual(top)
+    }
+  })
+})
+
+describe('numbers worked out by hand', () => {
+  it('level 1 soldier fighter in chain mail', () => {
+    const c = make('fighter', 1, { picks: { boost: ['str', 'str', 'con'], 'style:1': ['defense'] } })
+    expect(abilities(c).str.value).toBe(17)
+    expect(hitPoints(c).value).toBe(12)                     // d10 + Con 14
+    expect(armorClass(c).value).toBe(17)                    // 16 + Defense
+    const g = attacks(c).find(a => a.id === 'greatsword')!
+    expect([g.hit!.value, g.dmg, g.mastery]).toEqual([5, '2d6 + 3 slashing', 'Graze'])
+    expect(save(c, 'str').value).toBe(5)
+    expect(skill(c, 'athletics').value).toBe(5)
+  })
+  it('level 5 wizard', () => {
+    const c = make('wizard', 5, { background: 'sage', picks: { boost: ['int', 'int', 'con'], 'asi:4': ['ability-score-improvement'], 'asi:4:ab': ['int', 'con'] } })
+    expect(abilities(c).int.value).toBe(18)
+    expect(casting(c)!.dc.value).toBe(15)
+    expect(slots(c)).toEqual([{ lv: 1, n: 4 }, { lv: 2, n: 3 }, { lv: 3, n: 2 }])
+    expect(hitPoints(c).value).toBe(6 + 4 * 4 + 5 * 2)       // Con 13 + 1 + 1 = 15
+  })
+  it('barbarian without armor, and moving faster at level 5', () => {
+    const c = make('barbarian', 5, { picks: { boost: ['str', 'str', 'con'], 'asi:4': ['ability-score-improvement'], 'asi:4:ab': ['str', 'str'] } })
+    expect(armorClass(c).value).toBe(10 + 1 + 2)            // Dex 13, Con 14 + 1
+    expect(speed(c).value).toBe(40)
+  })
+  it('monk walks past heavier options and grows a bigger die', () => {
+    const c = make('monk', 5)
+    expect(attacks(c).find(a => a.id === 'dagger')!.dmg).toMatch(/^1d8/)
+    expect(armorClass(c).shield).toBe(false)
+    expect(speed(c).value).toBe(40)
+  })
+  it('dwarf and draconic hit points', () => {
+    const plain = make('sorcerer', 5), both = make('sorcerer', 5, { species: 'dwarf' })
+    expect(hitPoints(both).value - hitPoints(plain).value).toBe(5)
+    expect(hitPoints(plain).why.find(w => w.label === 'Draconic Resilience')!.n).toBe(5)
+  })
+  it('capstones go past 20', () => {
+    const c = make('barbarian', 20)
+    expect(abilities(c).str.value).toBeGreaterThan(20)
+    expect(abilities(c).str.value).toBeLessThanOrEqual(25)
+  })
+  it('paladin aura, alert initiative, jack of all trades', () => {
+    const p = make('paladin', 6), cha = Math.floor((abilities(p).cha.value - 10) / 2)
+    expect(save(p, 'int').why.find(w => w.label === 'Aura of Protection')!.n).toBe(cha)
+    expect(initiative(make('rogue', 1, { background: 'criminal' })).why.some(w => w.label === 'Alert')).toBe(true)
+    const b = make('bard', 5); expect(skill(b, 'nature').why.at(-1)).toEqual({ label: 'Jack of All Trades', n: 1 })
+  })
+  it('warlock slots, and Agonizing Blast on Eldritch Blast', () => {
+    const c = make('warlock', 5)
+    expect(slots(c)).toEqual([{ lv: 3, n: 2 }])
+    const e = attacks(c).find(a => a.id === 'eldritch-blast')!
+    expect(e.dmg).toMatch(/^1d10 \+ \d force/); expect(e.note).toContain('2 beams')
+  })
+  it('cantrips grow at 5, 11 and 17', () => {
+    for (const [l, n] of [[1, 1], [5, 2], [11, 3], [17, 4]]) expect(attacks(make('wizard', l)).find(a => a.id === 'fire-bolt')!.dmg).toBe(`${n}d10 fire`)
+  })
+  it('subclass spells arrive on time', () => {
+    const at = (id: string, l: number) => new Set(readySpells(make(id, l)).map(s => s.id))
+    expect(at('cleric', 3).has('lesser-restoration')).toBe(true)
+    expect(at('warlock', 5).has('fireball')).toBe(true)
+    expect(at('druid', 5).has('fireball')).toBe(true)
+    expect(at('paladin', 5).has('find-steed')).toBe(true)
+    expect(at('sorcerer', 9).has('summon-dragon')).toBe(true)
+  })
+})
+
+describe('changing your mind', () => {
+  it('drops answers that no longer fit', () => {
+    const c = make('wizard', 5), f = prune({ ...c, classId: 'fighter' })
+    expect(Object.keys(f.picks).some(k => /^(spell|book|cantrip):/.test(k))).toBe(false)
+  })
+  it('a subclass from your own book', () => {
+    const c = make('fighter', 7, { species: 'elf', picks: { subclass: ['custom'] }, notes: { 'subclass:own': [{ name: 'Homebrew Knight', text: '' }], 'subfeat:3': [{ name: 'War dice', text: 'Bonus action: do a thing.', uses: 4 }] } })
+    expect(open(c)).toEqual([])
+    expect(resources(c).find(r => r.name === 'War dice')!.max).toBe(4)
+    expect(features(c).find(f => f.name === 'War dice')!.when).toBe('bonus')
+    expect(gains('fighter', 7, 'custom').some(g => g.id === 'own')).toBe(true)
+  })
+  it('a species from your own book borrows traits', () => {
+    const c = make('bard', 3, { species: 'custom', own: { species: 'Halfling elf', speed: 30, traits: ['luck', 'keen-senses', 'fey-ancestry'], background: '' } })
+    expect(open(c)).toEqual([])
+    expect(features(c).some(f => f.name === 'Luck' && f.from === 'Halfling elf')).toBe(true)
+  })
+})
+
+it('every class feature has a plain summary', () => {
+  const all = Object.values(D.classes).flatMap(c => [...c.features, ...c.subclass.features]).filter(f => !/(improvement|epic-boon|_spellcasting)$/.test(f.id) || f.id.includes('brutal') || f.id.includes('elemental'))
+  expect(all.filter(f => !GIST[f.id]).map(f => f.id)).toEqual([])
+  expect([...D.invocations.map(i => 'inv_' + i.id), ...D.metamagic.map(m => 'meta_' + m.id)].filter(k => !GIST[k])).toEqual([])
+  expect(SPELL.get('bless')!.atk).toBe(false); expect(SPELL.get('fire-bolt')!.atk).toBe(true)
+})
