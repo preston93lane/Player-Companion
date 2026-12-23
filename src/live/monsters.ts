@@ -13,8 +13,14 @@ export function fromOld(m: Old): Monster {
     vuln: words(m.damage_vulnerabilities), res: words(m.damage_resistances), imm: [words(m.damage_immunities), words(m.condition_immunities)].filter(Boolean).join(', '), sense: words(m.senses), lang: words(m.languages),
     traits: list(m.special_abilities ?? m.traits), actions: list(m.actions), bonus: list(m.bonus_actions), reactions: list(m.reactions), legendary: list(m.legendary_actions), src: FROM.find(([r]) => r.test(String(m.document__slug ?? '').toLowerCase()))?.[1] ?? '5e' }
 }
+/** Kept on this computer after the first visit, because the file is 11 MB. A copy older than a week is replaced for next time. */
+const store = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('player-companion', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+type Kept = { at: number; list: Monster[] }
+const kept = async () => { const d = await store(); return new Promise<Kept | undefined>((ok, no) => { const q = d.transaction('kv').objectStore('kv').get('monsters'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error) }) }
+const keep = async (list: Monster[]) => { const d = await store(); d.transaction('kv', 'readwrite').objectStore('kv').put({ at: Date.now(), list } satisfies Kept, 'monsters') }
+const download = async () => { const r = await fetch(BIG); if (!r.ok) throw new Error(String(r.status)); const j: any = await r.json(), list = (Array.isArray(j) ? j : j.results ?? j.monsters ?? []).filter((m: Old) => m?.name).map(fromOld) as Monster[]; void keep(list).catch(() => undefined); return list }
 let big: Promise<Monster[]> | undefined
-export const bigList = () => big ??= fetch(BIG).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() }).then((j: any) => (Array.isArray(j) ? j : j.results ?? j.monsters ?? []).filter((m: Old) => m?.name).map(fromOld)).catch(e => { big = undefined; throw e })
+export const bigList = () => big ??= kept().catch(() => undefined).then(k => { if (!k?.list.length) return download(); if (Date.now() - k.at > 6048e5) void download().catch(() => undefined); return k.list }).catch(e => { big = undefined; throw e })
 export const homebrew = (l: LibItem[]) => l.filter(i => i.dm.mon).map(i => ({ ...i.dm.mon!, id: 'own:' + i.id, src: 'Homebrew' }))
 export const crText = (n = 0) => n === .125 ? '1/8' : n === .25 ? '1/4' : n === .5 ? '1/2' : String(n)
 export function rollHp(hd = '', fallback = 1) { const m = hd.replace(/\s/g, '').match(/^(\d+)d(\d+)([+-]\d+)?$/); if (!m) return fallback; let t = +(m[3] ?? 0); for (let i = 0; i < +m[1]; i++) t += 1 + Math.floor(Math.random() * +m[2]); return Math.max(1, t) }

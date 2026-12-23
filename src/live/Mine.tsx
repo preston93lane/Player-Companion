@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { blank, type Character } from '../rules/character'
-import { className } from '../rules/engine'
+import { className, resources, slots } from '../rules/engine'
 import { type Sheet } from '../ui/bits'
 import { Builder } from '../ui/Builder'
 import { LevelUp } from '../ui/LevelUp'
 import { Choices, Stats, Vitals } from '../ui/SheetView'
 import { load, readBackup } from '../ui/store'
 import { Edit, Section } from './parts'
+import { SLOT } from './PcSheet'
 import { dressed, statsOf } from './Player'
 import type { Act, Held, Player } from './types'
 
@@ -14,6 +15,13 @@ type Props = { me: Player; c: Character | null; bag: Held[]; act: Act; show: (s:
 const DRAFT = 'player-companion.table-draft'
 /** What is equipped comes from the bag every time, so it is never saved with the character. */
 const bare = (c: Character): Character => { const { equipped: _, ...gear } = c.gear; return { ...c, gear } }
+const plain = (t: string) => t.toLowerCase().replace(/ \(.*/, '')
+/** Trackers the DM set up from a paper sheet hand over to the full sheet, spent uses and all, so nothing is counted twice. */
+export function takeOver(c: Character, me: Player): object | null {
+  const own = me.used?.own ?? [], set: Record<string, unknown> = {}
+  const left = own.filter(o => { const lv = !o.free && o.n.match(SLOT)?.[1], s = lv && slots(c).find(x => x.lv === +lv), r = !lv && resources(c).find(x => plain(x.name) === plain(o.free ? `Free ${o.n}` : o.n)); if (s) set[`slot:${lv}`] = Math.min(s.n, o.u) || null; if (r) set['res:' + r.name] = Math.min(r.max, o.u) || null; return !s && !r })
+  return left.length < own.length ? { ...set, own: left } : null
+}
 export function Mine({ me, c: worn, bag, act, show, leave, campaign }: Props) {
   // Edits show at once here, and save a moment after the last one.
   const [local, setLocal] = useState<Character | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined), raw = local ?? me.sheet ?? null, c = raw && (local ? dressed(raw, bag) : worn)
@@ -23,7 +31,7 @@ export function Mine({ me, c: worn, bag, act, show, leave, campaign }: Props) {
   const [tab, setTab] = useState('stats'), [up, setUp] = useState<{ draft: Character; step: string; seen: string[] } | null>(null)
   const [build, setBuild] = useState<{ draft: Character; step: string } | null>(() => { try { return me.sheet ? null : JSON.parse(localStorage.getItem(DRAFT) ?? 'null') } catch { return null } }), [paste, setPaste] = useState(''), [bad, setBad] = useState(false)
   const keep = (b: typeof build) => { setBuild(b); try { b ? localStorage.setItem(DRAFT, JSON.stringify(b)) : localStorage.removeItem(DRAFT) } catch { /* only the draft is lost */ } }
-  const sit = async (x: Character) => { const b = bare(x); if (await act('sheet', { sheet: b })) { await act('stats', statsOf(dressed(b, bag))); keep(null); scrollTo(0, 0) } }
+  const sit = async (x: Character) => { const b = bare(x); if (await act('sheet', { sheet: b })) { await act('stats', statsOf(dressed(b, bag))); const set = takeOver(dressed(b, bag), me); if (set) await act('used', { set }); keep(null); scrollTo(0, 0) } }
   if (build) return <div className="wizard"><Builder draft={build.draft} step={build.step} set={(draft, step) => keep({ draft, step: step ?? build.step })} quit={() => keep(null)} done={() => void sit(build.draft)} /></div>
   if (up && raw) return <div className="wizard"><LevelUp was={raw} draft={up.draft} step={up.step} seen={up.seen} set={(draft, step, seen) => setUp({ draft, step: step ?? up.step, seen: seen ?? up.seen })} quit={() => setUp(null)} done={() => { void act('sheet', { sheet: bare(up.draft) }); setUp(null); scrollTo(0, 0) }} /></div>
   const here = load().chars.filter(x => x.name && x.classId)

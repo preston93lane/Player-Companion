@@ -5,7 +5,7 @@ const AB = ['Str', 'Dex', 'Con', 'Int', 'Wis', 'Cha'], cap = (s: string) => s &&
 const pairs = (o?: Record<string, number>) => o ? Object.entries(o).map(([k, v]) => `${cap(k)} ${sign(v)}`).join(', ') : ''
 export function StatBlock({ m }: { m: Monster }) {
   const Row = ({ n, v }: { n: string; v?: string }) => v ? <div><dt>{n}</dt><dd>{v}</dd></div> : null
-  const Part = ({ n, l }: { n: string; l?: Line[] }) => l?.length ? <><h4>{n}</h4>{l.map(([a, t], i) => <p key={i}>{a && <b>{a}. </b>}{t.replace(/\*\*|__/g, '')}</p>)}</> : null
+  const Part = ({ n, l }: { n: string; l?: Line[] }) => l?.length ? <><h4>{n}</h4>{l.map(([a, t], i) => <p key={i}>{a && <b>{a}. </b>}{t.replace(/\*\*|__/g, '').replace(/ \[Area of Effect\]\|XPHB\|\w+/g, '')}</p>)}</> : null
   return <article className="stat"><p className="help">{[m.size, m.type].filter(Boolean).join(' ')}{m.align && `, ${m.align}`}{m.src && `. ${m.src}`}</p>
     <dl><Row n="AC" v={String(m.ac)} /><Row n="HP" v={`${m.hp}${m.hd ? ` (${m.hd})` : ''}`} /><Row n="Speed" v={m.speed} /><Row n="Challenge" v={m.cr === undefined ? '' : crText(m.cr)} /></dl>
     {m.ab && <ul className="abrow">{m.ab.map((v, i) => <li key={i}><small>{AB[i]}</small><b>{sign(mod(v))}</b><small>{v}</small></li>)}</ul>}
