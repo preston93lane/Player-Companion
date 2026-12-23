@@ -17,6 +17,11 @@ export function cells(text: string): string[][] {
 }
 const BASE = new Map([...WEAPON.values(), ...ARMOR.values()].map(x => [x.name.toLowerCase(), x.id]))
 const KIND: [RegExp, string][] = [[/^wondrous/, 'wondrous'], [/\bring\b/, 'ring'], [/potion|vial|elixir|draught|reagent/, 'potion'], [/scroll/, 'scroll'], [/\bstaff\b/, 'staff'], [/\bwand\b/, 'wand'], [/\brod\b/, 'rod'], [/armor|breastplate|shield$|helmet/, 'armor'], [/sword|hammer|darts?|knife|dagger|\baxe|\bbow|mace|sickle|war pick|weapon$/, 'weapon'], [/tool|\bpick\b/, 'tool'], [/amulet|necklace|brooch|pendant|medallion|cloak|gloves|mask|hairpin/, 'wondrous'], [/nuggets|ingot|gem/, 'treasure']]
+/** What kind of item a loose type or a name points to. A type that names a rulebook weapon or armor, such as longsword, also gives the item its dice or Armor Class. */
+export function sortOf(type: string, name: string): Pick<Item, 'kind' | 'base'> {
+  const base = BASE.get(type)
+  return base ? { kind: WEAPON.has(base) ? 'weapon' : 'armor', base } : { kind: type in KINDS ? type : KIND.find(([re]) => re.test(type || name.toLowerCase()))?.[1] ?? 'gear' }
+}
 /** One spreadsheet row per item. Only the name, type, rarity, attunement and player description go to players. Everything else, and any column this does not know, stays with the DM. */
 export function readItems(text: string): { data: Item; dm: DmNotes }[] {
   const [head, ...rows] = cells(text), low = head?.map(h => h.toLowerCase()) ?? [], col = (re: RegExp, not?: RegExp) => low.findIndex(h => re.test(h) && !not?.test(h))
@@ -26,9 +31,7 @@ export function readItems(text: string): { data: Item; dm: DmNotes }[] {
   return rows.filter(r => r[at.name]).map(r => {
     const get = (k: keyof typeof at) => at[k] < 0 ? undefined : r[at[k]] || undefined, type = (get('type') ?? '').toLowerCase(), rarity = get('rarity')?.toLowerCase(), value = get('value')
     const extra = r.flatMap((v, i) => v && !known.has(i) ? [`${head[i]}: ${v}`] : []), cp = value && /^[\d,]+ ?[gsc]p\b/i.test(value) ? readCoins(value.match(/^[\d,]+ ?[gsc]p/i)![0].replace(/,/g, '')) : undefined
-    const base = BASE.get(type), data: Item = { name: get('as') ?? get('name')!, kind: base ? WEAPON.has(base) ? 'weapon' : 'armor' : type in KINDS ? type : KIND.find(([re]) => re.test(type || get('name')!.toLowerCase()))?.[1] ?? 'gear' }
-    // A type that names a rulebook weapon or armor, such as longsword, gives the item its dice or Armor Class.
-    if (base) data.base = base
+    const data: Item = { name: get('as') ?? get('name')!, ...sortOf(type, get('name')!) }
     if (rarity && (RARITIES as readonly string[]).includes(rarity)) data.rarity = rarity
     if (/^(yes|y|true|required)/i.test(get('att') ?? '')) data.att = true
     if (get('text')) data.text = get('text'); if (cp) data.cp = cp

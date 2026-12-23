@@ -2,9 +2,10 @@ import { lazy, Suspense, useState } from 'react'
 import { App } from '../ui/App'
 import { peek, Refused, saveCode, savedCode, useTable } from './api'
 import { PlayerApp } from './Player'
+import { catchLink, dropDrafts } from './scribe'
 const DmApp = lazy(() => import('./Dm').then(m => ({ default: m.DmApp })))
 
-const linked = () => { const m = location.hash.match(/^#join=([\w-]+)/); if (m) history.replaceState(null, '', location.pathname + location.search); return m?.[1] ?? '' }
+const linked = () => { catchLink(); const m = location.hash.match(/^#join=([\w-]+)/); if (m) history.replaceState(null, '', location.pathname + location.search); return m?.[1] ?? '' }
 export function Root() {
   const [first] = useState(linked), [code, setCode] = useState(() => first ? '' : savedCode()), [solo, setSolo] = useState(false)
   const sit = (c: string) => { saveCode(c); setCode(c); scrollTo(0, 0) }
@@ -16,6 +17,7 @@ function Table({ code, leave }: { code: string; leave: () => void }) {
   const table = useTable(code), { state, away, gone } = table
   if (gone) return <div className="door"><h1>That code no longer works</h1><p>Your DM may have made you a new one. Ask them for it.</p><button className="main wide" onClick={leave}>Enter another code</button></div>
   if (!state) return <div className="door"><h1>{away ? 'Can’t reach the table' : 'Joining the table…'}</h1>{away && <><p>Check your connection. This keeps trying by itself.</p><button className="quiet wide" onClick={leave}>Use another code</button></>}</div>
+  if (state.role !== 'dm') dropDrafts()   // items from Session Scribe carry secrets, so a player's device keeps none
   return state.role === 'dm' ? <Suspense fallback={<div className="door"><h1>Opening your screen…</h1></div>}><DmApp table={table} leave={leave} /></Suspense> : <PlayerApp table={table} leave={leave} />
 }
 function Door({ first, sit, solo }: { first: string; sit: (c: string) => void; solo: () => void }) {
