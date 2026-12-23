@@ -97,6 +97,7 @@ export function alwaysReady(c: Character): Ready[] {
     const ab = got(c, f.key + ':ab')[0] as Ab
     for (const id of [...got(c, f.key + ':cantrips'), ...got(c, f.key + ':spell')]) out.push({ id, from: 'Magic Initiate', ab, free: SPELL.get(id)!.lv ? 1 : undefined })
   }
+  for (const f of featList(c)) if (f.id === 'telekinetic') out.push({ id: 'mage-hand', from: 'Telekinetic', ab: got(c, f.key + ':ab')[0] as Ab ?? cast ?? 'int' })
   for (const k of Object.keys(c.picks).filter(k => /^style:\d+:cantrips$/.test(k))) for (const id of got(c, k)) out.push({ id, from: 'Fighting style', ab: cast })
   for (const id of [...got(c, 'inv:tome0'), ...got(c, 'inv:tome1')]) out.push({ id, from: 'Pact of the Tome', ab: cast })
   if (invocations(c).includes('pact-of-the-chain')) out.push({ id: 'find-familiar', from: 'Pact of the Chain', ab: cast, free: 'will' })
@@ -369,6 +370,8 @@ export function maneuverSave(c: Character): Scored {
   const ab = abilities(c), a: Ab = mod(ab.dex.value) > mod(ab.str.value) ? 'dex' : 'str'
   return sum([{ label: 'Everyone starts at', n: 8 }, { label: abName(a), n: mod(ab[a].value) }, { label: 'Proficiency', n: prof(c.level) }])
 }
+/** What a target has to beat against the Telekinetic shove, once the ability is picked. */
+const shoveDc = (c: Character, f: FeatHeld) => { const ab = f.id === 'telekinetic' && got(c, f.key + ':ab')[0] as Ab; return ab ? ` Strength save, DC ${casting(c, ab)!.dc.value}.` : '' }
 export function features(c: Character): Held[] {
   const out: Held[] = [], cl = D.classes[c.classId], sub = subclassId(c)
   const add = (id: string, name: string, level: number, from: string, text: string, line = gist(id) ?? first(text)) => out.push({ id, name, level, from, line, text, when: whenOf(line, text), ...(id === 'college-of-glamour_mantle-of-inspiration' ? { spends: 'Bardic Inspiration' } : {}) })
@@ -378,7 +381,7 @@ export function features(c: Character): Held[] {
   for (const m of maneuvers(c)) out.push({ id: 'man_' + m.id, name: m.name, level: 3, from: 'Maneuver', line: m.line, text: m.text, when: m.use === 'bonus' || m.use === 'reaction' ? m.use : 'always', maneuver: true })
   for (const id of invocations(c)) { const i = INVOCATION.get(id)!; add('inv_' + id, i.name, 1, 'Invocation', i.text) }
   for (const l of [2, 10, 17]) for (const id of got(c, `meta:${l}`)) { const m = METAMAGIC.get(id)!; add('meta_' + id, `${m.name} (${m.cost})`, l, 'Metamagic', m.text) }
-  for (const f of featList(c)) { const x = FEAT.get(f.id); if (x && f.id !== 'ability-score-improvement') add('feat_' + f.key, x.name, f.level, f.key.startsWith('style') ? 'Fighting style' : 'Feat', x.text, FEAT_LINE[f.id]) }
+  for (const f of featList(c)) { const x = FEAT.get(f.id); if (x && f.id !== 'ability-score-improvement') add('feat_' + f.key, x.name, f.level, f.key.startsWith('style') ? 'Fighting style' : 'Feat', x.text, FEAT_LINE[f.id] + shoveDc(c, f)) }
   const from = SPECIES.get(c.species)?.name ?? (c.own.species || 'Species')
   for (const t of traitList(c)) if (!t.id.startsWith('lineage-spell') && !['elven-lineage', 'gnomish-lineage', 'giant-ancestry', 'fiendish-legacy', 'skillful', 'versatile', 'keen-senses'].includes(t.id) && !(['draconic-flight', 'large-form'].includes(t.id) && c.level < 5)) add('sp_' + t.id, t.name, 1, from, t.text)
   const names: Record<string, string> = { subclass: got(c, 'subclass:own')[0], subfeat: c.notes['subclass:own']?.[0]?.name || 'Subclass', species: from }

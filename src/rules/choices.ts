@@ -93,6 +93,7 @@ export function choices(c: Character): Choice[] {
     if (id === 'ability-score-improvement') bump(key + ':ab', lv, 'Raise your abilities', 'Two points. Put both in one ability, or split them. Even numbers are what count.', 2, all, 2, 20)
     if (id === 'grappler') bump(key + ':ab', lv, 'Grappler: raise an ability', 'One point.', 1, ['str', 'dex'], 1, 20)
     if (id === 'great-weapon-master') bump(key + ':ab', lv, 'Great Weapon Master: raise Strength', 'One point.', 1, ['str'], 1, 20)
+    if (id === 'telekinetic') bump(key + ':ab', lv, 'Telekinetic: raise an ability', 'One point. It also sets how hard your shove is to resist.', 1, ['int', 'wis', 'cha'], 1, 20)
     if (id.startsWith('boon-')) bump(key + ':ab', lv, 'Epic Boon: raise an ability', 'One point, and it can go past 20.', 1, all, 1, 30)
     if (id === 'skilled') skills(key + ':skills', lv, 'Skilled: three skills', 'Pick any three.', 3, Object.keys(SKILLS), ['perception', 'stealth', 'insight', 'persuasion'])
     if (id === 'magic-initiate') {

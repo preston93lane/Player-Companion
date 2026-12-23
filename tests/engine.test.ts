@@ -268,3 +268,11 @@ it('Great Weapon Master, full hit dice, and a skill the DM allowed off the class
   expect([bow.hit!.value, bow.dmg, bow.turn]).toEqual([5, '1d8 + 3 piercing', { label: 'Great Weapon Master', n: 2 }])
   expect(attacks(c).find(a => a.id === 'scimitar')!.turn).toBeUndefined()
 })
+
+it('Telekinetic is a bonus action with its save, and brings Mage Hand', () => {
+  const c = make('bard', 4, { base: { str: 8, dex: 14, con: 13, int: 12, wis: 10, cha: 15 }, picks: { boost: ['dex', 'con', 'int'], 'asi:4': ['telekinetic'], 'asi:4:ab': ['cha'] }, background: 'criminal' })
+  expect(open(c)).toEqual([]); expect(abilities(c).cha.value).toBe(16)
+  const f = features(c).find(x => x.name === 'Telekinetic')!
+  expect(f.when).toBe('bonus'); expect(f.line).toMatch(/Strength save, DC 13\.$/)
+  expect(readySpells(c).filter(r => r.id === 'mage-hand').map(r => [r.from, r.ab])).toEqual([['Telekinetic', 'cha']])
+})
