@@ -8,7 +8,8 @@ export type Item = {
   ac?: number; saves?: number; bare?: boolean   // worn magic such as a Ring of Protection; bare means only without armor or a shield
   more?: string                    // extra dice on a hit, such as "2d6 fire"
 }
-export type DmNotes = { hidden?: string; rules?: string; value?: string; where?: string; holder?: string; quest?: string; section?: string; source?: string; mon?: Monster }
+/** real is the true name of an item that players know by another one. Their name for it is the item's own name. */
+export type DmNotes = { real?: string; hidden?: string; rules?: string; value?: string; where?: string; holder?: string; quest?: string; section?: string; source?: string; mon?: Monster }
 export type LibItem = { id: string; data: Item; dm: DmNotes }
 export type Held = { id: string; player: string | null; item?: string | null; data: Item; qty: number; worn: boolean; attuned: boolean; note: string }
 /** free marks a spell cast without a slot; sk is its spell and src where it comes from. */

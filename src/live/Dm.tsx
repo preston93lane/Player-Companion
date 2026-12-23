@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { useTable } from './api'
-import { srdItems } from './items'
+import { srdItems, unmask } from './items'
 import { Conditions, Guard, Toast, useLoad, useSheet } from './parts'
 import { DmFight } from './DmFight'
 import { DmItems } from './DmItems'
@@ -30,7 +30,7 @@ export function DmApp({ table, leave }: { table: ReturnType<typeof useTable>; le
     <header className="dm-top"><h1>{s.campaign}</h1><nav aria-label="Main">{TABS.map(([id, n]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>{n}{id === 'fight' && s.fighting ? ` (round ${s.round})` : ''}</button>)}</nav>
       <p>{away ? 'Reconnecting…' : s.players.length ? `${here} of ${s.players.length} players here` : ''} <button className="link" onClick={() => sheet.show({ title: s.campaign, body: <><p>Your DM code opens this side on any computer. Keep it to yourself.</p><label className="field">Campaign name<input defaultValue={s.campaign} onBlur={e => e.target.value.trim() && e.target.value !== s.campaign && void act('rename', { name: e.target.value.trim() })} /></label><button className="quiet wide" onClick={() => sheet.show({ title: 'Replace your DM code?', body: <><p>Do this if anyone may have seen it. The old code stops working at once, on every computer. Player codes stay the same.</p><button className="main wide" onClick={() => void act('newdmcode')}>Make a new DM code</button></> })}>Replace my DM code</button><button className="quiet wide" onClick={leave}>Sign out on this computer</button></> })}>Campaign</button></p></header>
     <div className="dm-body"><main><Guard key={tab} name="This screen">{tab === 'fight' ? <DmFight {...p} /> : tab === 'party' ? <DmParty {...p} /> : tab === 'items' ? <DmItems {...p} /> : tab === 'shops' ? <DmShops {...p} /> : tab === 'bestiary' ? <DmBestiary {...p} /> : tab === 'spells' ? <DmSpells {...p} /> : tab === 'homebrew' ? <DmHomebrew {...p} /> : <DmLoot {...p} />}</Guard></main>
-      <aside className="panel dm-log"><h2>What just happened</h2><div className="panel-body"><Say act={act} s={s} /><ol>{s.log.slice(0, 60).map(l => <li key={l.id} className={`k-${l.kind}${fresh.has(l.id) ? ' fresh' : ''}`}><span>{l.text}</span><time dateTime={l.at}>{new Date(l.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></li>)}</ol>{!s.log.length && <p className="help">Damage, purchases, rolls and handouts show up here as they happen.</p>}</div></aside></div>
+      <aside className="panel dm-log"><h2>What just happened</h2><div className="panel-body"><Say act={act} s={s} /><ol>{s.log.slice(0, 60).map(l => <li key={l.id} className={`k-${l.kind}${fresh.has(l.id) ? ' fresh' : ''}`}><span>{unmask(l.text, s.library)}</span><time dateTime={l.at}>{new Date(l.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></li>)}</ol>{!s.log.length && <p className="help">Damage, purchases, rolls and handouts show up here as they happen.</p>}</div></aside></div>
     {sheet.pop}<Toast note={note} close={() => say(null)} />
   </div>
 }

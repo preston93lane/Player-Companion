@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { localDb } from '../dev/localdb'
 import { readItems } from '../src/live/csv'
-import { readCoins } from '../src/live/items'
+import { readCoins, rowsOf, unmask } from '../src/live/items'
 let L: Awaited<ReturnType<typeof localDb>>, a: any, b: any
 const dm = (act: string, x: object = {}) => L.call('dnd_act', { code: L.dm, act, a: x })
 const as = (p: any, act: string, x: object = {}) => L.call('dnd_act', { code: p.code, act, a: x })
@@ -101,6 +101,19 @@ test('a spreadsheet of items keeps the DM columns away from players', async () =
   expect(s.library.filter((i: any) => i.data.name === 'Tin crown')).toHaveLength(1)
   await dm('add', { player: a.id, item: s.library.find((i: any) => i.data.name === 'Tin crown').id }); expect(JSON.stringify(await see(a))).not.toContain('SECRET')
   await expect(as(a, 'saveitems', { items: rows })).rejects.toThrow(/Only the DM/)
+})
+test('an item with a cover name: players never receive the real one until it is revealed', async () => {
+  const rows = readItems('Name,Name players see,Type,Player description (give),Hidden\nPoisoned Wine,Bottle of Red Wine,potion,Wine.,Deadly\nPlain Cup,,gear,A cup.,\n')
+  expect(rows[0].data.name).toBe('Bottle of Red Wine'); expect(rows[0].dm.real).toBe('Poisoned Wine'); expect(rows[1].dm.real).toBeUndefined()
+  let s = await dm('saveitems', { items: rows }); const it = s.library.find((i: any) => i.dm.real === 'Poisoned Wine')
+  expect(rowsOf(s.library).find(i => i.lib === it)).toMatchObject({ name: 'Poisoned Wine', as: 'Bottle of Red Wine' })
+  await dm('add', { player: a.id, item: it.id }); await dm('add', { item: it.id })
+  s = await dm('shop', { name: 'Wine cellar', open: true }); const shop = s.shops.find((x: any) => x.name === 'Wine cellar'); await dm('stock', { shop: shop.id, items: [{ item: it.id, price: 5, qty: 1 }] })
+  for (const p of [a, b]) { const t = JSON.stringify(await see(p)); expect(t).toContain('Bottle of Red Wine'); expect(t).not.toMatch(/Poisoned|Deadly/) }
+  expect(unmask((await see()).log.find((l: any) => l.text.includes('Bottle')).text, (await see()).library)).toContain('(Poisoned Wine)')
+  await dm('saveitem', { id: it.id, data: { ...it.data, name: 'Poisoned Wine' }, dm: { hidden: 'Deadly' }, tell: 'yes' })
+  const t = JSON.stringify(await see(a)); expect(t).toContain('Poisoned Wine'); expect(t).not.toContain('Deadly')
+  await dm('shop', { id: shop.id, open: false })
 })
 test('money reads the way people type it', () => {
   for (const [t, n] of [['12', 1200], ['1 gp 5 sp', 150], ['3sp', 30], ['2.5 gp', 250], ['1,000 gp', 100000], ['lots', undefined]] as const) expect(readCoins(t)).toBe(n)

@@ -1,7 +1,7 @@
 import type { Character } from '../rules/character'
 import { ARMOR, WEAPON } from '../rules/data'
 import { packs } from '../rules/engine'
-import type { Held, Item, Monster } from './types'
+import type { Held, Item, LibItem, Monster } from './types'
 
 export const KINDS: Record<string, string> = { weapon: 'Weapons', armor: 'Armor', potion: 'Potions', scroll: 'Scrolls', ring: 'Rings', wand: 'Wands', staff: 'Staffs', rod: 'Rods', wondrous: 'Wondrous items', gear: 'Gear', tool: 'Tools', ammo: 'Ammunition', treasure: 'Treasure', quest: 'Quest items', mount: 'Mounts and vehicles' }
 export const KIND_ONE: Record<string, string> = { weapon: 'Weapon', armor: 'Armor', potion: 'Potion', scroll: 'Scroll', ring: 'Ring', wand: 'Wand', staff: 'Staff', rod: 'Rod', wondrous: 'Wondrous item', gear: 'Gear', tool: 'Tool', ammo: 'Ammunition', treasure: 'Treasure', quest: 'Quest item', mount: 'Mount or vehicle' }
@@ -62,4 +62,10 @@ export function startingGear(c: Character, all: Item[]): { items: { data: Item; 
   return { items: [...out.values()], cp }
 }
 /** Bags and shops keep their own copy, without the library's id. */
+/** The DM's items under their real names. as is the name players see, when that is a different one. It never leaves this screen. */
+export type Row = Item & { id: string; as?: string; lib?: LibItem }
+export const rowsOf = (l: LibItem[] = []): Row[] => l.filter(i => !i.dm.mon).map(i => ({ ...i.data, ...(i.dm.real ? { name: i.dm.real, as: i.data.name } : {}), id: 'own:' + i.id, lib: i }))
+export const realName = (l: LibItem[] | undefined, item: string | null | undefined) => item ? l?.find(i => i.id === item)?.dm.real : undefined
+/** What just happened is written for players. On the DM's side, a cover name gets the real one beside it. */
+export function unmask(text: string, l: LibItem[] = []) { for (const i of l) if (i.dm.real && text.includes(i.data.name)) return text.replace(i.data.name, () => `${i.data.name} (${i.dm.real})`); return text }
 export const copyOf = ({ id: _, ...i }: Item): Item => i

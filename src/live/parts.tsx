@@ -56,7 +56,7 @@ export function useFind(list: Item[] | null, kind = '', rarity = '') {
   const [q, setQ] = useState('')
   const hits = useMemo(() => {
     const t = q.trim().toLowerCase(), words = t.split(/\s+/)
-    return (list ?? []).filter(i => (!kind || i.kind === kind) && (!rarity || (rarity === 'mundane' ? !i.rarity || i.rarity === 'mundane' : i.rarity === rarity)) && (!t || words.every(w => i.name.toLowerCase().includes(w))))
+    return (list ?? []).filter(i => (!kind || i.kind === kind) && (!rarity || (rarity === 'mundane' ? !i.rarity || i.rarity === 'mundane' : i.rarity === rarity)) && (!t || words.every(w => `${i.name} ${(i as { as?: string }).as ?? ''}`.toLowerCase().includes(w))))
       .sort((a, b) => t ? +b.name.toLowerCase().startsWith(t) - +a.name.toLowerCase().startsWith(t) || a.name.length - b.name.length : 0)
   }, [list, q, kind, rarity])
   return { q, setQ, hits }
