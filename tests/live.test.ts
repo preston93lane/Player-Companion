@@ -61,9 +61,22 @@ test('selling: only to an open shop, at its rate, and never for more than its sh
   s = await sell('Ruby'); expect(who(s, a).cp).toBe(cp + 500); expect(held('Ruby').qty).toBe(1); expect(sellsFor({ ...shop, open: true }, { name: 'Ruby', kind: 'gear', cp: 1000 })).toBe(500)
   s = await sell('Cheap lamp'); expect(who(s, a).cp).toBe(cp + 505); await expect(sell('Odd rock')).rejects.toThrow(/no set price/)
   await expect(sell('Ruby', b)).rejects.toThrow(/moved/); await expect(sell('Shared gem')).rejects.toThrow(/moved/)
-  await dm('shop', { id: shop.id, pays: 0 }); await expect(sell('Ruby')).rejects.toThrow(/not buying/)
+  await dm('shop', { id: shop.id, pays: 0 }); await expect(sell('Ruby')).rejects.toThrow(/only takes offers/)
+  await dm('shop', { id: shop.id, pays: 50, cash: 499 }); await expect(sell('Ruby')).rejects.toThrow(/cannot afford/); expect((await see(a)).shops.find((x: any) => x.id === shop.id).cash).toBeNull()
+  await as(a, 'buy', { stock: (await see(a)).shops.find((x: any) => x.id === shop.id).stock[0].id }); s = await sell('Ruby'); expect((await see()).shops.find((x: any) => x.id === shop.id).cash).toBe(9); await dm('shop', { id: shop.id, cash: null })
+  await dm('add', { player: a.id, data: { name: 'Ruby', cp: 1000 } }); s = await see(a)
   await dm('shop', { id: shop.id, pays: 100, open: false }); await expect(sell('Ruby')).rejects.toThrow(/closed/); expect((await see(a)).shops.some((x: any) => x.id === shop.id)).toBe(false)
   await as(a, 'drop', { inv: held('Ruby').id }); await as(a, 'drop', { inv: held('Odd rock').id })
+})
+test('services put nothing in a bag, and players never receive a hidden row until the DM shows it', async () => {
+  let s = await dm('shop', { name: 'Smithy' }); const shop = s.shops.find((x: any) => x.name === 'Smithy'), rows = async () => (await see()).shops.find((x: any) => x.id === shop.id).stock
+  await dm('shop', { id: shop.id, open: true }); await dm('stock', { shop: shop.id, items: [{ data: { name: 'Mending work', kind: 'service', text: 'Dents.' }, price: 2 }, { data: { name: 'Whispering glaive', kind: 'weapon' }, price: 3, qty: 1, hidden: true }] })
+  const [work, glaive] = await rows(); expect([work.hidden, glaive.hidden]).toEqual([false, true]); expect(JSON.stringify(await see(a))).not.toContain('Whispering')
+  await expect(as(a, 'buy', { stock: glaive.id })).rejects.toThrow(/no longer/); await expect(as(a, 'stock', { id: glaive.id, hidden: false })).rejects.toThrow(/Only the DM/)
+  const was = await see(a); s = await as(a, 'buy', { stock: work.id }); expect(who(s, a).cp).toBe(who(was, a).cp - 2); expect(s.inv).toEqual(was.inv); expect(s.log[0].text).toMatch(/paid for Mending work for 2 cp/)
+  await dm('stock', { id: work.id, data: { name: 'Repairs', text: 'Straps.' } }); await dm('stock', { id: glaive.id, hidden: false, data: { name: 'Swapped' } }); await dm('stock', { id: work.id, hidden: true })
+  const now = (await see(a)).shops.find((x: any) => x.id === shop.id).stock; expect(now.map((k: any) => k.data.name)).toEqual(['Whispering glaive']); expect((await rows())[0].data).toEqual({ kind: 'service', name: 'Repairs', text: 'Straps.' })
+  await dm('shop', { id: shop.id, open: false })
 })
 test('giving things and money, and the party loot', async () => {
   let s = await see(a); const torch = s.inv.find((i: any) => i.data.name === 'Torch')

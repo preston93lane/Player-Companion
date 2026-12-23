@@ -3,11 +3,11 @@ import type { Sheet } from '../ui/bits'
 import type { Character } from '../rules/character'
 import { WEAPON } from '../rules/data'
 import { armorClass } from '../rules/engine'
-import { canWear, coins, copyOf, isArmor, isShield, isWeapon, KINDS, sellsFor, srdItems, startingGear, swapsOut } from './items'
+import { canWear, coins, copyOf, isArmor, isService, isShield, isWeapon, KINDS, sellsFor, srdItems, startingGear, swapsOut } from './items'
 import { ItemChips, ItemFacts, Money, Section, itemLine, useFind, useLoad } from './parts'
 import { Roller } from './Roller'
 import { dressed } from './Player'
-import type { Act, Held, Item, Player, Shop, State } from './types'
+import type { Act, Held, Item, Player, Shop, State, Stock } from './types'
 
 type Props = { s: State; me: Player; c: Character | null; bag: Held[]; act: Act; show: (s: Sheet) => void; close: () => void; tab: string; setTab: (t: string) => void }
 const count = (h: { qty: number }) => h.qty > 1 ? ` × ${h.qty}` : ''
@@ -70,11 +70,12 @@ export function AddItem({ all, add }: { all: Item[] | null; add: (i: Item, qty: 
     {t && <ul className="rows">{hits.slice(0, 30).map(i => <li key={i.id}><button onClick={() => add(i, n)}><span><b>{i.name}</b><small>{itemLine(i)}</small></span><strong className="tag">Add{n > 1 ? ` ${n}` : ''}</strong></button></li>)}<li><button onClick={() => add({ name: t[0].toUpperCase() + t.slice(1), kind: 'gear' }, n)}><span><b>{t}</b><small>Write it down just like this</small></span><strong className="tag">Add{n > 1 ? ` ${n}` : ''}</strong></button></li></ul>}</>
 }
 function Shops({ s, me, bag, act, show, close }: Props) {
-  const [q, setQ] = useState(''), [selling, setSelling] = useState(false), t = q.trim().toLowerCase()
+  const [q, setQ] = useState(''), [selling, setSelling] = useState(false), t = q.trim().toLowerCase(), work = (x: Shop) => x.stock.filter(isService), goods = (x: Shop) => x.stock.filter(k => !isService(k))
+  const card = (k: Stock) => { const out = k.qty === 0, dear = (me.cp ?? 0) < k.price; return <li key={k.id}><button className="card split" disabled={out} onClick={() => show({ title: k.data.name, body: <Buy k={k} cp={me.cp ?? 0} buy={qty => { void act('buy', { stock: k.id, qty }).then(ok => ok && close()) }} /> })}><b className="card-name">{k.data.name}</b><ItemChips i={k.data} more={[k.qty !== null && k.qty > 0 && `${k.qty} left`]} /><strong className={'price' + (dear || out ? ' dear' : '')}>{out ? 'Sold out' : coins(k.price)}</strong></button></li> }
   if (!s.shops.length) return <Section title="Shops"><p>No shop is open right now. Your DM opens one when you visit it.</p></Section>
   return <><div className="seg two"><button aria-pressed={!selling} onClick={() => setSelling(false)}>Buy</button><button aria-pressed={selling} onClick={() => setSelling(true)}>Sell</button></div>
-    {s.shops.map(shop => selling ? <Section key={shop.id} title={`Sell to ${shop.name}`}>{shop.pays ? <SellList shop={shop} bag={bag} act={act} show={show} close={close} /> : <p>This shop is not buying.</p>}</Section> : <Section key={shop.id} title={shop.name}>{shop.blurb && <p className="help">{shop.blurb}</p>}{shop.stock.length > 12 && <input type="search" aria-label={`Search ${shop.name}`} placeholder="Search this shop" value={q} onChange={e => setQ(e.target.value)} />}
-    <ul className="cards">{shop.stock.filter(k => !t || shop.stock.length <= 12 || k.data.name.toLowerCase().includes(t)).map(k => { const out = k.qty === 0, dear = (me.cp ?? 0) < k.price; return <li key={k.id}><button className="card split" disabled={out} onClick={() => show({ title: k.data.name, body: <Buy k={k} cp={me.cp ?? 0} buy={qty => { void act('buy', { stock: k.id, qty }).then(ok => ok && close()) }} /> })}><b className="card-name">{k.data.name}</b><ItemChips i={k.data} more={[k.qty !== null && k.qty > 0 && `${k.qty} left`]} /><strong className={'price' + (dear || out ? ' dear' : '')}>{out ? 'Sold out' : coins(k.price)}</strong></button></li> })}</ul>{!shop.stock.length && <p>The shelves are empty.</p>}</Section>)}</>
+    {s.shops.map(shop => selling ? <Section key={shop.id} title={`Sell to ${shop.name}`}>{shop.pays ? <SellList shop={shop} bag={bag} act={act} show={show} close={close} /> : <p>Offers only. Tell your DM what you want to sell, and they will name a price.</p>}</Section> : <Section key={shop.id} title={shop.name}>{shop.blurb && <p className="help">{shop.blurb}</p>}{work(shop).length > 0 && <><h3>Services</h3><ul className="cards">{work(shop).map(card)}</ul>{goods(shop).length > 0 && <h3>For sale</h3>}</>}{goods(shop).length > 12 && <input type="search" aria-label={`Search ${shop.name}`} placeholder="Search this shop" value={q} onChange={e => setQ(e.target.value)} />}
+    <ul className="cards">{goods(shop).filter(k => !t || goods(shop).length <= 12 || k.data.name.toLowerCase().includes(t)).map(card)}</ul>{!shop.stock.length && <p>The shelves are empty.</p>}</Section>)}</>
 }
 function SellList({ shop, bag, act, show, close }: Pick<Props, 'bag' | 'act' | 'show' | 'close'> & { shop: Shop }) {
   const can = bag.filter(h => sellsFor(shop, h.data, h.qty) > 0), cannot = bag.length - can.length
@@ -87,9 +88,9 @@ function Sell({ h, shop, sell }: { h: Held; shop: Shop; sell: (n: number) => voi
     {h.qty > 1 && <span className="step"><button aria-label="One less" disabled={n <= 1} onClick={() => setN(n - 1)}>−</button><output>{n}</output><button aria-label="One more" disabled={n >= h.qty} onClick={() => setN(n + 1)}>+</button></span>}
     <button className="main wide" disabled={!get} onClick={() => sell(n)}>{get ? `Sell ${n > 1 ? `${n} ` : ''}for ${coins(get)}` : 'Not worth a copper on its own'}</button></>
 }
-function Buy({ k, cp, buy }: { k: State['shops'][0]['stock'][0]; cp: number; buy: (n: number) => void }) {
+function Buy({ k, cp, buy }: { k: Stock; cp: number; buy: (n: number) => void }) {
   const [n, setN] = useState(1), max = Math.min(k.qty ?? 999, k.price ? Math.floor(cp / k.price) : 999)
-  return <><ItemFacts i={k.data} /><p>You have {coins(cp)}. {max > 0 ? `After this you will have ${coins(cp - k.price * n)}.` : `You need ${coins(k.price - cp)} more.`}</p>
-    {max > 1 && <span className="step"><button aria-label="One less" disabled={n <= 1} onClick={() => setN(n - 1)}>−</button><output>{n}</output><button aria-label="One more" disabled={n >= max} onClick={() => setN(n + 1)}>+</button></span>}
-    <button className="main wide" disabled={max < 1} onClick={() => buy(n)}>Buy {n > 1 ? `${n} ` : ''}for {coins(k.price * n)}</button></>
+  return <>{isService(k) ? <p>{k.data.text}</p> : <ItemFacts i={k.data} />}<p>You have {coins(cp)}. {max > 0 ? `After this you will have ${coins(cp - k.price * n)}.` : `You need ${coins(k.price - cp)} more.`}</p>
+    {isService(k) && <p>Pay here, and your DM takes care of the work.</p>}{max > 1 && !isService(k) && <span className="step"><button aria-label="One less" disabled={n <= 1} onClick={() => setN(n - 1)}>−</button><output>{n}</output><button aria-label="One more" disabled={n >= max} onClick={() => setN(n + 1)}>+</button></span>}
+    <button className="main wide" disabled={max < 1} onClick={() => buy(n)}>{isService(k) ? 'Pay' : 'Buy'} {n > 1 ? `${n} ` : ''}{isService(k) ? '' : 'for '}{coins(k.price * n)}</button></>
 }
