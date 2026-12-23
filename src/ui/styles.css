@@ -72,3 +72,7 @@
 .spell-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 5px; overflow: clip } .spell-facts div { background: var(--raise); padding: 10px 12px } .spell-facts dt { color: var(--quiet); font-size: 16px } .spell-facts dd { margin: 0; font-weight: 700; font-size: 20px; line-height: 1.2 } .spell-facts small { display: block; font-weight: 400; margin-top: 3px }
 .spell-note { border: 1px solid var(--gilt); border-radius: 5px; padding: 10px 14px } .boost { background: var(--raise); border: 1px solid var(--line); border-radius: 5px; padding: 12px 14px } .boost h3 { margin: 0 0 6px; font-size: 21px }
 .lock { display: flex; justify-content: space-between; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 12px 16px; margin: 0 0 20px } .lock small { display: block } .lock .quiet { flex: none } .dock.over { z-index: 4 }
+
+.wizard .dock { z-index: 4 }
+.filter[aria-pressed=true] small { color: inherit }
+.callouts + .cards, .callouts + .list { margin-top: 12px }

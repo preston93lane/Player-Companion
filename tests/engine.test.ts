@@ -1,3 +1,5 @@
+import { MANEUVERS } from '../src/rules/battle-master'
+import { maneuvers, maneuverSave } from '../src/rules/engine'
 import { describe, expect, it } from 'vitest'
 import { blank, type Character } from '../src/rules/character'
 import { autofill, choices, prune, status } from '../src/rules/choices'
@@ -210,4 +212,29 @@ it('every class feature has a plain summary', () => {
 it('long rules text is broken up without losing a word', () => {
   for (const s of D.spells) for (const line of s.text.split('\n')) expect(breakUp(line).join(' ')).toBe(line)
   expect(breakUp(SPELL.get('fireball')!.text).length).toBeGreaterThan(1)
+})
+
+describe('Battle Master', () => {
+  const at = (level: number) => make('fighter', level, { species: 'elf', picks: { subclass: ['battle-master'] } })
+  it('dice, maneuvers known and die size at every level', () => {
+    for (let l = 3; l <= 20; l++) {
+      const c = at(l), known = maneuvers(c), dice = resources(c).find(r => r.name.startsWith('Superiority dice'))!
+      expect(open(c)).toEqual([])
+      expect(known.length).toBe(l >= 15 ? 9 : l >= 10 ? 7 : l >= 7 ? 5 : 3); expect(new Set(known).size).toBe(known.length)
+      expect([dice.name, dice.max, dice.back]).toEqual([`Superiority dice (d${l >= 18 ? 12 : l >= 10 ? 10 : 8})`, l >= 15 ? 6 : l >= 7 ? 5 : 4, 'Short or long rest'])
+      expect(features(c).filter(f => f.maneuver).length).toBe(known.length)
+      expect(features(c).filter(f => f.from === 'Battle Master').every(f => f.line.length < 100)).toBe(true)
+    }
+    expect(MANEUVERS.length).toBe(20)
+    expect(gains('fighter', 7, 'battle-master').some(g => g.name === 'Know Your Enemy')).toBe(true)
+  })
+  it('save DC uses the better of Strength and Dexterity', () => {
+    const c = at(5), ab = abilities(c)
+    expect(maneuverSave(c).value).toBe(8 + 3 + Math.max(Math.floor((ab.str.value - 10) / 2), Math.floor((ab.dex.value - 10) / 2)))
+  })
+  it('goes away with the subclass, and Student of War gives one more skill', () => {
+    const c = at(7), d = prune({ ...c, picks: { ...c.picks, subclass: ['champion'] } })
+    expect(maneuvers(d)).toEqual([]); expect(Object.keys(d.picks).some(k => /maneuver|war/.test(k))).toBe(false)
+    expect(c.picks.war.length).toBe(1); expect(skill(c, c.picks.war[0]).trained).toBe(true)
+  })
 })

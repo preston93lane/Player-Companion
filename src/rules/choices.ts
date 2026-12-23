@@ -1,6 +1,7 @@
 import { ABILITIES, ARTISAN, CLASS, FEAT_LINE, GIST, INSTRUMENTS, LANGUAGES, MASTERY_LINE, SKILLS, abName, type Ab } from './meta'
-import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, SPECIES, SPELL, WEAPON, type Spell } from './data'
+import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, SPECIES, SPELL, WEAPON, subclasses, type Spell } from './data'
 import type { Character } from './character'
+import { BATTLE_MASTER_GIST, GOOD_MANEUVERS, MANEUVERS, NEW_MANEUVERS, USE_LINE } from './battle-master'
 import { abilities, canUseWeapon, featList, knownSpells, skillSet, spellbook, tidyGear, type Scored } from './engine'
 
 export type Opt = { id: string; name: string; line?: string; text?: string; off?: string; tag?: string }
@@ -153,7 +154,7 @@ export function choices(c: Character): Choice[] {
     // subclass first, so its own questions can follow
     if (l === 3) {
       add({ key: 'subclass', lv: 3, title: `Choose your ${cl.name.toLowerCase()} subclass`, help: 'The biggest choice you make. It decides what you become from here to level 20.', rec: [cl.subclass.id],
-        opts: [{ id: cl.subclass.id, name: cl.subclass.name, line: cl.subclass.features.filter(f => f.levels[0] === 3).map(f => GIST[f.id]).join(' '), text: cl.subclass.text + '\n\n' + cl.subclass.features.map(f => `**Level ${f.levels[0]}: ${f.name}.** ${f.text}`).join('\n\n') },
+        opts: [...subclasses(c.classId).map(s => ({ id: s.id, name: s.name, line: s.features.filter(f => f.levels[0] === 3).map(f => GIST[f.id] ?? BATTLE_MASTER_GIST[f.id]).join(' '), text: s.text + '\n\n' + s.features.map(f => `**Level ${f.levels[0]}: ${f.name}.** ${f.text}`).join('\n\n') })),
           { id: 'custom', name: 'One from your own book', line: 'Type in its name and features. Superiority dice and other limited uses get tracked too.' }] })
       if (home) write('subclass:own', 3, 'Name your subclass', 'For example, the name printed in your book.')
     }
@@ -180,6 +181,15 @@ export function choices(c: Character): Choice[] {
     if (c.classId === 'wizard' && l === 2) expertise('expert:2', 2, 1, ['arcana', 'history', 'investigation', 'medicine', 'nature', 'religion'])
     if (sub === 'college-of-lore' && l === 3) skills('lore', 3, 'Three more skills', 'Lore bards know something about everything.', 3, Object.keys(SKILLS), ['insight', 'stealth', 'arcana', 'investigation'])
     if (sub === 'college-of-lore' && l === 6) spells('discoveries', 6, 'Two spells from other classes', 'Always ready, and they don’t count against your limit.', 2, list(['cleric', 'druid', 'wizard'], s => s.lv <= maxSlot), ['fireball', 'counterspell', 'spirit-guardians'])
+    if (sub === 'battle-master' && NEW_MANEUVERS[l]) {
+      const have = Object.keys(NEW_MANEUVERS).filter(x => +x !== l && +x <= c.level).flatMap(x => got(c, `maneuver:${x}`)), n = NEW_MANEUVERS[l]
+      add({ key: `maneuver:${l}`, lv: l, title: `${n === 3 ? 'Three' : 'Two'} maneuvers`, help: l === 3 ? 'Your tricks in a fight. Each one costs a superiority die, and the dice come back after any rest.' : 'You can also swap one you already know, under Choices.', count: n, rec: GOOD_MANEUVERS.filter(x => !have.includes(x)),
+        opts: MANEUVERS.map(m => ({ id: m.id, name: m.name, tag: USE_LINE[m.use], line: m.line, text: m.text, off: have.includes(m.id) ? 'You already have this' : undefined })) })
+    }
+    if (sub === 'battle-master' && l === 3) {
+      skills('war', 3, 'One more skill', 'From Student of War.', 1, meta.skills[1], ['perception', 'athletics', 'insight'])
+      add({ key: 'tools:war', lv: 3, title: 'A craft you know', help: 'One kind of artisan’s tools, from Student of War.', rec: ARTISAN.filter(n => /^Smith/.test(n)), opts: ARTISAN.map(n => ({ id: n, name: n })) })
+    }
     if (sub === 'hunter' && l === 3) add({ key: 'prey', lv: 3, title: "Hunter's Prey", help: 'You can switch after any rest.', rec: ['colossus'], opts: [{ id: 'colossus', name: 'Colossus Slayer', line: 'An extra 1d8 once a turn against anything already hurt.' }, { id: 'horde', name: 'Horde Breaker', line: 'An extra attack on a second enemy next to the first.' }] })
     if (sub === 'hunter' && l === 7) add({ key: 'tactics', lv: 7, title: 'Defensive Tactics', help: 'You can switch after any rest.', rec: ['multiattack'], opts: [{ id: 'escape', name: 'Escape the Horde', line: 'Enemies have Disadvantage when you walk away from them.' }, { id: 'multiattack', name: 'Multiattack Defense', line: 'After one hit, the same enemy has Disadvantage on the rest of its attacks.' }] })
     if (sub === 'circle-of-the-land' && l === 3) add({ key: 'land', lv: 3, title: 'Which land are you tied to?', help: 'Sets your extra spells. You can change it after a long rest.', rec: ['arid'], opts: [['arid', 'Arid', 'Fire: Burning Hands, then Fireball'], ['polar', 'Polar', 'Cold and control: Hold Person, then Sleet Storm'], ['temperate', 'Temperate', 'Mobility: Misty Step, then Lightning Bolt'], ['tropical', 'Tropical', 'Web, then Stinking Cloud and Polymorph']].map(([i, n, x]) => ({ id: i, name: n, line: x })) })

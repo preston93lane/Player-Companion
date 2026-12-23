@@ -2,7 +2,8 @@ import { lazy, Suspense, useState, type ReactNode } from 'react'
 import type { Character } from '../rules/character'
 import { autofill, choices, got, prune, status } from '../rules/choices'
 import { SPELL, WEAPON, ARMOR, D } from '../rules/data'
-import { abilities, armorClass, attacks, bgName, casting, className, features, hitPoints, initiative, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, spellbook, subName, type Scored, type When } from '../rules/engine'
+import { MANEUVER, USE_LINE } from '../rules/battle-master'
+import { abilities, armorClass, attacks, bgName, casting, className, features, hitPoints, initiative, maneuverSave, maneuvers, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, spellbook, subName, type Scored, type When } from '../rules/engine'
 import { ABILITIES, MASTERY_LINE, SKILLS, abName } from '../rules/meta'
 import { Callout, Rules, Section, WhyBody, type Sheet } from './bits'
 import { Question } from './Question'
@@ -20,7 +21,7 @@ export function SheetView(p: Props) {
     <div className="hero"><header className="bar"><button className="plain" onClick={p.home}>All characters</button>{c.level < 20 && <button className="main small" onClick={p.levelUp}>Level up</button>}</header>
       <div className="who"><h1>{c.name}</h1><p>Level {c.level} {speciesName(c)} {className(c).toLowerCase()}{subName(c) && `, ${subName(c)}`}</p></div>
       {tab !== 'moves' && tab !== 'choices' && !(tab === 'spells' && casts) && <Vitals {...p} />}</div>
-    <main className={tab === 'choices' ? '' : 'cols'}>{tab === 'moves' ? <Moves c={c} /> : tab === 'spells' && casts ? <Spells c={c} show={show} /> : tab === 'choices' ? <Choices {...p} /> : <Stats {...p} />}</main>
+    <main className={tab === 'choices' ? '' : 'cols'}>{tab === 'moves' ? <Moves c={c} show={show} /> : tab === 'spells' && casts ? <Spells c={c} show={show} /> : tab === 'choices' ? <Choices {...p} /> : <Stats {...p} />}</main>
     <nav className="tabs" aria-label="Sheet">{tabs.map(([id, n]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => { p.setTab(id); scrollTo(0, 0) }}>{n}</button>)}</nav>
   </div>
 }
@@ -54,14 +55,20 @@ function HpWhy({ c, set }: { c: Character; set: (c: Character) => void }) {
 function Kit({ c }: { c: Character }) {
   const ps = packs(c), items = [...new Set([...ps.flatMap(p => p ? packItems(p) : []), ...c.gear.extra.map(i => ARMOR.get(i)?.name ?? WEAPON.get(i)!.name)])].filter(Boolean)
   const langs = ['Common', ...got(c, 'languages'), ...got(c, 'languages:2'), ...(c.classId === 'rogue' ? ["Thieves' Cant"] : []), ...(c.classId === 'druid' ? ['Druidic'] : [])], bg = D.backgrounds.find(b => b.id === c.background)
-  const tools = [bg?.tool, ...got(c, 'tools'), c.classId === 'rogue' && bg?.id !== 'criminal' && "Thieves' Tools", c.classId === 'druid' && 'Herbalism Kit'].filter(Boolean)
+  const tools = [bg?.tool, ...got(c, 'tools'), ...got(c, 'tools:war'), c.classId === 'rogue' && bg?.id !== 'criminal' && "Thieves' Tools", c.classId === 'druid' && 'Herbalism Kit'].filter(Boolean)
   return <Section title="Background, languages and gear"><dl className="facts"><dt>Background</dt><dd>{bgName(c)}</dd><dt>Languages</dt><dd>{langs.join(', ')}</dd>{tools.length > 0 && <><dt>Tools</dt><dd>{tools.join(', ')}</dd></>}<dt>Starting gear</dt><dd>{items.map(i => i[0].toUpperCase() + i.slice(1)).join(', ') || 'Nothing yet'}</dd></dl></Section>
 }
-function Moves({ c }: { c: Character }) {
+function Moves({ c, show }: { c: Character; show: (s: Sheet) => void }) {
   const f = features(c), r = resources(c), [find, setFind] = useState(''), t = find.trim().toLowerCase(), l = f.filter(x => !t || (x.name + x.line + x.text).toLowerCase().includes(t))
   return <><div className="span"><input type="search" id="movefind" placeholder="Search your powers" aria-label="Search your powers" value={find} onChange={e => setFind(e.target.value)} /></div>{r.length > 0 && <Section title="Limited uses"><ul className="rows">{r.map(x => <li key={x.name} className="res"><span><b>{x.name}</b><small>{x.what}</small><small>{x.back}</small></span><strong>{x.max}</strong></li>)}</ul></Section>}
-    {WHEN.map(([w, n, h]) => { const x = l.filter(y => y.when === w); return x.length ? <Section key={w} title={n} help={h}><ul className="list">{x.map(y => <li key={y.id}><Move f={y} /></li>)}</ul></Section> : null })}
+    {maneuvers(c).length > 0 && l.some(x => x.maneuver) && <Section title="Maneuvers" help="Each one costs a superiority die. Only one can go on each attack."><div className="callouts"><ManeuverSave c={c} show={show} /></div><ul className="list">{l.filter(x => x.maneuver).map(y => <li key={y.id}><Move f={{ ...y, from: maneuverUse(y.id) }} /></li>)}</ul></Section>}
+    {WHEN.map(([w, n, h]) => { const x = l.filter(y => y.when === w && !y.maneuver); return x.length ? <Section key={w} title={n} help={h}><ul className="list">{x.map(y => <li key={y.id}><Move f={y} /></li>)}</ul></Section> : null })}
     {!l.length && <p className="help">Nothing matches that search.</p>}</>
+}
+export const maneuverUse = (id: string) => USE_LINE[MANEUVER.get(id.replace('man_', ''))!.use]
+export function ManeuverSave({ c, show }: { c: Character; show?: (s: Sheet) => void }) {
+  const s = maneuverSave(c), help = 'Enemies must roll this number or higher to resist your maneuvers.'
+  return <Callout value={s.value} name="Maneuver save DC" help={help} onClick={show && (() => show({ title: 'Maneuver save DC', body: <WhyBody s={s} plain extra={help} /> }))} />
 }
 function Move({ f }: { f: { name: string; line: string; text: string; from: string } }) {
   const [open, setOpen] = useState(false)

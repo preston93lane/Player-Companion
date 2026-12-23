@@ -1,5 +1,6 @@
 import raw from './srd.json'
 import type { Ab } from './meta'
+import { BATTLE_MASTER } from './battle-master'
 export type Feature = { id: string; name: string; levels: number[]; text: string }
 export type Row = { cantrips: number; prepared: number; slots: number[]; res: Record<string, number> }
 export type ClassData = { name: string; die: number; saves: Ab[]; table: Row[]; features: Feature[]; subclass: { id: string; name: string; text: string; features: Feature[] } }
@@ -15,4 +16,6 @@ export const D = raw as unknown as { classes: Record<string, ClassData>; invocat
 const index = <T extends { id: string }>(l: T[]) => new Map(l.map(x => [x.id, x]))
 export const SPELL = index(D.spells), FEAT = index(D.feats), WEAPON = index(D.weapons), ARMOR = index(D.armor), SPECIES = index(D.species), BACKGROUND = index(D.backgrounds)
 export const INVOCATION = index(D.invocations), METAMAGIC = index(D.metamagic)
+/** Every subclass that is built in: the one from the SRD, plus our own summaries of others. */
+export const subclasses = (classId: string) => [D.classes[classId].subclass, ...(classId === 'fighter' ? [BATTLE_MASTER] : [])]
 export const TRAIT = index([...D.species.flatMap(s => [...s.traits, ...s.lineages.flatMap(l => l.traits)])])

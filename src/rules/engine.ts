@@ -1,7 +1,8 @@
 // Works out every number on the sheet from the player's choices, and keeps the reasons.
 import { ABILITIES, BG_PACKS, CLASS, GIST, SKILLS, FEAT_LINE, abName, type Ab, type Pack } from './meta'
-import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, METAMAGIC, SPECIES, SPELL, TRAIT, WEAPON, type Armor, type Trait, type Weapon } from './data'
+import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, METAMAGIC, SPECIES, SPELL, TRAIT, WEAPON, subclasses, type Armor, type Trait, type Weapon } from './data'
 import type { Character, Worn } from './character'
+import { BATTLE_MASTER_GIST, MANEUVER, superiority } from './battle-master'
 
 export type Why = { label: string; n: number }
 export type Scored = { value: number; why: Why[]; note?: string }
@@ -13,6 +14,8 @@ const got = (c: Character, k: string) => c.picks[k] ?? []
 const keyLevel = (k: string) => +(k.match(/^asi:(\d+)/)?.[1] ?? 1)
 export const slug = (s: string) => s.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-')
 export const subclassId = (c: Character) => (c.level >= 3 ? got(c, 'subclass')[0] : undefined)
+const subclass = (c: Character) => subclasses(c.classId).find(s => s.id === subclassId(c))
+const gist = (id: string) => GIST[id] ?? BATTLE_MASTER_GIST[id]
 const row = (c: Character) => D.classes[c.classId].table[c.level - 1]
 
 /** Ability scores. `except` leaves out one question's answer, so that question can show what it would change. */
@@ -54,7 +57,7 @@ export function featList(c: Character, except = ''): FeatHeld[] {
 const hasFeat = (c: Character, id: string) => featList(c).some(f => f.id === id)
 export function skillSet(c: Character, except = ''): Set<string> {
   const s = new Set(BACKGROUND.get(c.background)?.skills ?? [])
-  for (const k of Object.keys(c.picks)) if (k !== except && (['skills', 'sp:skill', 'sp:skill2', 'primal', 'lore'].includes(k) || k.endsWith(':skills'))) got(c, k).forEach(x => s.add(x))
+  for (const k of Object.keys(c.picks)) if (k !== except && (['skills', 'sp:skill', 'sp:skill2', 'primal', 'lore', 'war'].includes(k) || k.endsWith(':skills'))) got(c, k).forEach(x => s.add(x))
   return s
 }
 const expertSet = (c: Character) => new Set(Object.keys(c.picks).filter(k => k.startsWith('expert:')).flatMap(k => c.picks[k]))
@@ -317,6 +320,7 @@ export function resources(c: Character): Resource[] {
     case 'warlock': if (L >= 2) add('Magical Cunning', 1, LONG, GIST['warlock_magical-cunning']); break
     case 'wizard': add('Arcane Recovery', 1, LONG, GIST['wizard_arcane-recovery']); break
   }
+  if (sub === 'battle-master') { const d = superiority(L); add(`Superiority dice (d${d.die})`, d.n, SHORT, 'Spend one on each maneuver.'); if (L >= 7) add('Know Your Enemy', 1, LONG, 'Or spend a superiority die to use it again.') }
   if (sub === 'warrior-of-the-open-hand' && L >= 6) add('Wholeness of Body', M('wis'), LONG, GIST['warrior-of-the-open-hand_wholeness-of-body'])
   if (sub === 'fiend-patron') { if (L >= 6) add("Dark One's Own Luck", M('cha'), LONG, GIST['fiend-patron_dark-ones-own-luck']); if (L >= 14) add('Hurl Through Hell', 1, LONG, GIST['fiend-patron_hurl-through-hell']) }
   if (sub === 'circle-of-the-land' && L >= 6) add('Natural Recovery', 1, LONG, GIST['circle-of-the-land_natural-recovery'])
@@ -336,7 +340,7 @@ export function resources(c: Character): Resource[] {
 
 // ---------------------------------------------------------------- features
 export type When = 'action' | 'bonus' | 'reaction' | 'always'
-export type Held = { id: string; name: string; level: number; from: string; line: string; text: string; when: When }
+export type Held = { id: string; name: string; level: number; from: string; line: string; text: string; when: When; maneuver?: boolean }
 /** Which part of a turn does this use? Read from the summary first, then the rules text. */
 export function whenOf(line: string, text: string): When {
   if (/^Bonus action/i.test(line) || /\bbonus action\b/i.test(line)) return 'bonus'
@@ -349,11 +353,19 @@ export function whenOf(line: string, text: string): When {
 const first = (t: string) => { const s = t.replace(/\*+|_/g, '').split('\n')[0].match(/^.*?[.!?](?=\s|$)/)?.[0] ?? t; return s.length > 150 ? s.slice(0, 147).replace(/\s\S*$/, '') + '…' : s }
 export const noteLevel = (k: string) => +(k.match(/^(?:subfeat|asi|style):(\d+)/)?.[1] ?? (k.startsWith('subclass') ? 3 : 1))
 const HIDE = /(ability-score-improvement|epic-boon|_spellcasting)$/
+export const maneuvers = (c: Character) => subclassId(c) === 'battle-master' ? Object.keys(c.picks).filter(k => /^maneuver:/.test(k) && +k.slice(9) <= c.level).sort((a, b) => +a.slice(9) - +b.slice(9)).flatMap(k => c.picks[k]).map(id => MANEUVER.get(id)!).filter(Boolean) : []
+/** The number an enemy must reach when a maneuver asks for a save. */
+export function maneuverSave(c: Character): Scored {
+  const ab = abilities(c), a: Ab = mod(ab.dex.value) > mod(ab.str.value) ? 'dex' : 'str'
+  return sum([{ label: 'Everyone starts at', n: 8 }, { label: abName(a), n: mod(ab[a].value) }, { label: 'Proficiency', n: prof(c.level) }])
+}
 export function features(c: Character): Held[] {
   const out: Held[] = [], cl = D.classes[c.classId], sub = subclassId(c)
-  const add = (id: string, name: string, level: number, from: string, text: string, line = GIST[id] ?? first(text)) => out.push({ id, name, level, from, line, text, when: whenOf(line, text) })
+  const add = (id: string, name: string, level: number, from: string, text: string, line = gist(id) ?? first(text)) => out.push({ id, name, level, from, line, text, when: whenOf(line, text) })
   for (const f of cl.features) if (f.levels[0] <= c.level && !HIDE.test(f.id)) add(f.id, f.name, f.levels[0], cl.name, f.text)
-  if (sub === cl.subclass.id) for (const f of cl.subclass.features) if (f.levels[0] <= c.level) add(f.id, f.name, f.levels[0], cl.subclass.name, f.text)
+  const mine = subclass(c)
+  for (const f of mine?.features ?? []) if (f.levels[0] <= c.level) add(f.id, f.name, f.levels[0], mine!.name, f.text)
+  for (const m of maneuvers(c)) out.push({ id: 'man_' + m.id, name: m.name, level: 3, from: 'Maneuver', line: m.line, text: m.text, when: m.use === 'bonus' || m.use === 'reaction' ? m.use : 'always', maneuver: true })
   for (const id of invocations(c)) { const i = INVOCATION.get(id)!; add('inv_' + id, i.name, 1, 'Invocation', i.text) }
   for (const l of [2, 10, 17]) for (const id of got(c, `meta:${l}`)) { const m = METAMAGIC.get(id)!; add('meta_' + id, `${m.name} (${m.cost})`, l, 'Metamagic', m.text) }
   for (const f of featList(c)) { const x = FEAT.get(f.id); if (x && f.id !== 'ability-score-improvement') add('feat_' + f.key, x.name, f.level, f.key.startsWith('style') ? 'Fighting style' : 'Feat', x.text, FEAT_LINE[f.id]) }
@@ -368,11 +380,11 @@ export function gains(classId: string, level: number, sub?: string) {
   const cl = D.classes[classId], l = cl.features.filter(f => f.levels.includes(level) && !/_(epic-boon|spellcasting)$/.test(f.id)).map(f => ({ id: f.id, name: f.name, text: f.text, line: GIST[f.id] ?? (f.id.endsWith('improvement') ? 'Raise your abilities, or pick a feat.' : first(f.text)) }))
   if (level === 19) l.push({ id: 'boon', name: 'Epic Boon', text: '', line: 'A powerful feat for the end of the campaign.' })
   if (level === 3 && !sub) l.push({ id: 'sub', name: 'Subclass', text: '', line: 'Choose the path that shapes every level after this.' })
-  if (sub === cl.subclass.id) l.push(...cl.subclass.features.filter(f => f.levels.includes(level)).map(f => ({ id: f.id, name: f.name, text: f.text, line: GIST[f.id] ?? first(f.text) })))
+  l.push(...(subclasses(classId).find(s => s.id === sub)?.features ?? []).filter(f => f.levels.includes(level)).map(f => ({ id: f.id, name: f.name, text: f.text, line: gist(f.id) ?? first(f.text) })))
   if (sub === 'custom' && cl.subclass.features.some(f => f.levels.includes(level))) l.push({ id: 'own', name: 'Subclass features', text: '', line: 'Add what your book gives you at this level.' })
   return l
 }
 export const className = (c: Character) => D.classes[c.classId]?.name ?? ''
-export const subName = (c: Character) => { const s = subclassId(c); return s === 'custom' ? c.notes['subclass:own']?.[0]?.name ?? '' : s ? D.classes[c.classId].subclass.name : '' }
+export const subName = (c: Character) => { const s = subclassId(c); return s === 'custom' ? c.notes['subclass:own']?.[0]?.name ?? '' : subclass(c)?.name ?? '' }
 export const speciesName = (c: Character) => c.species === 'custom' ? c.own.species || 'Your own species' : SPECIES.get(c.species)?.name ?? ''
 export const bgName = (c: Character) => c.background === 'custom' ? c.own.background || 'Your own background' : BACKGROUND.get(c.background)?.name ?? ''

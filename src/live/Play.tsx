@@ -3,8 +3,10 @@ import { Rules, type Sheet } from '../ui/bits'
 import type { Character } from '../rules/character'
 import { SpellCard, SpellRow } from '../ui/SpellCard'
 import { D, SPELL, WEAPON } from '../rules/data'
-import { attacks, casting, features, prof, readySpells, resources, sign, slots, subclassId, type Attack, type When } from '../rules/engine'
+import { attacks, casting, features, maneuvers, maneuverSave, prof, readySpells, resources, sign, slots, subclassId, type Attack, type When } from '../rules/engine'
 import { MASTERY_LINE, abName } from '../rules/meta'
+import { MANEUVER, superiority } from '../rules/battle-master'
+import { ManeuverSave, maneuverUse } from '../ui/SheetView'
 import { Gear } from './Bag'
 import { Bar, Conditions, Pips, Section, condName } from './parts'
 import { Roller, type Extra } from './Roller'
@@ -69,14 +71,21 @@ function extrasFor(c: Character, a: Attack, held?: Held): Extra[] {
   if (c.classId === 'ranger') out.push({ label: 'Hunter’s Mark', dice: '1d6' }); if (readySpells(c).some(r => r.id === 'hex')) out.push({ label: 'Hex', dice: '1d6' })
   if (c.classId === 'barbarian' && !w.ranged) out.push({ label: 'Rage', dice: String(c.level >= 16 ? 4 : c.level >= 9 ? 3 : 2) })
   if (subclassId(c) === 'hunter') out.push({ label: 'Colossus Slayer', dice: '1d8' }); if (c.classId === 'cleric' && c.level >= 7) out.push({ label: 'Divine Strike', dice: '1d8' })
-  if (Object.values(c.notes).flat().some(n => /maneuver|superiority|battle master/i.test(n.name + n.text))) out.push({ label: 'Superiority die', dice: c.level >= 18 ? '1d12' : c.level >= 10 ? '1d10' : '1d8' })
+  if (subclassId(c) !== 'battle-master' && Object.values(c.notes).flat().some(n => /maneuver|superiority|battle master/i.test(n.name + n.text))) out.push({ label: 'Superiority die', dice: c.level >= 18 ? '1d12' : c.level >= 10 ? '1d10' : '1d8' })
   return out
+}
+/** Maneuvers that go on an attack roll or its damage. With no dice left, level 15 and up still get a free d8. */
+function strikes(c: Character, left: number): Extra[] {
+  const die = left ? superiority(c.level).die : c.level >= 15 ? 8 : 0
+  return die ? maneuvers(c).filter(m => m.adds).map(m => ({ label: m.name, dice: `1d${die}`, maneuver: true, tip: m.line, effect: m.save && `${abName(m.save)} save, DC ${maneuverSave(c).value}` })) : []
 }
 const isFree = (b: string) => /^bonus/i.test(b) ? 'bonus' as const : /^reaction/i.test(b) ? 'reaction' as const : 'action' as const
 function Doing({ s, me, c, bag, act, show, close, used, use, spend, tell, toBag }: Props & { c: Character; used: Used; use: (set: object) => Promise<boolean>; spend: (k: keyof Turn, v?: unknown) => void; tell: (t: string) => void }) {
   const list = attacks(c), res = resources(c), f = features(c), sp = readySpells(c), sl = slots(c), k = casting(c), [find, setFind] = useState(''), q = find.trim().toLowerCase()
   const n = (key: string) => Number(used[key] ?? 0), fight = s.fighting, held = (a: Attack) => bag.find(h => h.worn && h.data.name === a.name && h.data.base)
-  const swing = (a: Attack) => show({ title: a.name, body: <><Roller ask={{ title: a.name, hit: a.hit?.value, dc: a.dc, dmg: a.dmg, crit: subclassId(c) === 'champion' ? (c.level >= 15 ? 18 : 19) : 20, note: [a.range !== '5 ft' && `Range ${a.range}.`, a.mastery && `${a.mastery}: ${MASTERY_LINE[a.mastery] ?? ''}`, a.note && a.note + '.'].filter(Boolean).join(' '), extras: extrasFor(c, a, held(a)) }} tell={tell} done={() => { close(); if (fight && a.id !== 'done') void spend('action') }} />{held(a)?.data.text && <Rules text={held(a)!.data.text!} />}</> })
+  const dice = res.find(r => r.name.startsWith('Superiority dice')), diceLeft = dice ? dice.max - Math.min(dice.max, n('res:' + dice.name)) : 0, turnNow = used.turn ?? {}
+  const weapon = (a: Attack) => !!a.hit && !SPELL.has(a.id), precise = (e: Extra) => e.label === MANEUVER.get('precision-attack')!.name
+  const swing = (a: Attack, start?: string) => show({ title: a.name, body: <><Roller key={a.key + (start ?? '')} ask={{ title: a.name, start, adv: start === MANEUVER.get('feinting-attack')!.name ? 1 : 0, hit: a.hit?.value, dc: a.dc, dmg: a.dmg, crit: subclassId(c) === 'champion' ? (c.level >= 15 ? 18 : 19) : 20, note: [a.range !== '5 ft' && `Range ${a.range}.`, a.mastery && `${a.mastery}: ${MASTERY_LINE[a.mastery] ?? ''}`, a.note && a.note + '.'].filter(Boolean).join(' '), extras: [...extrasFor(c, a, held(a)), ...(weapon(a) ? strikes(c, diceLeft).filter(e => !precise(e)) : [])], hitExtras: weapon(a) ? strikes(c, diceLeft).filter(precise) : [] }} tell={tell} done={used => { close(); const set: Record<string, unknown> = {}; if (dice && diceLeft && used.some(e => e.maneuver)) set['res:' + dice.name] = n('res:' + dice.name) + 1; if (fight) { const m = maneuvers(c).find(x => used.some(e => e.label === x.name)); set.turn = { ...turnNow, ...(m?.use === 'reaction' ? {} : { action: true }), ...(m?.use === 'bonus' || m?.use === 'reaction' ? { [m.use]: true } : {}) } } if (Object.keys(set).length) void use(set) }} />{held(a)?.data.text && <Rules text={held(a)!.data.text!} />}</> })
   const cast = (id: string, from: string, ab: typeof sp[0]['ab'], free?: number | 'will') => {
     const x = SPELL.get(id)!, w = casting(c, ab), key = `res:Free ${x.name}`, hasFree = typeof free === 'number' && n(key) < free
     const pay = (lv: number, viaFree = false) => { const when = isFree(x.time), set: Record<string, unknown> = {}; if (viaFree) set[key] = n(key) + 1; else if (lv) set[`slot:${lv}`] = n(`slot:${lv}`) + 1; if (fight) set.turn = { ...used.turn, [when]: true }
@@ -100,12 +109,22 @@ function Doing({ s, me, c, bag, act, show, close, used, use, spend, tell, toBag 
     {(sl.length > 0 || res.length > 0) && <Section title="What you have left"><ul className="rows">
       {sl.map(x => <li key={x.lv} className="res"><span><b>Level {x.lv} slots</b></span><Pips label={`level ${x.lv} slot`} max={x.n} used={Math.min(x.n, n(`slot:${x.lv}`))} set={v => use({ [`slot:${x.lv}`]: v || null })} /></li>)}
       {res.map(r => <li key={r.name} className="res"><span><b>{r.name}</b><small>{r.what}</small></span><Pips label={r.name} max={r.max} used={Math.min(r.max, n('res:' + r.name))} set={v => use({ ['res:' + r.name]: v || null })} /></li>)}</ul></Section>}
+    {dice && maneuvers(c).length > 0 && <Section title="Maneuvers"><p className="help">Each one costs a superiority die. The ones that go on a hit are also one tap away when you attack.</p><div className="callouts"><ManeuverSave c={c} show={show} /></div>
+      <ul className="cards">{f.filter(y => y.maneuver).map(y => <li key={y.id}><button className="card" onClick={() => show({ title: y.name, body: MANEUVER.get(y.id.slice(4))!.adds ? <><p>{diceLeft || c.level >= 15 ? 'Pick what you are attacking with. The die is one tap on the attack.' : 'No superiority dice left. They come back after a short or long rest.'}</p>{(diceLeft > 0 || c.level >= 15) && <div className="stack">{list.filter(weapon).map(a => <button key={a.key} className="main" onClick={() => swing(a, y.name)}>{a.name}</button>)}</div>}{MANEUVER.get(y.id.slice(4))!.save && <ManeuverSave c={c} />}<Rules text={y.text} /></> : <UseManeuver c={c} id={y.id.slice(4)} left={diceLeft} go={text => { const set: Record<string, unknown> = {}; if (diceLeft) set['res:' + dice.name] = n('res:' + dice.name) + 1; if (fight && y.when !== 'always') set.turn = { ...turnNow, [y.when]: true }; void use(set); tell(text) }} /> })}><b className="card-name">{y.name}</b><small>{y.line}</small><span className="chips"><span>{maneuverUse(y.id)}</span></span></button></li>)}</ul></Section>}
     <Section title="Everything you can do"><input type="search" aria-label="Search your powers and spells" placeholder="Search your powers and spells" value={find} onChange={e => setFind(e.target.value)} />
-      {WHEN.map(([w, title]) => { const x = f.filter(y => y.when === w && (!q || (y.name + y.line).toLowerCase().includes(q))), m = w === 'always' ? [] : spells(w); if (!x.length && !m.length) return null
+      {WHEN.map(([w, title]) => { const x = f.filter(y => y.when === w && !y.maneuver && (!q || (y.name + y.line).toLowerCase().includes(q))), m = w === 'always' ? [] : spells(w); if (!x.length && !m.length) return null
         return <div key={w}><h3>{title}</h3><ul className="cards">{x.map(y => { const r = resOf(y.name), left = r ? r.max - Math.min(r.max, n('res:' + r.name)) : 0; return <li key={y.id}><button className="card" onClick={() => show({ title: y.name, body: <>{(r || fight && w !== 'always') && <button className="main wide" disabled={!!r && !left} onClick={() => { const set: Record<string, unknown> = {}; if (r) set['res:' + r.name] = n('res:' + r.name) + 1; if (fight && w !== 'always') set.turn = { ...used.turn, [w]: true }; void use(set); tell(`uses ${y.name}.`); close() }}>{r ? left ? `Use it (${left} left)` : 'None left' : 'Use it'}</button>}<Rules text={y.text || y.line} /><p className="help">From {y.from}.</p></> })}><b className="card-name">{y.name}</b><small>{y.line}</small>{r && <span className="chips"><span className={left ? 'good' : ''}>{left} of {r.max} left</span></span>}</button></li> })}
           {m.map(r => <SpellRow key={r.id} c={c} id={r.id} free={r.free === 'will' ? 'Free at will' : typeof r.free === 'number' && n(`res:Free ${SPELL.get(r.id)!.name}`) < r.free ? 'Free cast ready' : undefined} open={() => cast(r.id, r.from, r.ab, r.free)} />)}</ul></div> })}
       {k && <p className="help">Your spell attacks add {sign(k.hit.value)}, and enemies save against {k.dc.value}. Your proficiency bonus is {sign(prof(c.level))}.</p>}</Section>
   </>
+}
+/** Spend a die on one maneuver, and see what it rolled and what the enemy has to beat. */
+function UseManeuver({ c, id, left, go }: { c: Character; id: string; left: number; go: (text: string) => void }) {
+  const m = MANEUVER.get(id)!, [got, setGot] = useState<number | 'own' | null>(null), free = !left && c.level >= 15, die = free ? 8 : superiority(c.level).die, dc = maneuverSave(c).value
+  const use = (own: boolean) => { const v = own ? 'own' as const : 1 + Math.floor(Math.random() * die); setGot(v); go(`uses ${m.name}${own ? '' : ` and rolls ${v} on the d${die}`}.${m.save ? ` ${abName(m.save)} save, DC ${dc}.` : ''}`) }
+  return <>{got === null ? left || free ? <div className="stack"><button className="main" onClick={() => use(false)}>Use it and roll the d{die} ({free ? 'free' : `${left} left`})</button><button className="quiet" onClick={() => use(true)}>Use it, I’ll roll my own d{die}</button></div> : <p className="reason">No superiority dice left. They come back after a short or long rest.</p>
+    : <p className="cast" role="status">{got === 'own' ? `Used. Roll your d${die}.` : <>You rolled <b>{got}</b> on the d{die}.</>}</p>}
+    {m.save && <ManeuverSave c={c} />}<Rules text={m.text} /></>
 }
 function NoSheet({ bag, act, toSheet }: Props) {
   const w = bag.filter(h => h.worn && WEAPON.has(h.data.base ?? ''))
