@@ -1,0 +1,55 @@
+import { useState } from 'react'
+import { resources, slots } from '../rules/engine'
+import { importBackup } from './backup'
+import { AddItem, Gear, wear } from './Bag'
+import { conditionSheet, type DmProps } from './Dm'
+import { coins, copyOf } from './items'
+import { Quick } from './Mine'
+import { Bar, ItemFacts, Money, condName, itemLine } from './parts'
+import { HpPad } from './Play'
+import { dressed } from './Player'
+import type { Held, Player } from './types'
+
+export const joinLink = (code: string) => `${location.origin}${location.pathname}#join=${code}`
+export function DmParty(p: DmProps) {
+  const { s, act, show, close, say, srd } = p, [name, setName] = useState(''), stash = s.inv.filter(i => !i.player), [busy, setBusy] = useState(false)
+  const file = async (f?: File) => { if (!f) return; setBusy(true); try { say(`${await importBackup(await f.text(), act, { players: s.players.map(x => x.name), monsters: (s.library ?? []).filter(i => i.dm.mon).map(i => i.data.name), fights: (s.saved ?? []).map(x => x.name) })} brought in.`) } catch (e) { say(e instanceof SyntaxError ? 'That file is not a DM Screen backup.' : (e as Error).message) } setBusy(false) }
+  return <>
+    <div className="dm-bar"><form className="oneline" onSubmit={async e => { e.preventDefault(); if (name.trim() && await act('player', { name: name.trim() })) setName('') }}><input aria-label="New player's character name" placeholder="Character name" value={name} onChange={e => setName(e.target.value)} /><button className="main" disabled={!name.trim()}>Add player</button></form>
+      <label className="quiet file">{busy ? 'Bringing it in…' : 'Import from DM Screen'}<input type="file" accept=".json,application/json" disabled={busy} onChange={e => { void file(e.target.files?.[0]); e.target.value = '' }} /></label><span className="push" /><button className="quiet" aria-pressed={s.selfServe} title="When this is off, only you can add gold and items" onClick={() => void act('selfserve', { on: !s.selfServe }).then(ok => ok && say(s.selfServe ? 'Only you can add gold and items now.' : 'Players can add their own gold and items until you turn this off.'))}>{s.selfServe ? 'Players can add gold and items: on' : 'Players can add gold and items: off'}</button><button className="quiet" disabled={!s.players.length} onClick={() => show({ title: 'Give everyone money', body: <><p>Each player gets this much.</p><Money label="Amount each" verb="Give each" go={async by => { close(); for (const x of s.players) await act('money', { player: x.id, by }) }} /></> })}>Pay everyone</button></div>
+    {!s.players.length && <section className="panel"><h2>Add your players</h2><div className="panel-body"><p>Add each character by name, or import the backup file from your DM Screen’s Parties tab. Each one gets a code to join with on a phone or iPad.</p></div></section>}
+    <div className="party">{s.players.map(x => <Card key={x.id} x={x} {...p} />)}
+      <section className="panel"><h2>Party stash<span className="side"><button onClick={() => show({ title: 'Add to the party stash', body: <AddItem all={[...(s.library ?? []).filter(i => !i.dm.mon).map(i => ({ ...i.data, id: 'own:' + i.id })), ...(srd ?? [])]} add={(d, qty) => { void act('add', d.id?.startsWith('own:') ? { item: d.id.slice(4), qty } : { data: copyOf(d), qty }); close() }} /> })}>Add an item</button></span></h2><div className="panel-body">{stash.length ? <Things l={stash} {...p} /> : <p className="help">Shared loot that nobody has claimed yet.</p>}</div></section></div>
+  </>
+}
+function Card({ x, ...p }: DmProps & { x: Player }) {
+  const { s, act, show, close, srd } = p, bag = s.inv.filter(i => i.player === x.id), c = x.sheet ? dressed(x.sheet, bag) : null, used = x.used ?? {}, target = { player: x.id }
+  const left = [...(c ? [...slots(c).map(k => [`Level ${k.lv}`, k.n, Number(used[`slot:${k.lv}`] ?? 0)] as const), ...resources(c).map(r => [r.name.replace(/ \(.*/, ''), r.max, Number(used['res:' + r.name] ?? 0)] as const)] : []), ...(used.own ?? []).map(o => [o.n, o.max, o.u] as const)]
+  const code = () => show({ title: `${x.name} joins with`, body: <Code x={x} act={act} close={close} /> })
+  return <section className="panel person"><h2>{x.name}<span className="side"><button onClick={code}>{x.seen_at ? x.code : 'Invite'}</button></span></h2><div className="panel-body">
+    <p className="help">{x.line || 'No class yet'}</p>
+    <button className="life" onClick={() => show({ title: `${x.name}: hit points`, body: <HpPad me={x} go={(a, v) => { void act(a, { ...target, ...v }); close() }} /> })}><span><b>{x.hp}</b> / {x.max_hp}{x.temp > 0 && ` +${x.temp}`}</span><Bar hp={x.hp} max={x.max_hp} temp={x.temp} /></button>
+    <dl className="trio"><div><dt>AC</dt><dd>{x.ac}</dd></div><div><dt>Passive</dt><dd>{x.pp}</dd></div><div><dt>Money</dt><dd>{coins(x.cp ?? 0)}</dd></div></dl>
+    {left.length > 0 && <p className="left">{left.map(([n, m, u]) => <span key={n}>{n} <b>{Math.max(0, m - u)}/{m}</b></span>)}</p>}
+    <div className="filters"><button className="filter" onClick={() => show(conditionSheet(`${x.name}: conditions`, x.conditions, list => void act('conditions', { ...target, list })))}>{x.conditions.map(condName).join(', ') || 'Conditions'}</button>
+      <button className="filter" onClick={() => show({ title: `${x.name}’s money`, body: <><p>Has {coins(x.cp ?? 0)}.</p><h3>Give</h3><Money label="Amount to give" verb="Give" go={by => { void act('money', { ...target, by }); close() }} /><h3>Take</h3><Money label="Amount to take" verb="Take" go={n => { void act('money', { ...target, by: -n }); close() }} /></> })}>Money</button>
+      <button className="filter" onClick={() => show({ title: `Give ${x.name} an item`, body: <AddItem all={[...(s.library ?? []).filter(i => !i.dm.mon).map(i => ({ ...i.data, id: 'own:' + i.id })), ...(srd ?? [])]} add={(d, qty) => { void act('add', d.id?.startsWith('own:') ? { ...target, item: d.id.slice(4), qty } : { ...target, data: copyOf(d), qty }); close() }} /> })}>Give an item</button>
+      <button className="filter" onClick={() => show({ title: x.name, body: <><Quick me={x} save={a => void act('stats', { ...target, ...a })} />{x.sheet && <p className="help">{x.name} has a full character sheet, so these numbers follow it. Changes here last until their app next updates.</p>}<button className="quiet danger wide" onClick={() => show({ title: `Remove ${x.name}?`, body: <><p>This deletes {x.name}, their bag and their money from the campaign. It can’t be undone.</p><button className="quiet danger wide" onClick={() => { void act('delplayer', target); close() }}>Delete {x.name} for good</button></> })}>Remove this player</button></> })}>Edit</button></div>
+    <h3>Bag</h3>{bag.some(h => h.worn) && <p className="help">Equipped: {bag.filter(h => h.worn).map(h => h.data.name).join(', ')}.</p>}{bag.length ? <Things l={bag} {...p} /> : <p className="help">Empty.</p>}</div></section>
+}
+function Code({ x, act, close }: { x: Player; act: DmProps['act']; close: () => void }) {
+  const [ok, setOk] = useState(''), link = joinLink(x.code!)
+  return <><p className="code">{x.code}</p><p>On their phone or iPad, {x.name} opens this link, or opens the app and types the code. Adding the page to the Home Screen makes it work like an app.</p><input readOnly aria-label="Join link" value={link} onFocus={e => e.target.select()} />
+    <button className="main wide" onClick={() => navigator.clipboard.writeText(link).then(() => setOk('Copied. Paste it into a message to them.'), () => setOk('Select the link above and copy it.'))}>Copy the link</button><p role="status">{ok}</p><button className="link" onClick={() => { void act('newcode', { player: x.id }); close() }}>Make a new code, so the old one stops working</button></>
+}
+function Things({ l, ...p }: DmProps & { l: Held[] }) {
+  const [all, setAll] = useState(false), shown = all ? l : l.slice(0, 6)
+  return <><ul className="rows tight">{shown.map(h => <li key={h.id}><button onClick={() => p.show({ title: h.data.name, body: <Thing h={h} {...p} /> })}><span><b>{h.data.name}{h.qty > 1 && ` × ${h.qty}`}</b><small>{itemLine(h.data)}</small></span></button></li>)}</ul>{l.length > 6 && <button className="link" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${l.length}`}</button>}</>
+}
+function Thing({ h, s, act, close }: DmProps & { h: Held }) {
+  const lib = s.library?.find(i => i.id === h.item), who = s.players.find(x => x.id === h.player), bag = s.inv.filter(i => i.player === h.player), run = (a: string, v: object) => { void act(a, v); close() }, worth = Math.floor((h.data.cp ?? 0) / 2)
+  return <><ItemFacts i={h.data} />{lib && (lib.dm.hidden || lib.dm.rules) && <div className="secret"><b>Only you see this</b>{lib.dm.hidden && <p>{lib.dm.hidden}</p>}{lib.dm.rules && <p>{lib.dm.rules}</p>}</div>}{h.note && <p>Their note: {h.note}</p>}
+    <h3>Move it to</h3><div className="filters">{s.players.filter(x => x.id !== h.player).map(x => <button key={x.id} className="filter" onClick={() => run('give', { inv: h.id, qty: h.qty, to: x.id })}>{x.name}</button>)}{h.player && <button className="filter" onClick={() => run('give', { inv: h.id, qty: h.qty, to: null })}>Party stash</button>}</div>
+    {who && <><h3>Equipped</h3><Gear bag={bag.filter(x => x.id === h.id)} act={(a, v, u) => a === 'wear' ? wear(bag, h, act, null, who.id) : act(a, v, u)} c={null} player={who.id} /><h3>They sell it to a shop</h3><Money label="Price paid" verb="Buy it for" go={async by => { close(); if (await act('drop', { inv: h.id, qty: 1 })) await act('money', { player: who.id, by, why: `sold ${h.data.name}` }) }} />{worth > 0 && <p className="help">Half its usual price is {coins(worth)}.</p>}</>}
+    <button className="quiet danger wide" onClick={() => { void act('drop', { inv: h.id, qty: h.qty }, { text: `${h.data.name} taken away.`, act: 'add', a: { player: h.player ?? undefined, qty: h.qty, ...(h.item ? { item: h.item } : { data: h.data }) } }); close() }}>Take it away</button></>
+}

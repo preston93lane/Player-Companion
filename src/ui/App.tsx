@@ -8,7 +8,7 @@ import { LevelUp } from './LevelUp'
 import { SheetView } from './SheetView'
 import { load, readBackup, store, type Saved } from './store'
 
-export function App() {
+export function App({ table }: { table?: () => void }) {
   const [s, setS] = useState<Saved>(load), [sheet, show] = useState<Sheet>(null), [toast, setToast] = useState<{ text: string; undo?: Saved } | null>(null), [kept, setKept] = useState(true)
   useEffect(() => { setKept(store(s)) }, [s])
   useEffect(() => {
@@ -40,7 +40,7 @@ export function App() {
         {!s.chars.length && <p className="help">Pick a class, answer a few questions, and get a sheet that explains itself. Every question comes with a suggestion, so you can tap straight through.</p>}
         <ul className="people">{s.chars.filter(x => x.name).map(x => <li key={x.id}><button onClick={() => view({ at: 'sheet', id: x.id, tab: 'stats' })}><b>{x.name}</b><span>Level {x.level} {speciesName(x)} {className(x).toLowerCase()}{subName(x) && `, ${subName(x)}`}</span></button></li>)}
           {unfinished.map(x => <li key={x.id} className="half"><button onClick={() => view({ at: 'build', draft: x, step: 'class', from: 'new' })}><b>Unfinished {CLASS[x.classId] ? className(x).toLowerCase() : 'character'}</b><span>Tap to carry on</span></button><button className="more" aria-label="Delete this unfinished character" onClick={() => { setS({ ...s, chars: s.chars.filter(y => y.id !== x.id) }); say('Unfinished character deleted.', s) }}>Delete</button></li>)}</ul>
-        <div className="stack"><button className="main" onClick={() => view({ at: 'build', draft: blank(), step: 'class', from: 'new' })}>New character</button><button className="quiet" onClick={() => show({ title: 'Restore a backup', body: <Restore done={l => { setS(o => ({ chars: [...o.chars.filter(x => !l.some(y => y.id === x.id)), ...l], view: { at: 'home' } })); show(null); say(`${l.length === 1 ? l[0].name || 'Character' : `${l.length} characters`} restored.`, s) }} /> })}>Restore a backup</button>{s.chars.length > 0 && <button className="quiet" onClick={() => show({ title: 'Backup', body: <Backup text={JSON.stringify(s.chars)} /> })}>Back up everyone</button>}</div>
+        {table && <button className="quiet wide" onClick={table}>Join a table with a code</button>}<div className="stack"><button className="main" onClick={() => view({ at: 'build', draft: blank(), step: 'class', from: 'new' })}>New character</button><button className="quiet" onClick={() => show({ title: 'Restore a backup', body: <Restore done={l => { setS(o => ({ chars: [...o.chars.filter(x => !l.some(y => y.id === x.id)), ...l], view: { at: 'home' } })); show(null); say(`${l.length === 1 ? l[0].name || 'Character' : `${l.length} characters`} restored.`, s) }} /> })}>Restore a backup</button>{s.chars.length > 0 && <button className="quiet" onClick={() => show({ title: 'Backup', body: <Backup text={JSON.stringify(s.chars)} /> })}>Back up everyone</button>}</div>
         <p className="help">{kept ? 'Characters are saved on this device only. Copy a backup to move one to another phone.' : 'This browser is not letting the app save. Copy a backup before you leave.'}</p>
         <p className="credit">This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd">dndbeyond.com/srd</a>. The SRD 5.2.1 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode">Creative Commons Attribution 4.0 International License</a>.</p>
       </main></div>}

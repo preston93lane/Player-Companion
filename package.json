@@ -7,16 +7,20 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "build:preview": "tsc --noEmit && vite build --mode preview"
   },
   "dependencies": {
     "@fontsource/alegreya-sans": "^5.3.1",
     "@fontsource/marcellus": "^5.3.1",
+    "@supabase/realtime-js": "^2.121.0",
     "jspdf": "^4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^26.6.12",
     "@fontsource/atkinson-hyperlegible": "^5.3.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

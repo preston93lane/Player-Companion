@@ -1,0 +1,52 @@
+import { useState } from 'react'
+import { sign } from '../rules/engine'
+
+export type Extra = { label: string; dice: string }
+export type RollAsk = { title: string; hit?: number; hitWhy?: string; dc?: string; dmg?: string; note?: string; extras: Extra[]; crit?: number; apply?: (n: number) => void }
+const d = (n: number) => 1 + Math.floor(Math.random() * n)
+type Die = { of: number; v: number; from: string }
+/** "2d6 + 3 slashing" into its dice and its flat part. */
+export function readDice(t: string) {
+  const dice: number[] = []; let flat = 0
+  const s = t.replace(/−/g, '-').replace(/(\d+)d(\d+)/g, (_, n, f) => { for (let i = 0; i < +n; i++) dice.push(+f); return '' })
+  for (const m of s.matchAll(/([+-])?\s*(\d+)/g)) flat += (m[1] === '-' ? -1 : 1) * +m[2]
+  return { dice, flat, type: t.match(/[a-z]{4,}.*$/i)?.[0] ?? '' }
+}
+/**
+ * One roll from start to finish: to hit, then damage. The app can throw the dice, or you can throw your own and type the number.
+ * Bonuses are already in. Extras are one tap, and tapping a die throws it again.
+ */
+export function Roller({ ask, tell, done }: { ask: RollAsk; tell: (text: string) => void; done: () => void }) {
+  const [adv, setAdv] = useState(0), [d20, setD20] = useState<number[]>([]), [typed, setTyped] = useState(''), [plus, setPlus] = useState<Extra[]>([])
+  const [dmg, setDmg] = useState<Die[] | null>(null), [ownDmg, setOwnDmg] = useState(''), [on, setOn] = useState<Extra[]>([]), [half, setHalf] = useState(false)
+  const nat = typed ? +typed : d20.length ? (adv > 0 ? Math.max(...d20.slice(0, 2)) : adv < 0 ? Math.min(...d20.slice(0, 2)) : d20[0]) : undefined
+  const [bonusDice, setBonusDice] = useState<Record<string, number>>({}), extraHit = plus.reduce((s, x) => s + (bonusDice[x.label] ?? 0), 0)
+  const total = nat === undefined ? undefined : nat + (ask.hit ?? 0) + extraHit, crit = nat !== undefined && nat >= (ask.crit ?? 20), base = readDice(ask.dmg ?? '')
+  const roll = (a = adv) => { setTyped(''); setD20([d(20), ...(a ? [d(20)] : [])]); setDmg(null); setOwnDmg('') }
+  const lean = (a: number) => { setAdv(a); if (d20.length === 1 && a) setD20([d20[0], d(20)]) }
+  const pool = (x = on): [number, string][] => [...base.dice.map(f => [f, ''] as [number, string]), ...x.flatMap(e => readDice(e.dice).dice.map(f => [f, e.label] as [number, string]))].flatMap(p => crit ? [p, p] : [p])
+  const throwDmg = () => { setOwnDmg(''); setDmg(pool().map(([of, from]) => ({ of, from, v: d(of) }))) }
+  const flipExtra = (e: Extra) => { const has = on.some(x => x.label === e.label), n = has ? on.filter(x => x.label !== e.label) : [...on, e]; setOn(n); if (dmg) setDmg(has ? dmg.filter(x => x.from !== e.label) : [...dmg, ...readDice(e.dice).dice.flatMap(of => crit ? [of, of] : [of]).map(of => ({ of, from: e.label, v: d(of) }))]) }
+  const flat = base.flat + on.reduce((s, e) => s + readDice(e.dice).flat, 0), sum = ownDmg ? +ownDmg + flat : dmg ? dmg.reduce((s, x) => s + x.v, 0) + flat : undefined
+  const dealt = sum === undefined ? undefined : half ? Math.floor(Math.max(0, sum) / 2) : Math.max(0, sum)
+  const diceText = () => { const m = new Map<number, number>(); pool().forEach(([f]) => m.set(f, (m.get(f) ?? 0) + 1)); return [...m].map(([f, n]) => `${n}d${f}`).join(' + ') }
+  const finish = () => { tell([ask.hit !== undefined && total !== undefined ? `${ask.dmg ? 'attacks with' : 'rolls'} ${ask.title}: ${total}${crit && ask.dmg ? ' (critical hit)' : nat === 1 ? ' (natural 1)' : ''}` : `uses ${ask.title}${ask.dc ? ` (${ask.dc})` : ''}`, dealt !== undefined && `${dealt} ${base.type || 'damage'}${/heal/i.test(base.type) || !base.type ? '' : ' damage'}`].filter(Boolean).join(', ') + '.'); if (dealt !== undefined) ask.apply?.(dealt); done() }
+  const num = (v: string, max: number) => v.replace(/\D/g, '').slice(0, 3) && String(Math.min(max, +v.replace(/\D/g, '')))
+  return <div className="roller">
+    {ask.note && <p className="help">{ask.note}</p>}{ask.dc && <p>No attack roll. They make a <b>{ask.dc}</b>.</p>}
+    {ask.hit !== undefined && <section className="part"><h3>{ask.dmg ? 'To hit' : 'Your roll'} <small>d20 {sign(ask.hit)}</small></h3>
+      <div className="seg" role="group" aria-label="Advantage">{([[-1, 'Disadvantage'], [0, 'Normal'], [1, 'Advantage']] as const).map(([a, n]) => <button key={a} aria-pressed={adv === a} onClick={() => lean(a)}>{n}</button>)}</div>
+      <div className="throw"><button className="main" onClick={() => roll()}>{d20.length ? 'Reroll' : 'Roll for me'}</button><label>or type your d20<input inputMode="numeric" value={typed} placeholder="1–20" onChange={e => { setTyped(num(e.target.value, 20)); setD20([]) }} /></label></div>
+      {d20.length > 0 && <div className="dice">{d20.slice(0, adv ? 2 : 1).map((v, i) => <button key={i} className={'die d20' + (v === nat ? '' : ' out')} aria-label={`d20 shows ${v}. Tap to reroll it.`} onClick={() => setD20(d20.map((x, j) => j === i ? d(20) : x))}>{v}</button>)}</div>}
+      <div className="filters">{[4, 6, 8, 10, 12].map(f => { const l = `+d${f}`; const is = plus.some(p => p.label === l); return <button key={f} className="filter" aria-pressed={is} onClick={() => { setPlus(is ? plus.filter(p => p.label !== l) : [...plus, { label: l, dice: `1d${f}` }]); setBonusDice({ ...bonusDice, [l]: d(f) }) }}>{l}{is ? `: ${bonusDice[l]}` : ''}</button> })}</div>
+      {total !== undefined && nat! > 0 && <p className="result" role="status"><b>{total}</b><span>{nat} {sign(ask.hit)}{extraHit ? ` + ${extraHit}` : ''}{ask.dmg && crit ? '. Critical hit! Damage dice are doubled.' : ask.dmg && nat === 1 ? '. A natural 1 always misses.' : ''}</span></p>}
+    </section>}
+    {ask.dmg && <section className="part"><h3>{/heal/i.test(ask.dmg) ? 'Healing' : 'Damage'} <small>{diceText()}{flat ? ` ${sign(flat)}` : ''} {base.type}</small></h3>
+      {ask.extras.length > 0 && <div className="filters">{ask.extras.map(e => <button key={e.label} className="filter" aria-pressed={on.some(x => x.label === e.label)} onClick={() => flipExtra(e)}>{e.label} <small>+{e.dice}</small></button>)}</div>}
+      <div className="throw"><button className={ask.hit === undefined || total !== undefined ? 'main' : 'quiet'} onClick={throwDmg}>{dmg ? 'Reroll' : 'Roll for me'}</button><label>or type your dice<input inputMode="numeric" value={ownDmg} placeholder="Dice total" onChange={e => { setOwnDmg(num(e.target.value, 999)); setDmg(null) }} /></label></div>
+      {dmg && <div className="dice">{dmg.map((x, i) => <button key={i} className="die" aria-label={`d${x.of} shows ${x.v}. Tap to reroll it.`} onClick={() => setDmg(dmg.map((y, j) => j === i ? { ...y, v: d(y.of) } : y))}>{x.v}<small>d{x.of}</small></button>)}</div>}
+      {dealt !== undefined && <><p className="result" role="status"><b>{dealt}</b><span>{base.type}{flat ? `, with ${sign(flat)} already added` : ''}</span></p>{ask.dc && <button className="filter" aria-pressed={half} onClick={() => setHalf(!half)}>They saved: half</button>}</>}
+    </section>}
+    <button className="main wide" disabled={ask.hit !== undefined && total === undefined} onClick={finish}>Done, tell the DM</button>
+  </div>
+}

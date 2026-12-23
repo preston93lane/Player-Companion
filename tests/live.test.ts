@@ -1,0 +1,136 @@
+import { beforeAll, expect, test } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { localDb } from '../dev/localdb'
+import { readItems } from '../src/live/csv'
+import { readCoins } from '../src/live/items'
+let L: Awaited<ReturnType<typeof localDb>>, a: any, b: any
+const dm = (act: string, x: object = {}) => L.call('dnd_act', { code: L.dm, act, a: x })
+const as = (p: any, act: string, x: object = {}) => L.call('dnd_act', { code: p.code, act, a: x })
+const see = (p?: any) => L.call('dnd_state', { code: p?.code ?? L.dm })
+const who = (s: any, p: any) => s.players.find((x: any) => x.id === p.id)
+beforeAll(async () => {
+  L = await localDb()
+  await dm('selfserve', { on: true })
+  let s = await dm('player', { name: 'Ash', max_hp: 30, ac: 15, cp: 10000, init_bonus: 3 }); a = s.players[0]
+  s = await dm('player', { name: 'Birch', max_hp: 20, cp: 500 }); b = s.players[1]
+})
+test('codes: right role, sloppy typing, and a wrong one is refused', async () => {
+  expect(a.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/)
+  expect((await see()).role).toBe('dm'); expect((await L.call('dnd_state', { code: a.code.toLowerCase().replace('-', ' ') })).me).toBe(a.id)
+  await expect(L.call('dnd_state', { code: 'nope' })).rejects.toThrow(/does not match/); await expect(L.call('dnd_state', { code: '' })).rejects.toThrow(/does not match/)
+})
+test('a player only sees what is theirs', async () => {
+  let s = await dm('saveitem', { data: { name: 'Odd Ring', text: 'A plain ring.' }, dm: { hidden: 'SECRET curse' } }); const it = s.library[0]
+  await dm('add', { player: a.id, item: it.id }); await dm('add', { player: b.id, data: { name: 'Birch letter' } }); await dm('shop', { name: 'Hidden shop' })
+  await dm('foes', { list: [{ name: 'SECRET dragon', alias: 'Shape in the dark', max_hp: 77 }, { name: 'SECRET lurker', hidden: true }] }); await dm('gather')
+  const v = await see(a), t = JSON.stringify(v)
+  for (const bad of ['SECRET', 'Birch letter', 'Hidden shop', b.code, '"77"', 'max_hp":77', 'library', 'saved']) expect(t).not.toContain(bad)
+  expect(t).toContain('Odd Ring'); expect(v.foes.map((f: any) => f.name)).toContain('Shape in the dark'); expect(who(v, b).cp).toBeUndefined()
+  await dm('saveitem', { id: it.id, data: { ...it.data, revealed: 'It is cursed.' }, tell: 'yes' })
+  expect(JSON.stringify((await see(a)).inv)).toContain('It is cursed.'); expect(JSON.stringify(await see(a))).not.toContain('SECRET')
+  await dm('end', { clear: true })
+})
+test('a player cannot act as the DM or for someone else', async () => {
+  for (const x of ['saveitem', 'shop', 'stock', 'foes', 'next', 'end', 'delplayer', 'newcode', 'sethp', 'player', 'say', 'savefight']) await expect(as(a, x, { player: b.id })).rejects.toThrow(/Only the DM/)
+  await as(a, 'hp', { player: b.id, by: -5 }); const s = await see(); expect(who(s, b).hp).toBe(20); expect(who(s, a).hp).toBe(25)
+  const theirs = s.inv.find((i: any) => i.player === b.id); await expect(as(a, 'drop', { inv: theirs.id })).rejects.toThrow(/moved/); await expect(as(a, 'item', { inv: theirs.id, worn: true })).rejects.toThrow(/moved/)
+  await dm('hp', { player: a.id, by: 5 })
+})
+test('damage uses temporary HP first, stops at 0, and asks for concentration', async () => {
+  await dm('temp', { player: a.id, to: 4 }); await as(a, 'conditions', { list: ['concentrating'] })
+  let s = await dm('hp', { player: a.id, by: -26 }); expect(who(s, a)).toMatchObject({ hp: 8, temp: 0 }); expect(s.log[0].text).toContain('DC 13')
+  s = await dm('hp', { player: a.id, by: -50 }); expect(who(s, a)).toMatchObject({ hp: 0, conditions: [] })
+  await as(a, 'deaths', { ok: 1, bad: 2 }); s = await dm('hp', { player: a.id, by: 99 }); expect(who(s, a)).toMatchObject({ hp: 30, deaths: { ok: 0, bad: 0 } })
+})
+test('shops: price, stock, and never more than you can pay', async () => {
+  let s = await dm('shop', { name: 'Forge' }); const shop = s.shops.find((x: any) => x.name === 'Forge')
+  s = await dm('stock', { shop: shop.id, items: [{ data: { name: 'Shield' }, price: 1000, qty: 1 }, { data: { name: 'Torch' }, price: 1 }] })
+  const [shield, torch] = s.shops.find((x: any) => x.id === shop.id).stock
+  await expect(as(a, 'buy', { stock: shield.id })).rejects.toThrow(/no longer/); await dm('shop', { id: shop.id, open: true })
+  await expect(as(b, 'buy', { stock: shield.id })).rejects.toThrow(/costs 10 gp/)
+  s = await as(a, 'buy', { stock: shield.id }); expect(who(s, a).cp).toBe(9000); expect(s.inv.some((i: any) => i.data.name === 'Shield')).toBe(true)
+  await expect(as(a, 'buy', { stock: shield.id })).rejects.toThrow(/sold out/)
+  await as(a, 'buy', { stock: torch.id, qty: 5 }); s = await as(a, 'buy', { stock: torch.id, qty: 5 }); expect(s.inv.filter((i: any) => i.data.name === 'Torch').map((i: any) => i.qty)).toEqual([10])
+})
+test('giving things and money, and the party stash', async () => {
+  let s = await see(a); const torch = s.inv.find((i: any) => i.data.name === 'Torch')
+  await as(a, 'give', { inv: torch.id, qty: 4, to: b.id }); s = await as(a, 'give', { inv: torch.id, qty: 1, to: null })
+  const all = (await see()).inv.filter((i: any) => i.data.name === 'Torch'); expect(all.map((i: any) => i.qty).sort()).toEqual([1, 4, 5])
+  s = await as(b, 'give', { inv: all.find((i: any) => !i.player).id, to: b.id }); expect(s.inv.filter((i: any) => i.data.name === 'Torch')[0].qty).toBe(5)
+  await as(a, 'pay', { to: b.id, cp: 90 }); await expect(as(a, 'pay', { to: b.id, cp: -90 })).rejects.toThrow(/amount/); await expect(as(b, 'pay', { to: a.id, cp: 1e6 })).rejects.toThrow(/only have/)
+  await expect(as(b, 'money', { by: -1e6 })).rejects.toThrow(/only has/); expect(who(await see(), b).cp).toBe(590)
+})
+test('attunement stops at three', async () => {
+  for (const n of ['A', 'B', 'C', 'D']) await as(b, 'add', { data: { name: n } })
+  const l = (await see(b)).inv.filter((i: any) => i.player === b.id && 'ABCD'.includes(i.data.name))
+  for (const i of l.slice(0, 3)) await as(b, 'item', { inv: i.id, attuned: true }); await expect(as(b, 'item', { inv: l[3].id, attuned: true })).rejects.toThrow(/three/)
+})
+test('the fight: order, turns, skipping the dead, rounds, and ending a turn', async () => {
+  await dm('foes', { list: [{ name: 'Goblin', max_hp: 7, init: 10 }, { name: 'Goblin', max_hp: 7, init: 5 }] }); await dm('gather')
+  await as(a, 'init', { total: 20 }); await as(b, 'init', { total: 7 }); let s = await dm('start')
+  const n = (x: any) => x.foes.find((f: any) => f.id === x.turn).name
+  expect(s.foes.map((f: any) => f.name)).toEqual(['Ash', 'Goblin 1', 'Birch', 'Goblin 2']); expect(n(s)).toBe('Ash')
+  await as(a, 'used', { set: { turn: { action: true }, slot1: 1 } }); await expect(as(b, 'endturn')).rejects.toThrow(/not your turn/)
+  await dm('hp', { foe: s.foes[1].id, by: -9 }); s = await as(a, 'endturn'); expect(n(s)).toBe('Birch')
+  expect((await see(b)).foes.find((f: any) => f.name === 'Goblin 1').state).toBe('down')
+  await as(b, 'endturn'); s = await dm('next'); expect(s.round).toBe(2); expect(n(s)).toBe('Ash'); expect(who(s, a).used).toEqual({ slot1: 1 })
+  s = await dm('back'); expect(s.round).toBe(1); expect(n(s)).toBe('Goblin 2')
+  s = await dm('hp', { foe: s.foes[0].id, by: -3 }); expect(who(s, a).hp).toBe(27)
+  s = await dm('delfoe', { id: s.turn }); expect(n(s)).toBe('Ash'); await dm('savefight', { name: 'Ambush' }); s = await dm('end', { clear: true })
+  expect(s.foes).toEqual([]); expect(s.fighting).toBe(false); expect(s.saved[0].foes[0].name).toBe('Goblin')
+})
+test('the library is only sent when it changed', async () => {
+  const s = await see(); expect(s.library).toBeTruthy(); expect((await L.call('dnd_state', { code: L.dm, lib: s.libRev })).library).toBeUndefined()
+})
+test('the web roles cannot reach the tables', async () => {
+  await L.db.exec('set role anon'); await expect(L.db.query('select * from dnd.player')).rejects.toThrow(/permission denied/); await expect(L.db.query("select dnd.new_campaign('x')")).rejects.toThrow(/permission denied/)
+  expect((await see()).role).toBe('dm'); await L.db.exec('reset role')
+})
+test('gear swaps in one step, and only your own', async () => {
+  let s = await as(a, 'add', { data: { name: 'Club', kind: 'weapon', base: 'club' } }); s = await as(a, 'add', { data: { name: 'Whip', kind: 'weapon', base: 'whip' } })
+  const id = (n: string) => s.inv.find((i: any) => i.data.name === n).id, worn = (x: any) => x.inv.filter((i: any) => i.worn && ['Club', 'Whip'].includes(i.data.name)).map((i: any) => i.data.name)
+  expect(worn(await as(a, 'wear', { on: [id('Club')], off: [] }))).toEqual(['Club']); expect(worn(await as(a, 'wear', { on: [id('Whip')], off: [id('Club')] }))).toEqual(['Whip'])
+  await as(b, 'wear', { on: [id('Club')], off: [id('Whip')] }); expect(worn(await see(a))).toEqual(['Whip'])
+})
+test('a spreadsheet of items keeps the DM columns away from players', async () => {
+  const rows = readItems('Name,Type,Player description (for them),Hidden until revealed (DM),Rarity,Attunement,Value,Loose notes\n"Tin crown",ring,"Bent, ""royal""\nand dull.",SECRET heir,Common,yes,"1,200 gp to a fence",SECRET plan\nOld boot,,,,,,Nothing,\n')
+  expect(rows).toHaveLength(2)
+  expect(rows[0].data).toEqual({ name: 'Tin crown', kind: 'ring', rarity: 'common', att: true, text: 'Bent, "royal"\nand dull.', cp: 120000 })
+  expect(rows[0].dm).toMatchObject({ hidden: 'SECRET heir', rules: 'Loose notes: SECRET plan', value: '1,200 gp to a fence' }); expect(rows[1].data).toEqual({ name: 'Old boot', kind: 'gear' })
+  await dm('saveitems', { items: rows }); const s = await dm('saveitems', { items: rows })
+  expect(s.library.filter((i: any) => i.data.name === 'Tin crown')).toHaveLength(1)
+  await dm('add', { player: a.id, item: s.library.find((i: any) => i.data.name === 'Tin crown').id }); expect(JSON.stringify(await see(a))).not.toContain('SECRET')
+  await expect(as(a, 'saveitems', { items: rows })).rejects.toThrow(/Only the DM/)
+})
+test('money reads the way people type it', () => {
+  for (const [t, n] of [['12', 1200], ['1 gp 5 sp', 150], ['3sp', 30], ['2.5 gp', 250], ['1,000 gp', 100000], ['lots', undefined]] as const) expect(readCoins(t)).toBe(n)
+})
+
+const PLAYER = ['hp', 'temp', 'conditions', 'used', 'deaths', 'rest', 'money', 'pay', 'buy', 'give', 'drop', 'item', 'wear', 'add', 'stats', 'sheet', 'init', 'endturn', 'roll']
+test('every action that is not on the short player list is refused by the database itself', async () => {
+  const sql = readFileSync('db/live.sql', 'utf8'), body = sql.slice(sql.indexOf('function public.dnd_act'), sql.indexOf('-- Adds to a matching stack')), all = [...body.matchAll(/^  when ('.*?') then/gm)].flatMap(m => [...m[1].matchAll(/'(\w+)'/g)].map(x => x[1])), before = JSON.stringify({ ...(await see()), now: 0 })
+  const dmOnly = all.filter(x => !PLAYER.includes(x)); expect(dmOnly.length).toBeGreaterThan(20); expect(dmOnly).toEqual(expect.arrayContaining(['newdmcode', 'selfserve', 'foes', 'saveitem', 'shop', 'sethp']))
+  for (const x of [...dmOnly, 'HP', ' next', "x'; drop table dnd.player; --"]) await expect(as(a, x, { player: b.id, on: true, dm: true, role: 'dm' }), x).rejects.toThrow(/Only the DM/)
+  expect(JSON.stringify({ ...(await see()), now: 0 })).toBe(before)
+})
+test('player actions aimed at someone else or at a creature change nothing of theirs', async () => {
+  let s = await dm('foes', { list: [{ name: 'Target', max_hp: 40 }] }); const foe = s.foes.find((f: any) => f.name === 'Target'), birch = JSON.stringify(who(s, b)), bag = JSON.stringify(s.inv.filter((i: any) => i.player === b.id))
+  for (const [x, v] of [['hp', { by: -9 }], ['conditions', { list: ['prone'] }]] as const) await expect(as(a, x, { ...v, foe: foe.id })).rejects.toThrow(/Only the DM/)
+  for (const [x, v] of [['temp', { to: 5 }], ['stats', { ac: 16 }], ['used', { set: { k: 1 } }], ['rest', { long: false }], ['sheet', { sheet: null }], ['deaths', { ok: 0, bad: 0 }]] as const) await as(a, x, { ...v, player: b.id })
+  await expect(as(a, 'pay', { to: b.id, cp: -500 })).rejects.toThrow(/amount/); await expect(as(a, 'pay', { player: b.id, to: a.id, cp: 5 })).rejects.toThrow()
+  await expect(as(a, 'used', { set: { junk: 'x'.repeat(30000) } })).rejects.toThrow(/too much/); await expect(as(a, 'endturn')).rejects.toThrow()
+  s = await see(); expect(JSON.stringify(who(s, b))).toBe(birch); expect(JSON.stringify(s.inv.filter((i: any) => i.player === b.id))).toBe(bag); expect(s.foes.find((f: any) => f.id === foe.id).hp).toBe(40)
+  expect(s.log.some((l: any) => /Ash changed: AC \d+ to 16/.test(l.text))).toBe(true); await dm('end', { clear: true })
+})
+test('gold and items only come from the DM unless the DM allows it', async () => {
+  const own = await dm('selfserve', { on: false }); await expect(as(a, 'money', { by: 1 })).rejects.toThrow(/Your DM/); await expect(as(a, 'add', { data: { name: 'Vorpal Sword' } })).rejects.toThrow(/Your DM/)
+  await as(a, 'money', { by: -1 }); expect(who(await see(), a).cp).toBe(who(own, a).cp - 1); await dm('money', { player: a.id, by: 1 })
+})
+test('the tables cannot be reached around the two functions', async () => {
+  for (const role of ['anon', 'authenticated']) { await L.db.exec(`set role ${role}`)
+    try { for (const q of ['select * from dnd.campaign', 'select code from dnd.player', 'update dnd.player set cp = 1', "select dnd.new_campaign('x')", "select dnd.hash('x')", "select dnd.put(null, null, null, '{}', 1)"]) await expect(L.db.query(q), q).rejects.toThrow(/permission denied/) } finally { await L.db.exec('reset role') } }
+})
+test('a replaced DM code works at once and the old one is dead; no code reaches a player', async () => {
+  const s = await dm('newdmcode'), old = L.dm; expect(s.newCode).toMatch(/^(\w{4}-){3}\w{4}$/); L.dm = s.newCode
+  await expect(L.call('dnd_state', { code: old })).rejects.toThrow(/does not match/); expect((await see()).role).toBe('dm'); expect(JSON.stringify(await see())).not.toContain(s.newCode); expect(JSON.stringify(await see(a))).not.toMatch(/newCode|dm_hash/)
+})
