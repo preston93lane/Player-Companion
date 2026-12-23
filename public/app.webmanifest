@@ -1,1 +1,1 @@
-{ "name": "Player companion", "short_name": "Companion", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#161113", "theme_color": "#6d1a29", "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }] }
+{ "name": "Player companion", "short_name": "Companion", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#08080b", "theme_color": "#21173a", "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }] }

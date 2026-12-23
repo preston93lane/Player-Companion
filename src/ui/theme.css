@@ -1,19 +1,21 @@
 /* The look shared by every screen, player and DM: colors, type, framed sections, buttons and fields.
-   Oxblood leather, bone and brass. Use the variables, never a color of your own. */
-:root { color-scheme: light dark;
+   Black and gold on every device, whatever its light or dark setting. Gold is for what you tap and for frames.
+   Purple marks headers, key numbers and magic; blue marks the players. Use the variables, never a color of your own. */
+:root { color-scheme: dark;
   --head: Marcellus, Georgia, serif; --body: 'Alegreya Sans', system-ui, sans-serif; --num: var(--body);   /* --num for figures: the heading font's 0 and 1 look like letters */
-  --ground: light-dark(#e6e0e3, #161113);      /* behind everything */
-  --panel: light-dark(#fcfafb, #231b1e);       /* framed sections and cards */
-  --raise: light-dark(#efe9ec, #30262a);       /* tiles and buttons inside a panel */
-  --deep: light-dark(#d5ccd0, #0e0a0c);        /* docks and tab bars */
-  --band: light-dark(#6d1a29, #581724);        /* section titles and page headers */
-  --band-low: light-dark(#4f0f1b, #35101a);    /* the lower edge of a page header */
-  --on-band: #f7ece6;
-  --ink: light-dark(#26191e, #f1e8e6); --quiet: light-dark(#66545b, #bcabaf); --line: light-dark(#c9bcc1, #46383e);
-  --gilt: light-dark(#a8803a, #cda660);        /* thin frames and rules */
-  --act: light-dark(#7d1d2e, #dcb76f); --on-act: light-dark(#fff6ef, #231a10);
-  --bad: light-dark(#a63a0a, #ffaf85); --good: light-dark(#1d6343, #97d3ab); --paper: light-dark(#8c6a72, #cbb8a6); }
-:root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+  --ground: #08080b;      /* behind everything */
+  --panel: #121217;       /* framed sections and cards */
+  --raise: #1c1c24;       /* tiles and buttons inside a panel */
+  --deep: #040406;        /* docks and tab bars */
+  --cap: #1a1922;         /* section titles */
+  --band: #21173a;        /* page headers, pop-up titles and key numbers */
+  --band-low: #0c1530;    /* the lower edge of a page header */
+  --on-band: #f5edd8;
+  --ink: #f1ede3; --quiet: #b5b0bc; --line: #383642;
+  --gilt: #c9a24c;        /* thin frames and rules */
+  --act: #e0ba62; --on-act: #1b1406;
+  --arcane: #b79df2; --sky: #7eaef5;
+  --bad: #ff9f87; --good: #8fd3a6 }
 * { box-sizing: border-box; min-width: 0; font-variant-numeric: lining-nums !important }   /* every font shorthand would reset it */
 html { background: var(--ground); -webkit-text-size-adjust: 100% }
 body { margin: 0; color: var(--ink); font: 18px/1.4 var(--body); overflow-x: clip }
@@ -26,7 +28,7 @@ p { margin: 8px 0 } ul { list-style: none; margin: 0; padding: 0 } small { font-
 .help { color: var(--quiet); margin: 6px 0 14px; max-width: 62ch }
 
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; overflow: clip; margin: 0 0 20px; break-inside: avoid }
-.panel > h2 { background: var(--band); color: var(--on-band); margin: 0; padding: 10px 16px 9px; font-size: 21px; border-bottom: 2px solid var(--gilt) }
+.panel > h2 { background: var(--cap); color: var(--act); margin: 0; padding: 10px 16px 9px; font-size: 21px; border-bottom: 2px solid var(--gilt) }
 .panel-body { padding: 12px 16px 14px } .panel-body > :first-child { margin-top: 0 } .panel-body > :last-child { margin-bottom: 0 }
 
 .main, .quiet { min-height: 52px; border-radius: 5px; padding: 8px 18px; font-weight: 700; border: 1px solid transparent } .main { background: var(--act); color: var(--on-act) } .main:disabled { background: none; border-color: var(--line); color: var(--quiet); cursor: default }
@@ -44,9 +46,9 @@ input, textarea, select { width: 100%; background: var(--panel); border: 1px sol
 .card { width: 100%; text-align: left; display: grid; gap: 8px } .card-name { font: 400 22px/1.1 var(--head) }
 .chips { display: flex; flex-wrap: wrap; gap: 6px } .chips > span { border: 1px solid var(--line); border-radius: 4px; padding: 1px 8px; font-size: 16px; color: var(--quiet) } .chips > .strong { color: var(--ink); font-weight: 700; border-color: var(--gilt) } .chips > .good { color: var(--good); border-color: currentColor }
 .callouts { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)) } .callouts:empty { display: none }
-.callout { background: var(--band); color: var(--on-band); border: 1px solid var(--gilt); border-radius: 5px; padding: 12px 16px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; text-align: left; width: 100% } .callout > b { font: 700 46px/1 var(--num); min-width: 56px; text-align: center; white-space: nowrap } .callout strong { display: block; font: 400 21px/1.15 var(--head) } .callout small { color: inherit; line-height: 1.25; display: block; margin-top: 3px }
+.callout { background: linear-gradient(120deg, var(--band), var(--band-low)); color: var(--on-band); border: 1px solid var(--gilt); border-radius: 5px; padding: 12px 16px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; text-align: left; width: 100% } .callout > b { font: 700 46px/1 var(--num); min-width: 56px; text-align: center; white-space: nowrap } .callout strong { display: block; font: 400 21px/1.15 var(--head) } .callout small { color: inherit; line-height: 1.25; display: block; margin-top: 3px }
 .rules h4 { font: 400 20px/1.15 var(--head); margin: 0 0 4px } .rules .sub { border-top: 1px solid var(--line); padding: 10px 0 2px; margin-top: 12px } .rules .sub p { margin: 4px 0 8px } .key { font-weight: 700 }
 
-dialog { border: 1px solid var(--gilt); padding: 0; background: var(--panel); color: var(--ink); width: 100%; max-width: 680px; margin: auto auto 0; border-radius: 8px 8px 0 0; max-height: 85dvh } dialog::backdrop { background: rgb(14 6 9 / .7) }
+dialog { border: 1px solid var(--gilt); padding: 0; background: var(--panel); color: var(--ink); width: 100%; max-width: 680px; margin: auto auto 0; border-radius: 8px 8px 0 0; max-height: 85dvh } dialog::backdrop { background: rgb(4 4 8 / .7) }
 .toast { position: fixed; inset: auto 16px 84px; max-width: 520px; margin: auto; background: var(--ink); color: var(--ground); border-radius: 5px; padding: 8px 8px 8px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; z-index: 5; min-height: 52px } .toast button { background: none; border: 0; font-weight: 700; text-decoration: underline; min-height: 44px; padding: 0 12px }
 @media (min-width: 600px) { dialog { margin: auto; border-radius: 8px } }
