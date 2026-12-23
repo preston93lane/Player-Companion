@@ -17,3 +17,9 @@ test('trackers from a paper sheet move onto the full sheet once', () => {
   expect(takeOver(c, me)).toEqual({ 'slot:1': 3, own: [{ n: 'Wand of Fog', max: 3, u: 1, rest: 'long' }] })
   expect(takeOver(c, { used: { own: [] } } as unknown as Player)).toBeNull()
 })
+test('a spreadsheet type that names a rulebook weapon or armor brings its numbers', async () => {
+  const { readItems } = await import('../src/live/csv')
+  const l = readItems('Name,Type,Hidden until revealed (DM)\nOld Blade,longsword,secret\nCoat,breastplate,\nHorn,trophy,\nAxe,battleaxe,\nSash,wondrous item,\n')
+  expect(l.map(i => [i.data.kind, i.data.base])).toEqual([['weapon', 'longsword'], ['armor', 'breastplate'], ['gear', undefined], ['weapon', 'battleaxe'], ['wondrous', undefined]])
+  expect(JSON.stringify(l[0].data)).not.toContain('secret')
+})
