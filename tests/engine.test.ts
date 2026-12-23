@@ -228,6 +228,12 @@ describe('Battle Master', () => {
     expect(MANEUVERS.length).toBe(20)
     expect(gains('fighter', 7, 'battle-master').some(g => g.name === 'Know Your Enemy')).toBe(true)
   })
+  it('a DM can give one extra maneuver, and it stays', () => {
+    const c = at(4); expect(status(c, choices(c).find(q => q.key === 'maneuver:0')!)).toBe('done'); expect(c.picks['maneuver:0'] ?? []).toEqual([])
+    const d = prune({ ...c, picks: { ...c.picks, 'maneuver:3': ['riposte', 'menacing-attack', 'pushing-attack'], 'maneuver:0': ['precision-attack'] } })
+    expect(maneuvers(d).map(m => m.id).sort()).toEqual(['menacing-attack', 'precision-attack', 'pushing-attack', 'riposte'])
+    const e = autofill({ ...d, level: 7 }); expect(maneuvers(e).length).toBe(6); expect(new Set(maneuvers(e)).size).toBe(6); expect(open(e)).toEqual([])
+  })
   it('save DC uses the better of Strength and Dexterity', () => {
     const c = at(5), ab = abilities(c)
     expect(maneuverSave(c).value).toBe(8 + 3 + Math.max(Math.floor((ab.str.value - 10) / 2), Math.floor((ab.dex.value - 10) / 2)))

@@ -182,9 +182,11 @@ export function choices(c: Character): Choice[] {
     if (sub === 'college-of-lore' && l === 3) skills('lore', 3, 'Three more skills', 'Lore bards know something about everything.', 3, Object.keys(SKILLS), ['insight', 'stealth', 'arcana', 'investigation'])
     if (sub === 'college-of-lore' && l === 6) spells('discoveries', 6, 'Two spells from other classes', 'Always ready, and they don’t count against your limit.', 2, list(['cleric', 'druid', 'wizard'], s => s.lv <= maxSlot), ['fireball', 'counterspell', 'spirit-guardians'])
     if (sub === 'battle-master' && NEW_MANEUVERS[l]) {
-      const have = Object.keys(NEW_MANEUVERS).filter(x => +x !== l && +x <= c.level).flatMap(x => got(c, `maneuver:${x}`)), n = NEW_MANEUVERS[l]
+      const others = (me: number) => [0, ...Object.keys(NEW_MANEUVERS).map(Number)].filter(x => x !== me && x <= c.level).flatMap(x => got(c, `maneuver:${x}`))
+      const have = others(l), n = NEW_MANEUVERS[l], show = (taken: string[]) => MANEUVERS.map(m => ({ id: m.id, name: m.name, tag: USE_LINE[m.use], line: m.line, text: m.text, off: taken.includes(m.id) ? 'You already have this' : undefined }))
       add({ key: `maneuver:${l}`, lv: l, title: `${n === 3 ? 'Three' : 'Two'} maneuvers`, help: l === 3 ? 'Your tricks in a fight. Each one costs a superiority die, and the dice come back after any rest.' : 'You can also swap one you already know, under Choices.', count: n, rec: GOOD_MANEUVERS.filter(x => !have.includes(x)),
-        opts: MANEUVERS.map(m => ({ id: m.id, name: m.name, tag: USE_LINE[m.use], line: m.line, text: m.text, off: have.includes(m.id) ? 'You already have this' : undefined })) })
+        opts: show(have) })
+      if (l === 3) add({ key: 'maneuver:0', lv: 3, title: 'A bonus maneuver from your DM', help: 'Only if your DM gave you one more than the rules do. Otherwise leave this empty.', optional: true, opts: show(others(0)) })
     }
     if (sub === 'battle-master' && l === 3) {
       skills('war', 3, 'One more skill', 'From Student of War.', 1, meta.skills[1], ['perception', 'athletics', 'insight'])
@@ -258,6 +260,7 @@ export function status(c: Character, q: Choice): Status {
     const total = p.length === q.count || (q.optional && p.length <= q.count)
     return total && p.every(a => q.opts.some(o => o.id === a) && p.filter(x => x === a).length <= q.cap!) ? 'done' : 'todo'
   }
+  if (q.optional && !p.length) return 'done'
   const ok = p.filter(i => q.opts.some(o => o.id === i && !o.off)).length, able = q.opts.filter(o => !o.off).length
   return ok === p.length && ok >= Math.min(q.count, able) && ok <= q.count ? 'done' : 'todo'
 }

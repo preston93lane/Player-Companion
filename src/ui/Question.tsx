@@ -27,7 +27,7 @@ function Picker({ c, q, set }: Props) {
   const [find, setFind] = useState(''), [lv, setLv] = useState('')
   const picks = got(c, q.key), multi = q.count > 1, tops = q.key === 'subclass' ? [] : suggest(q)
   const tap = (id: string) => {
-    let n = picks.includes(id) ? (multi ? picks.filter(x => x !== id) : picks) : multi ? [...picks, id].slice(-q.count) : [id]
+    let n = picks.includes(id) ? (multi || q.optional ? picks.filter(x => x !== id) : picks) : multi ? [...picks, id].slice(-q.count) : [id]
     set({ ...c, picks: { ...c.picks, [q.key]: n } })
   }
   const good = new Set(q.opts.length > 8 ? q.rec.slice(0, q.count + (q.kind === 'spells' ? 4 : 2)) : [])
