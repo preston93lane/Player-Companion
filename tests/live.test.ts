@@ -134,3 +134,19 @@ test('a replaced DM code works at once and the old one is dead; no code reaches 
   const s = await dm('newdmcode'), old = L.dm; expect(s.newCode).toMatch(/^(\w{4}-){3}\w{4}$/); L.dm = s.newCode
   await expect(L.call('dnd_state', { code: old })).rejects.toThrow(/does not match/); expect((await see()).role).toBe('dm'); expect(JSON.stringify(await see())).not.toContain(s.newCode); expect(JSON.stringify(await see(a))).not.toMatch(/newCode|dm_hash/)
 })
+
+test('a player calling the database directly cannot multiply items or save something that breaks the DM screen', async () => {
+  let s = await dm('add', { player: a.id, data: { name: 'Healing potion' }, qty: 2 }); const pot = s.inv.find((i: any) => i.player === a.id && i.data.name === 'Healing potion')
+  s = await as(a, 'item', { inv: pot.id, setqty: 999, qty: 999, data: { name: 'Vorpal' } }); expect(s.inv.find((i: any) => i.id === pot.id)).toMatchObject({ qty: 2, data: { name: 'Healing potion' } })
+  s = await as(a, 'give', { inv: pot.id, qty: 999, to: b.id }); expect((await see()).inv.filter((i: any) => i.data.name === 'Healing potion').reduce((n: number, i: any) => n + i.qty, 0)).toBe(2)
+  for (const list of [[{ a: 1 }], [['x']], [1], [null], 'x', { a: 1 }, ['y'.repeat(2000)]]) await expect(as(a, 'conditions', { list }), JSON.stringify(list).slice(0, 30)).rejects.toThrow()
+  for (const set of [{ own: 'x' }, { own: [1] }, { own: [{ n: {}, max: 1, u: 0 }] }, { own: { a: 1 } }, { turn: 'x' }, { 'slot:1': { a: 1 } }, [1]]) { await expect(as(a, 'used', { set }), JSON.stringify(set)).rejects.toThrow(); await expect(as(a, 'rest', { long: false, used: set }), JSON.stringify(set)).rejects.toThrow() }
+  await as(a, 'used', { set: { 'slot:1': 1, turn: { action: true, move: 5 }, own: [{ n: 'Dice', max: 4, u: 1, rest: 'short' }] } }); await as(a, 'used', { set: { 'slot:1': null, own: null, turn: null } }); await as(a, 'rest', { long: true, used: {} })
+  await dm('selfserve', { on: true }); for (const data of [{ name: 'X', rarity: 5 }, { name: { a: 1 } }, { name: 'X', text: ['a'] }, { name: 'X', revealed: 'fake' }, [1], 'x']) await expect(as(a, 'add', { data }), JSON.stringify(data)).rejects.toThrow()
+  await as(a, 'add', { data: { name: 'Rope', kind: 'gear', cp: 100, att: false } }); await dm('selfserve', { on: false })
+})
+test('the DM is told when players change their own temporary HP, death saves or sheet', async () => {
+  await as(a, 'temp', { to: 500 }); await as(a, 'deaths', { ok: 1, bad: 0 }); await as(a, 'sheet', { sheet: { level: 1 } }); const s = await as(a, 'sheet', { sheet: { level: 20 } }), t = (await see()).log.map((l: any) => l.text)
+  for (const x of ['Ash set temporary HP to 500.', 'Ash death saves: 1 passed, 0 failed.', 'Ash added a character sheet.', 'Ash changed level from 1 to 20.']) expect(t).toContain(x)
+  expect(s.role).toBe('player')
+})

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Callout, Pop, Rules, type Sheet } from '../ui/bits'
 import { WEAPON, ARMOR, D } from '../rules/data'
 import { MASTERY_LINE } from '../rules/meta'
@@ -6,6 +6,12 @@ import type { Note } from './api'
 import { coins, KIND_ONE, readCoins } from './items'
 import type { Item } from './types'
 
+/** Keeps a problem in one part of the screen from taking the rest down with it. */
+export class Guard extends Component<{ name: string; children: ReactNode }, { bad: boolean }> {
+  state = { bad: false }
+  static getDerivedStateFromError() { return { bad: true } }
+  render() { return this.state.bad ? <section className="panel"><h2>{this.props.name}</h2><div className="panel-body"><p>Something saved here can’t be shown. Everything else still works.</p><button className="quiet" onClick={() => this.setState({ bad: false })}>Try again</button></div></section> : this.props.children }
+}
 export function Toast({ note, close }: { note: Note; close: () => void }) {
   return note && <div className={'toast live-toast' + (note.bad ? ' bad' : '')} role="status"><span>{note.text}</span><button onClick={note.undo ?? close}>{note.undo ? 'Undo' : 'OK'}</button></div>
 }

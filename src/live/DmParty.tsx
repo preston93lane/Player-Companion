@@ -5,7 +5,7 @@ import { AddItem, Gear, wear } from './Bag'
 import { conditionSheet, type DmProps } from './Dm'
 import { coins, copyOf } from './items'
 import { Quick } from './Mine'
-import { Bar, ItemFacts, Money, condName, itemLine } from './parts'
+import { Bar, Guard, ItemFacts, Money, condName, itemLine } from './parts'
 import { HpPad } from './Play'
 import { dressed } from './Player'
 import type { Held, Player } from './types'
@@ -18,12 +18,14 @@ export function DmParty(p: DmProps) {
     <div className="dm-bar"><form className="oneline" onSubmit={async e => { e.preventDefault(); if (name.trim() && await act('player', { name: name.trim() })) setName('') }}><input aria-label="New player's character name" placeholder="Character name" value={name} onChange={e => setName(e.target.value)} /><button className="main" disabled={!name.trim()}>Add player</button></form>
       <label className="quiet file">{busy ? 'Bringing it in…' : 'Import from DM Screen'}<input type="file" accept=".json,application/json" disabled={busy} onChange={e => { void file(e.target.files?.[0]); e.target.value = '' }} /></label><span className="push" /><button className="quiet" aria-pressed={s.selfServe} title="When this is off, only you can add gold and items" onClick={() => void act('selfserve', { on: !s.selfServe }).then(ok => ok && say(s.selfServe ? 'Only you can add gold and items now.' : 'Players can add their own gold and items until you turn this off.'))}>{s.selfServe ? 'Players can add gold and items: on' : 'Players can add gold and items: off'}</button><button className="quiet" disabled={!s.players.length} onClick={() => show({ title: 'Give everyone money', body: <><p>Each player gets this much.</p><Money label="Amount each" verb="Give each" go={async by => { close(); for (const x of s.players) await act('money', { player: x.id, by }) }} /></> })}>Pay everyone</button></div>
     {!s.players.length && <section className="panel"><h2>Add your players</h2><div className="panel-body"><p>Add each character by name, or import the backup file from your DM Screen’s Parties tab. Each one gets a code to join with on a phone or iPad.</p></div></section>}
-    <div className="party">{s.players.map(x => <Card key={x.id} x={x} {...p} />)}
+    <div className="party">{s.players.map(x => <Guard key={x.id} name={x.name}><Card x={x} {...p} /></Guard>)}
       <section className="panel"><h2>Party stash<span className="side"><button onClick={() => show({ title: 'Add to the party stash', body: <AddItem all={[...(s.library ?? []).filter(i => !i.dm.mon).map(i => ({ ...i.data, id: 'own:' + i.id })), ...(srd ?? [])]} add={(d, qty) => { void act('add', d.id?.startsWith('own:') ? { item: d.id.slice(4), qty } : { data: copyOf(d), qty }); close() }} /> })}>Add an item</button></span></h2><div className="panel-body">{stash.length ? <Things l={stash} {...p} /> : <p className="help">Shared loot that nobody has claimed yet.</p>}</div></section></div>
   </>
 }
+/** The character, or nothing if what the player saved cannot be worked out. One bad sheet must never blank this screen. */
+function sound(x: Player, bag: Held[]) { try { const c = x.sheet ? dressed(x.sheet, bag) : null; if (c) { slots(c); resources(c) } return c } catch { return null } }
 function Card({ x, ...p }: DmProps & { x: Player }) {
-  const { s, act, show, close, srd } = p, bag = s.inv.filter(i => i.player === x.id), c = x.sheet ? dressed(x.sheet, bag) : null, used = x.used ?? {}, target = { player: x.id }
+  const { s, act, show, close, srd } = p, bag = s.inv.filter(i => i.player === x.id), c = sound(x, bag), used = x.used ?? {}, target = { player: x.id }
   const left = [...(c ? [...slots(c).map(k => [`Level ${k.lv}`, k.n, Number(used[`slot:${k.lv}`] ?? 0)] as const), ...resources(c).map(r => [r.name.replace(/ \(.*/, ''), r.max, Number(used['res:' + r.name] ?? 0)] as const)] : []), ...(used.own ?? []).map(o => [o.n, o.max, o.u] as const)]
   const code = () => show({ title: `${x.name} joins with`, body: <Code x={x} act={act} close={close} /> })
   return <section className="panel person"><h2>{x.name}<span className="side"><button onClick={code}>{x.seen_at ? x.code : 'Invite'}</button></span></h2><div className="panel-body">

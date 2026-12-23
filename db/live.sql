@@ -114,6 +114,20 @@ begin
   if pid is null and act in ('temp', 'used', 'deaths', 'rest', 'money', 'pay', 'buy', 'stats', 'sheet', 'init', 'roll') then raise exception 'Pick a player first.'; end if;
   n := greatest(1, least(100000, coalesce((a->>'qty')::int, 1)));
 
+  -- Shapes are checked here because the DM's screen draws whatever a player saves, and a broken one could blank it.
+  if act = 'conditions' and (jsonb_typeof(a->'list') is distinct from 'array' or length((a->'list')::text) > 1000 or jsonb_path_exists(a->'list', 'strict $[*] ? (@.type() != "string")')) then raise exception 'That list of conditions is not readable.'; end if;
+  if act in ('used', 'rest') then
+    x := coalesce(case act when 'used' then a->'set' else a->'used' end, '{}');
+    if jsonb_typeof(x) <> 'object' or length(x::text) > 20000 then raise exception 'That is too much to save at once.'; end if;
+    if exists (select 1 from jsonb_each(x) z where (jsonb_typeof(z.value) = 'array' and z.key <> 'own') or (jsonb_typeof(z.value) = 'object' and z.key <> 'turn') or (z.key = 'own' and jsonb_typeof(z.value) not in ('array', 'null')) or (z.key = 'turn' and jsonb_typeof(z.value) not in ('object', 'null')))
+      or exists (select 1 from jsonb_array_elements(case when jsonb_typeof(x->'own') = 'array' then x->'own' else '[]' end) z where jsonb_typeof(z->'n') is distinct from 'string' or jsonb_typeof(z->'max') is distinct from 'number' or jsonb_typeof(z->'u') is distinct from 'number') then raise exception 'Those trackers are not readable.'; end if;
+  end if;
+  if act = 'add' and not dm then
+    x := a->'data';
+    if jsonb_typeof(x) is distinct from 'object' or length(x::text) > 8000 or exists (select 1 from jsonb_each(x) z where jsonb_typeof(z.value) in ('object', 'array', 'null')
+      or (z.key in ('name', 'kind', 'text', 'rarity', 'base', 'more') and jsonb_typeof(z.value) <> 'string') or (z.key in ('bonus', 'ac', 'saves', 'cp', 'wt') and jsonb_typeof(z.value) <> 'number')) or x ? 'revealed' then raise exception 'That item is not readable.'; end if;
+  end if;
+
   case act
   -- Health -----------------------------------------------------------------
   when 'hp' then
@@ -141,9 +155,9 @@ begin
   when 'sethp' then -- also how the DM undoes a hit
     if a ? 'foe' then update dnd.foe set hp = greatest(0, least(max_hp, (a->>'hp')::int)), temp = greatest(0, coalesce((a->>'temp')::int, temp)) where id = (a->>'foe')::uuid and campaign_id = g.id;
     else update dnd.player set hp = greatest(0, least(max_hp, (a->>'hp')::int)), temp = greatest(0, coalesce((a->>'temp')::int, temp)), conditions = coalesce(a->'conditions', conditions), deaths = coalesce(a->'deaths', deaths) where id = pid; end if;
-  when 'temp' then update dnd.player set temp = greatest(0, least(9999, (a->>'to')::int)) where id = pid;
+  when 'temp' then update dnd.player set temp = greatest(0, least(9999, (a->>'to')::int)) where id = pid returning * into q;
+    if not dm and q.temp > p.temp then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'self', p.name || ' set temporary HP to ' || q.temp || '.'); end if;
   when 'conditions' then
-    if jsonb_typeof(a->'list') is distinct from 'array' then raise exception 'Bad list.'; end if;
     if a ? 'foe' then
       if not dm then raise exception 'Only the DM can do that.'; end if;
       update dnd.foe set conditions = a->'list' where id = (a->>'foe')::uuid and campaign_id = g.id;
@@ -153,7 +167,8 @@ begin
   when 'used' then -- spent slots, limited uses and this turn's actions, as {key: value}; null clears a key
     if length((p.used || (a->'set'))::text) > 20000 then raise exception 'That is too much to save at once.'; end if;
     update dnd.player set used = jsonb_strip_nulls(used || (a->'set')) where id = pid;
-  when 'deaths' then update dnd.player set deaths = jsonb_build_object('ok', greatest(0, least(3, (a->>'ok')::int)), 'bad', greatest(0, least(3, (a->>'bad')::int))) where id = pid;
+  when 'deaths' then update dnd.player set deaths = jsonb_build_object('ok', greatest(0, least(3, (a->>'ok')::int)), 'bad', greatest(0, least(3, (a->>'bad')::int))) where id = pid returning * into q;
+    if not dm then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'self', p.name || ' death saves: ' || (q.deaths->>'ok') || ' passed, ' || (q.deaths->>'bad') || ' failed.'); end if;
   when 'rest' then -- the app works out which uses come back, and sends what is still spent
     update dnd.player set used = coalesce(a->'used', '{}'), hp = case when (a->>'long')::boolean then max_hp else hp end, temp = case when (a->>'long')::boolean then 0 else temp end,
       deaths = '{"ok":0,"bad":0}' where id = pid;
@@ -190,7 +205,7 @@ begin
     if not found then raise exception 'That item has moved.'; end if; n := least(n, i.qty);
     if act = 'item' then
       if (a->>'attuned')::boolean and not i.attuned and (select count(*) from dnd.inv where player_id = i.player_id and attuned) >= 3 then raise exception 'Already attuned to three items. End one first.'; end if;
-      update dnd.inv set worn = coalesce((a->>'worn')::boolean, worn), attuned = coalesce((a->>'attuned')::boolean, attuned), note = left(coalesce(a->>'note', note), 600), qty = greatest(1, least(100000, coalesce((a->>'setqty')::int, qty))) where id = i.id;
+      update dnd.inv set worn = coalesce((a->>'worn')::boolean, worn), attuned = coalesce((a->>'attuned')::boolean, attuned), note = left(coalesce(a->>'note', note), 600) where id = i.id;
     else
       if act = 'give' then
         tid := (a->>'to')::uuid; if tid is not distinct from i.player_id then raise exception 'It is already there.'; end if;
@@ -222,7 +237,9 @@ begin
       insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'self', p.name || ' changed: ' || concat_ws(', ', case when q.name <> p.name then 'name ' || q.name end, case when q.ac <> p.ac then 'AC ' || p.ac || ' to ' || q.ac end, case when q.max_hp <> p.max_hp then 'maximum HP ' || p.max_hp || ' to ' || q.max_hp end) || '.'); end if;
   when 'sheet' then
     if jsonb_typeof(a->'sheet') not in ('object', 'null') then raise exception 'That is not a character.'; end if;
-    update dnd.player set sheet = nullif(a->'sheet', 'null'::jsonb) where id = pid;
+    update dnd.player set sheet = nullif(a->'sheet', 'null'::jsonb) where id = pid returning * into q;
+    msg := p.name || case when q.sheet is null then ' took their character sheet off the table.' when p.sheet is null then ' added a character sheet.' when p.sheet->>'level' is distinct from q.sheet->>'level' then ' changed level from ' || left(coalesce(p.sheet->>'level', '?'), 3) || ' to ' || left(coalesce(q.sheet->>'level', '?'), 3) || '.' else ' edited their character sheet.' end;
+    if not dm and p.sheet is distinct from q.sheet and not exists (select 1 from dnd.log where player_id = pid and text = msg and at > now() - interval '10 minutes') then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'self', msg); end if;
   when 'player' then
     insert into dnd.player (campaign_id, name, code) values (g.id, coalesce(nullif(left(a->>'name', 60), ''), 'New player'), dnd.new_code(8)) returning * into p;
     update dnd.player set line = left(coalesce(a->>'line', ''), 90), ac = coalesce((a->>'ac')::int, 10), max_hp = greatest(1, coalesce((a->>'max_hp')::int, 10)), hp = greatest(1, coalesce((a->>'max_hp')::int, 10)),
