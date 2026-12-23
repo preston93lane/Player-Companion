@@ -263,6 +263,11 @@ export function casting(c: Character, ab = CLASS[c.classId]?.cast): { ab: Ab; mo
   const m = { label: abName(ab), n: mod(abilities(c)[ab].value) }, p = { label: 'Proficiency', n: prof(c.level) }
   return { ab, mod: m.n, dc: sum([{ label: 'Everyone starts at', n: 8 }, m, p]), hit: sum([m, p]) }
 }
+/** A spell as this character casts it. Telekinetic makes Mage Hand reach farther and need nothing. */
+export function spellFor(c: Character, id: string): Spell {
+  const s = SPELL.get(id)!; if (id !== 'mage-hand' || !hasFeat(c, 'telekinetic')) return s
+  return { ...s, range: '60 feet', comp: '', text: s.text.replace('more than 30 feet away', 'more than 60 feet away') + ' With Telekinetic, you can also make the hand Invisible.' }
+}
 /** A spell's dice, with the caster's modifier when the spell adds it to that same roll. */
 export function spellDice(s: Spell, k: { mod: number } | undefined) {
   return s.dice && k?.mod && s.text.includes(`${s.dice} plus your spellcasting ability modifier`) ? `${s.dice} ${k.mod < 0 ? '−' : '+'} ${Math.abs(k.mod)}` : s.dice

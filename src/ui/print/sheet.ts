@@ -3,7 +3,7 @@
 import type { Character } from '../../rules/character'
 import { got, spellLine } from '../../rules/choices'
 import { ARMOR, D, SPELL, WEAPON } from '../../rules/data'
-import { abilities, armorClass, attacks, bgName, casting, className, equipped, features, gearIds, hitPoints, initiative, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, spellbook, subName, type Attack, type Ready } from '../../rules/engine'
+import { abilities, armorClass, attacks, bgName, casting, className, equipped, features, gearIds, hitPoints, initiative, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, spellbook, spellFor, subName, type Attack, type Ready } from '../../rules/engine'
 import { ABILITIES, SKILLS, abName } from '../../rules/meta'
 import { ACCENT, BODY, FAINT, INK, PAGE, Pdf, QUIET, RULE, SMALL, tall, type Column, type Strip } from './pdf'
 
@@ -200,9 +200,9 @@ function magic(p: Pdf, c: Character, flow: Flow, detail: Detail) {
   flow.headed('Spells')
   if (k) flow.box('Casting', '', p.strips(`Spell attacks **${sign(k.hit.value)}**. Enemies save against **${k.dc.value}**. Spellcasting modifier **${sign(k.mod)}** (${abName(k.ab)}).${slots(c).length ? ' Cross off spell slots on page 1.' : ''}`, body))
   const card = (r: Ready) => {
-    const x = SPELL.get(r.id)!, w = casting(c, r.ab), free = r.free === 'will' ? 'at will' : r.free ? `${r.free} free a ${r.from === 'Signature Spells' ? 'rest' : 'day'}` : ''
+    const x = spellFor(c, r.id), w = casting(c, r.ab), free = r.free === 'will' ? 'at will' : r.free ? `${r.free} free a ${r.from === 'Signature Spells' ? 'rest' : 'day'}` : ''
     const own = w && k && r.ab !== k.ab && (x.atk || x.save) ? ` ${x.atk ? `Attack ${sign(w.hit.value)}` : `DC ${w.dc.value}`} from ${r.from}.` : !k && w && (x.atk || x.save) ? ` ${x.atk ? `Attack ${sign(w.hit.value)}` : `DC ${w.dc.value}`}.` : ''
-    const meta = `${x.time === 'action' ? 'Action, ' : ''}${spellLine(x).replace(/, Concentration/, '')}. ${x.conc ? `Concentration, ${x.dur}` : x.dur === 'instantaneous' ? 'Instant' : `Lasts ${x.dur}`}. ${x.comp.split('').join(', ')}${x.mat ? ` (${x.mat.replace(/\.$/, '')})` : ''}.${own}`
+    const meta = `${x.time === 'action' ? 'Action, ' : ''}${spellLine(x).replace(/, Concentration/, '')}. ${x.conc ? `Concentration, ${x.dur}` : x.dur === 'instantaneous' ? 'Instant' : `Lasts ${x.dur}`}. ${(x.comp.split('').join(', ') || 'No components')}${x.mat ? ` (${x.mat.replace(/\.$/, '')})` : ''}.${own}`
     const text = x.text + (x.up ? `\n**With a higher ${x.lv ? 'slot' : 'level'}.** ${x.up}` : '')
     flow.box(x.name, free || (r.from === className(c) ? '' : r.from), [...p.strips(cap(meta), body, { f: 'italic', after: 3 }), ...(detail === 'full' ? p.rules(text, body) : p.strips(short(x.text), body))])
   }

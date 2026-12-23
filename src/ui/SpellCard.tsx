@@ -1,6 +1,6 @@
 import type { Character } from '../rules/character'
-import { SPELL, type Spell } from '../rules/data'
-import { attacks, casting, sign, spellDice } from '../rules/engine'
+import type { Spell } from '../rules/data'
+import { attacks, casting, sign, spellDice, spellFor } from '../rules/engine'
 import { abName, type Ab } from '../rules/meta'
 import { Callout, Rules } from './bits'
 
@@ -11,15 +11,15 @@ const NEEDS: Record<string, string> = { V: 'Voice', S: 'Free hand', M: 'Material
 const diceFor = (s: Spell) => s.dtype[0] ? `${up(s.dtype[0])} damage` : /regains?.{0,40}hit points/i.test(s.text) ? 'Healing' : 'Dice'
 /** The few facts that tell one spell from another in a list. */
 export function SpellRow({ c, id, ab, free, open }: { c: Character; id: string; ab?: Ab; free?: string; open: () => void }) {
-  const s = SPELL.get(id)!, dice = diceOf(c, s, ab)
+  const s = spellFor(c, id), dice = diceOf(c, s, ab)
   return <li><button className="card" onClick={open}><b className="card-name">{s.name}</b><span className="chips">
     {dice && <span className="strong">{dice} {s.dtype[0]?.toLowerCase() ?? (diceFor(s) === 'Healing' ? 'healing' : '')}</span>}{s.atk && <span>Attack roll</span>}{s.save && <span>{abName(s.save)} save</span>}
     {s.time !== 'action' && <span>{time(s)}</span>}<span>{s.range}</span>{s.conc && <span>Concentration</span>}{s.rit && <span>Ritual</span>}{free && <span className="good">{free}</span>}</span></button></li>
 }
 function diceOf(c: Character, s: Spell, ab?: Ab) { const a = !s.lv && attacks(c).find(a => a.id === s.id); return a ? a.dmg.replace(/ [a-z]+$/, '') : spellDice(s, casting(c, ab)) }
 export function SpellCard({ c, id, from, ab }: { c: Character; id: string; from?: string; ab?: Ab }) {
-  const s = SPELL.get(id)!, k = casting(c, ab), dice = diceOf(c, s, ab), added = dice !== s.dice && dice.startsWith(s.dice + ' '), beams = !s.lv && attacks(c).find(a => a.id === id)?.note
-  const facts: [string, string, string?][] = [['Casting time', time(s), s.react.replace(/^which you take /, '')], ['Range', s.range], ['Lasts', up(s.dur)], ['You need', s.comp.split('').map(x => NEEDS[x]).join(', '), s.mat]]
+  const s = spellFor(c, id), k = casting(c, ab), dice = diceOf(c, s, ab), added = dice !== s.dice && dice.startsWith(s.dice + ' '), beams = !s.lv && attacks(c).find(a => a.id === id)?.note
+  const facts: [string, string, string?][] = [['Casting time', time(s), s.react.replace(/^which you take /, '')], ['Range', s.range], ['Lasts', up(s.dur)], ['You need', s.comp.split('').map(x => NEEDS[x]).join(', ') || 'Nothing', s.mat]]
   return <div className="spell">
     <p className="spell-kind">{s.lv ? `Level ${s.lv}` : 'Cantrip'}, {s.school}{from && `. From ${from}`}</p>
     <div className="callouts">

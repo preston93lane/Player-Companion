@@ -1,5 +1,5 @@
 import { MANEUVERS } from '../src/rules/battle-master'
-import { maneuvers, maneuverSave, spellDice } from '../src/rules/engine'
+import { maneuvers, maneuverSave, spellDice, spellFor } from '../src/rules/engine'
 import { describe, expect, it } from 'vitest'
 import { blank, type Character } from '../src/rules/character'
 import { autofill, choices, prune, status } from '../src/rules/choices'
@@ -275,4 +275,6 @@ it('Telekinetic is a bonus action with its save, and brings Mage Hand', () => {
   const f = features(c).find(x => x.name === 'Telekinetic')!
   expect(f.when).toBe('bonus'); expect(f.line).toMatch(/Strength save, DC 13\.$/)
   expect(readySpells(c).filter(r => r.id === 'mage-hand').map(r => [r.from, r.ab])).toEqual([['Telekinetic', 'cha']])
+  expect([spellFor(c, 'mage-hand').range, spellFor(c, 'mage-hand').text.includes('more than 60 feet away')]).toEqual(['60 feet', true])
+  expect(spellFor(make('bard', 4), 'mage-hand').range).toBe('30 feet')
 })
