@@ -1,6 +1,7 @@
 import raw from './srd.json'
 import type { Ab } from './meta'
 import { BATTLE_MASTER } from './battle-master'
+import { MORE_FEATS } from './more-feats'
 export type Feature = { id: string; name: string; levels: number[]; text: string }
 export type Row = { cantrips: number; prepared: number; slots: number[]; res: Record<string, number> }
 export type ClassData = { name: string; die: number; saves: Ab[]; table: Row[]; features: Feature[]; subclass: { id: string; name: string; text: string; features: Feature[] } }
@@ -13,6 +14,7 @@ export type Weapon = { id: string; name: string; martial: boolean; ranged: boole
 export type Armor = { id: string; name: string; kind: string; base: number; str: number }
 export type Pick = { id: string; name: string; text: string; level?: number; needs?: string; pre?: string; cost?: string }
 export const D = raw as unknown as { classes: Record<string, ClassData>; invocations: Pick[]; metamagic: Pick[]; spells: Spell[]; species: Species[]; backgrounds: Background[]; feats: Feat[]; weapons: Weapon[]; armor: Armor[]; masteries: Record<string, string> }
+D.feats = [...D.feats, ...MORE_FEATS]
 const index = <T extends { id: string }>(l: T[]) => new Map(l.map(x => [x.id, x]))
 export const SPELL = index(D.spells), FEAT = index(D.feats), WEAPON = index(D.weapons), ARMOR = index(D.armor), SPECIES = index(D.species), BACKGROUND = index(D.backgrounds)
 export const INVOCATION = index(D.invocations), METAMAGIC = index(D.metamagic)

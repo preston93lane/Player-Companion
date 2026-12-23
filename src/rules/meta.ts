@@ -1,3 +1,4 @@
+import { MORE_FEAT_LINE } from './more-feats'
 // What the SRD tables don't say in a usable form: training, starter gear, and our own advice.
 export type Ab = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
 export const ABILITIES: { id: Ab; name: string; use: string }[] = [
@@ -99,6 +100,7 @@ export const MASTERY_LINE: Record<string, string> = {
   Sap: "Spoil the target's next attack", Slow: 'Cut its speed by 10 feet', Topple: 'Knock it down if it fails a save', Vex: 'Advantage on your next attack against it',
 }
 export const FEAT_LINE: Record<string, string> = {
+  ...MORE_FEAT_LINE,
   alert: 'Act sooner in every fight, and swap places in the order with a friend.', 'magic-initiate': 'Two cantrips and one spell a day from another class.', 'savage-attacker': 'Once a turn, roll weapon damage twice and keep the better.',
   skilled: 'Three more skills.', 'ability-score-improvement': 'Raise one ability by 2, or two by 1. The steady choice.', grappler: 'Punch and grab in one hit, then attack the target with Advantage.',
   archery: '+2 to hit with ranged weapons.', defense: '+1 Armor Class while wearing armor.', 'great-weapon-fighting': 'Low damage rolls on two-handed weapons count as 3.', 'two-weapon-fighting': 'Add your ability to off-hand damage.',

@@ -43,7 +43,7 @@ export function traitList(c: Character): Trait[] {
   const sp = SPECIES.get(c.species)
   if (!sp) return c.species === 'custom' ? c.own.traits.map(t => TRAIT.get(t)!).filter(Boolean) : []
   const line = sp.lineages.find(l => l.id === got(c, 'lineage')[0])
-  const own = [...sp.traits, ...(line?.traits ?? [])].filter(t => t.level <= c.level)
+  const own = [...sp.traits, ...(line?.traits ?? [])].filter(t => t.level <= c.level || got(c, 'dm:allow').includes(t.id))
   // A better darkvision replaces the basic one.
   return own.some(t => t.id === 'darkvision-120') ? own.filter(t => t.id !== 'darkvision-60') : own
 }
@@ -202,9 +202,9 @@ export function armorClass(c: Character): Scored & { wearing?: Armor; shield: bo
 
 // ---------------------------------------------------------------- numbers
 export function hitPoints(c: Character): Scored {
-  const cl = D.classes[c.classId], con = mod(abilities(c).con.value), avg = cl.die / 2 + 1
+  const cl = D.classes[c.classId], con = mod(abilities(c).con.value)
   let rolled = 0, flat = 0
-  for (let l = 2; l <= c.level; l++) { const h = c.hp[l] ?? avg; rolled += h; flat += Math.max(1, h + con) - h - con }    // never less than 1 a level
+  for (let l = 2; l <= c.level; l++) { const h = c.hp[l] ?? cl.die; rolled += h; flat += Math.max(1, h + con) - h - con }    // never less than 1 a level
   const why = [{ label: `Level 1 (${cl.name})`, n: cl.die }]
   if (c.level > 1) why.push({ label: c.level > 2 ? `Levels 2 to ${c.level}` : 'Level 2', n: rolled })
   why.push({ label: `Constitution, ${sign(con)} each level`, n: con * c.level + flat })
@@ -261,7 +261,7 @@ export function casting(c: Character, ab = CLASS[c.classId]?.cast): { ab: Ab; dc
 }
 export const slots = (c: Character) => row(c).slots.map((n, i) => ({ lv: i + 1, n })).filter(s => s.n)
 
-export type Attack = { id: string; key: string; name: string; hit?: Scored; dc?: string; dmg: string; range: string; mastery?: string; note?: string }
+export type Attack = { id: string; key: string; name: string; hit?: Scored; dc?: string; dmg: string; range: string; mastery?: string; note?: string; turn?: { label: string; n: number } }   // `turn` is flat damage that only counts when you take the Attack action
 export function attacks(c: Character): Attack[] {
   const ab = abilities(c), p = prof(c.level), out: Attack[] = [], M = (a: Ab) => mod(ab[a].value), inv = invocations(c)
   const mastered = new Set(Object.keys(c.picks).filter(k => k.startsWith('mastery:')).flatMap(k => c.picks[k])), die = c.classId === 'monk' ? row(c).res.martial_arts_die : 0
@@ -283,8 +283,10 @@ export function attacks(c: Character): Attack[] {
     else if (w.two && !both) notes.push(`${w.two}${plus(M(a) + magic)} with your other hand free`)
     if (w.props.includes('light')) notes.push('Light: attack with a second light weapon as a bonus action')
     if (w.props.includes('two-handed')) notes.push('Needs both hands')
+    const heavy = w.props.includes('heavy') && hasFeat(c, 'great-weapon-master')
+    if (heavy) notes.push(`${p} more damage when you attack on your turn, from Great Weapon Master`)
     if (!canUseWeapon(c, w) && !blade) notes.push('You are not trained with this')
-    out.push({ id: w.id, key: `${w.id}-${i}`, name: held.name ?? w.name, hit: sum(why), dmg: `${dice}${plus(M(a) + magic)} ${w.type.toLowerCase()}`, range: w.range === '5' ? (w.props.includes('reach') ? '10 ft' : '5 ft') : `${w.range} ft`, mastery: mastered.has(w.id) ? w.mastery : undefined, note: notes.join('. ') || undefined })
+    out.push({ id: w.id, key: `${w.id}-${i}`, name: held.name ?? w.name, hit: sum(why), dmg: `${dice}${plus(M(a) + magic)} ${w.type.toLowerCase()}`, range: w.range === '5' ? (w.props.includes('reach') ? '10 ft' : '5 ft') : `${w.range} ft`, mastery: mastered.has(w.id) ? w.mastery : undefined, turn: heavy ? { label: 'Great Weapon Master', n: p } : undefined, note: notes.join('. ') || undefined })
   })
   const fist: Ab = die && M('dex') > M('str') ? 'dex' : 'str'
   out.push({ id: 'unarmed', key: 'unarmed', name: 'Unarmed strike', hit: sum([{ label: abName(fist), n: M(fist) }, { label: 'Proficiency', n: p }]), dmg: die ? `1d${die}${plus(M(fist))} bludgeoning` : `${Math.max(0, 1 + M(fist))} bludgeoning`, range: '5 ft', note: 'Or grapple or shove instead of damage' })

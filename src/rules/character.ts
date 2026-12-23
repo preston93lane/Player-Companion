@@ -8,10 +8,10 @@ export type Character = {
   id: string; name: string; classId: string; level: number
   species: string; background: string
   method: 'array' | 'buy' | 'typed'; base: Scores
-  picks: Record<string, string[]>
+  picks: Record<string, string[]>                // `dm:allow` lists skills and trait ids the DM let in outside the usual rules
   notes: Record<string, Entry[]>                 // content typed in from the player's own books
   own: { species: string; speed: number; traits: string[]; background: string }
-  hp: Record<number, number>                     // rolled hit points by level; missing means the average
+  hp: Record<number, number>                     // what each level's hit die gave; missing means the full die, our table's rule
   gear: { classPack: number; bgPack: number; extra: string[]; equipped?: Worn[] }     // equipped: missing means our suggestion, empty means nothing
   before?: string                                // the character as it was before the last level up
 }

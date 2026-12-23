@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { sign } from '../rules/engine'
 
 /** `maneuver` extras spend a superiority die, only one goes on each attack, and `effect` is the save it asks for. */
-export type Extra = { label: string; dice: string; maneuver?: boolean; effect?: string; tip?: string }
+export type Extra = { label: string; dice: string; maneuver?: boolean; effect?: string; tip?: string; on?: boolean }
 export type RollAsk = { title: string; hit?: number; hitWhy?: string; dc?: string; dmg?: string; note?: string; extras: Extra[]; hitExtras?: Extra[]; start?: string; adv?: number; crit?: number; apply?: (n: number) => void }
 const d = (n: number) => 1 + Math.floor(Math.random() * n)
 type Die = { of: number; v: number; from: string }
@@ -19,7 +19,7 @@ export function readDice(t: string) {
  */
 export function Roller({ ask, tell, done }: { ask: RollAsk; tell: (text: string) => void; done: (used: Extra[]) => void }) {
   const [adv, setAdv] = useState(ask.adv ?? 0), [d20, setD20] = useState<number[]>([]), [typed, setTyped] = useState(''), [plus, setPlus] = useState<Extra[]>([])
-  const [dmg, setDmg] = useState<Die[] | null>(null), [ownDmg, setOwnDmg] = useState(''), [on, setOn] = useState<Extra[]>(() => ask.extras.filter(e => e.label === ask.start)), [half, setHalf] = useState(false)
+  const [dmg, setDmg] = useState<Die[] | null>(null), [ownDmg, setOwnDmg] = useState(''), [on, setOn] = useState<Extra[]>(() => ask.extras.filter(e => e.on || e.label === ask.start)), [half, setHalf] = useState(false)
   const nat = typed ? +typed : d20.length ? (adv > 0 ? Math.max(...d20.slice(0, 2)) : adv < 0 ? Math.min(...d20.slice(0, 2)) : d20[0]) : undefined
   const [bonusDice, setBonusDice] = useState<Record<string, number>>({}), extraHit = plus.reduce((s, x) => s + (bonusDice[x.label] ?? 0), 0)
   const total = nat === undefined ? undefined : nat + (ask.hit ?? 0) + extraHit, crit = nat !== undefined && nat >= (ask.crit ?? 20), base = readDice(ask.dmg ?? '')

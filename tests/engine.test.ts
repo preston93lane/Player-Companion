@@ -82,7 +82,7 @@ describe('numbers worked out by hand', () => {
     expect(abilities(c).int.value).toBe(18)
     expect(casting(c)!.dc.value).toBe(15)
     expect(slots(c)).toEqual([{ lv: 1, n: 4 }, { lv: 2, n: 3 }, { lv: 3, n: 2 }])
-    expect(hitPoints(c).value).toBe(6 + 4 * 4 + 5 * 2)       // Con 13 + 1 + 1 = 15
+    expect(hitPoints(c).value).toBe(6 + 4 * 6 + 5 * 2)       // Con 13 + 1 + 1 = 15
   })
   it('barbarian without armor, and moving faster at level 5', () => {
     const c = make('barbarian', 5, { picks: { boost: ['str', 'str', 'con'], 'asi:4': ['ability-score-improvement'], 'asi:4:ab': ['str', 'str'] } })
@@ -243,4 +243,15 @@ describe('Battle Master', () => {
     expect(maneuvers(d)).toEqual([]); expect(Object.keys(d.picks).some(k => /maneuver|war/.test(k))).toBe(false)
     expect(c.picks.war.length).toBe(1); expect(skill(c, c.picks.war[0]).trained).toBe(true)
   })
+})
+
+it('Great Weapon Master, full hit dice, and a skill the DM allowed off the class list', () => {
+  const c = make('fighter', 4, { species: 'elf', background: 'soldier', base: { str: 13, dex: 15, con: 14, int: 8, wis: 12, cha: 10 }, gear: { classPack: 1, bgPack: 1, extra: [] },
+    picks: { subclass: ['battle-master'], boost: ['dex', 'con', 'con'], lineage: ['elven-lineage-wood-elf'], skills: ['acrobatics', 'investigation'], 'dm:allow': ['investigation', 'lineage-spell-pass-without-trace'], 'style:1': ['defense'], 'asi:4': ['great-weapon-master'], 'asi:4:ab': ['str'] } })
+  expect(open(c)).toEqual([]); expect(prune(c).picks.skills).toEqual(['acrobatics', 'investigation'])
+  expect(hitPoints(c).value).toBe(4 * 13); expect(abilities(c).str.value).toBe(14); expect(speed(c).value).toBe(35); expect(skill(c, 'investigation').value).toBe(1)
+  expect(resources(c).some(r => r.name === 'Free Pass without Trace')).toBe(true)
+  const bow = attacks(swapGear(c, 'longbow')).find(a => a.id === 'longbow')!
+  expect([bow.hit!.value, bow.dmg, bow.turn]).toEqual([5, '1d8 + 3 piercing', { label: 'Great Weapon Master', n: 2 }])
+  expect(attacks(c).find(a => a.id === 'scimitar')!.turn).toBeUndefined()
 })

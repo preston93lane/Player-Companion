@@ -82,6 +82,7 @@ export function choices(c: Character): Choice[] {
       let off: string | undefined
       if (have.some(h => h.id === f.id) && !['ability-score-improvement', 'skilled', 'magic-initiate'].includes(f.id)) off = 'You already have this'
       if (f.id === 'grappler' && Math.max(ab.str.value, ab.dex.value) < 13) off = 'Needs Strength or Dexterity 13'
+      if (f.id === 'great-weapon-master' && ab.str.value < 13) off = 'Needs Strength 13'
       if (f.id === 'boon-of-spell-recall' && !meta.cast) off = 'Needs spellcasting'
       return { id: f.id, name: f.name, line: FEAT_LINE[f.id], text: f.text, off }
     }).concat([{ id: 'custom', name: 'A feat from your own book', line: 'Type in its name and what it does.', text: '', off: undefined }])
@@ -91,6 +92,7 @@ export function choices(c: Character): Choice[] {
     const all = ABILITIES.map(a => a.id)
     if (id === 'ability-score-improvement') bump(key + ':ab', lv, 'Raise your abilities', 'Two points. Put both in one ability, or split them. Even numbers are what count.', 2, all, 2, 20)
     if (id === 'grappler') bump(key + ':ab', lv, 'Grappler: raise an ability', 'One point.', 1, ['str', 'dex'], 1, 20)
+    if (id === 'great-weapon-master') bump(key + ':ab', lv, 'Great Weapon Master: raise Strength', 'One point.', 1, ['str'], 1, 20)
     if (id.startsWith('boon-')) bump(key + ':ab', lv, 'Epic Boon: raise an ability', 'One point, and it can go past 20.', 1, all, 1, 30)
     if (id === 'skilled') skills(key + ':skills', lv, 'Skilled: three skills', 'Pick any three.', 3, Object.keys(SKILLS), ['perception', 'stealth', 'insight', 'persuasion'])
     if (id === 'magic-initiate') {
@@ -143,7 +145,7 @@ export function choices(c: Character): Choice[] {
   for (let l = 1; l <= c.level; l++) {
     const row = cl.table[l - 1], prev = cl.table[l - 2], maxSlot = row.slots.reduce((m, n, i) => n ? i + 1 : m, 0), prevMax = (prev?.slots ?? []).reduce((m, n, i) => n ? i + 1 : m, 0)
     if (l === 1) {
-      skills('skills', 1, `Pick ${meta.skills[0]} skills`, 'What your class trained you in.', meta.skills[0], meta.skills[1], meta.recSkills)
+      skills('skills', 1, `Pick ${meta.skills[0]} skills`, 'What your class trained you in.', meta.skills[0], [...meta.skills[1], ...got(c, 'dm:allow').filter(x => x in SKILLS && !meta.skills[1].includes(x))], meta.recSkills)
       if (c.classId === 'bard') add({ key: 'tools', lv: 1, title: 'Three instruments', help: 'What you can play.', count: 3, rec: ['Lute', 'Flute', 'Drum'], opts: INSTRUMENTS.map(n => ({ id: n, name: n })) })
       if (c.classId === 'monk') add({ key: 'tools', lv: 1, title: 'A craft or an instrument', help: 'Something you practised at the monastery.', rec: ['Flute'], opts: [...INSTRUMENTS, ...ARTISAN].map(n => ({ id: n, name: n })) })
       const n = c.classId === 'rogue' ? 3 : 2
@@ -282,7 +284,7 @@ export function prune(c: Character): Character {
   let n = tidyGear(c)
   for (let i = 0; i < 6; i++) {
     const qs = new Map(choices(n).map(q => [q.key, q])), picks: Record<string, string[]> = {}
-    for (const [k, v] of Object.entries(n.picks)) { const q = qs.get(k); if (q) picks[k] = q.kind === 'bump' ? v.filter(a => q.opts.some(o => o.id === a)) : v.filter(a => q.opts.some(o => o.id === a && !o.off)) }
+    for (const [k, v] of Object.entries(n.picks)) { const q = qs.get(k); if (k.startsWith('dm:')) picks[k] = v; else if (q) picks[k] = q.kind === 'bump' ? v.filter(a => q.opts.some(o => o.id === a)) : v.filter(a => q.opts.some(o => o.id === a && !o.off)) }
     if (JSON.stringify(picks) === JSON.stringify(n.picks)) return n
     n = { ...n, picks }
   }
