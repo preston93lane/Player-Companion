@@ -1,6 +1,8 @@
 import raw from './srd.json'
 import type { Ab } from './meta'
-import { BATTLE_MASTER } from './battle-master'
+import { BATTLE_MASTER, BATTLE_MASTER_GIST } from './battle-master'
+import { GLAMOUR, GLAMOUR_GIST } from './glamour'
+import { MORE_SPELLS } from './more-spells'
 import { MORE_FEATS } from './more-feats'
 export type Feature = { id: string; name: string; levels: number[]; text: string }
 export type Row = { cantrips: number; prepared: number; slots: number[]; res: Record<string, number> }
@@ -15,9 +17,12 @@ export type Armor = { id: string; name: string; kind: string; base: number; str:
 export type Pick = { id: string; name: string; text: string; level?: number; needs?: string; pre?: string; cost?: string }
 export const D = raw as unknown as { classes: Record<string, ClassData>; invocations: Pick[]; metamagic: Pick[]; spells: Spell[]; species: Species[]; backgrounds: Background[]; feats: Feat[]; weapons: Weapon[]; armor: Armor[]; masteries: Record<string, string> }
 D.feats = [...D.feats, ...MORE_FEATS]
+D.spells = [...D.spells, ...MORE_SPELLS].sort((a, b) => a.name.localeCompare(b.name))
 const index = <T extends { id: string }>(l: T[]) => new Map(l.map(x => [x.id, x]))
 export const SPELL = index(D.spells), FEAT = index(D.feats), WEAPON = index(D.weapons), ARMOR = index(D.armor), SPECIES = index(D.species), BACKGROUND = index(D.backgrounds)
 export const INVOCATION = index(D.invocations), METAMAGIC = index(D.metamagic)
 /** Every subclass that is built in: the one from the SRD, plus our own summaries of others. */
-export const subclasses = (classId: string) => [D.classes[classId].subclass, ...(classId === 'fighter' ? [BATTLE_MASTER] : [])]
+export const subclasses = (classId: string) => [D.classes[classId].subclass, ...({ fighter: [BATTLE_MASTER], bard: [GLAMOUR] }[classId] ?? [])]
+/** One plain line for each feature of the subclasses we wrote ourselves. */
+export const SUB_GIST: Record<string, string> = { ...BATTLE_MASTER_GIST, ...GLAMOUR_GIST }
 export const TRAIT = index([...D.species.flatMap(s => [...s.traits, ...s.lineages.flatMap(l => l.traits)])])

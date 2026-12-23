@@ -1,7 +1,7 @@
 import { ABILITIES, ARTISAN, CLASS, FEAT_LINE, GIST, INSTRUMENTS, LANGUAGES, MASTERY_LINE, SKILLS, abName, type Ab } from './meta'
-import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, SPECIES, SPELL, WEAPON, subclasses, type Spell } from './data'
+import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, SPECIES, SPELL, WEAPON, SUB_GIST, subclasses, type Spell } from './data'
 import type { Character } from './character'
-import { BATTLE_MASTER_GIST, GOOD_MANEUVERS, MANEUVERS, NEW_MANEUVERS, USE_LINE } from './battle-master'
+import { GOOD_MANEUVERS, MANEUVERS, NEW_MANEUVERS, USE_LINE } from './battle-master'
 import { abilities, canUseWeapon, featList, knownSpells, skillSet, spellbook, tidyGear, type Scored } from './engine'
 
 export type Opt = { id: string; name: string; line?: string; text?: string; off?: string; tag?: string }
@@ -149,14 +149,14 @@ export function choices(c: Character): Choice[] {
       if (c.classId === 'bard') add({ key: 'tools', lv: 1, title: 'Three instruments', help: 'What you can play.', count: 3, rec: ['Lute', 'Flute', 'Drum'], opts: INSTRUMENTS.map(n => ({ id: n, name: n })) })
       if (c.classId === 'monk') add({ key: 'tools', lv: 1, title: 'A craft or an instrument', help: 'Something you practised at the monastery.', rec: ['Flute'], opts: [...INSTRUMENTS, ...ARTISAN].map(n => ({ id: n, name: n })) })
       const n = c.classId === 'rogue' ? 3 : 2
-      add({ key: 'languages', lv: 1, title: `${n === 3 ? 'Three' : 'Two'} languages`, help: 'You also speak Common. Ask your DM which ones matter in the campaign.', count: n, rec: ['Elvish', 'Dwarvish', 'Goblin'], opts: LANGUAGES.map(n => ({ id: n, name: n })) })
+      add({ key: 'languages', lv: 1, title: `${n === 3 ? 'Three' : 'Two'} languages`, help: 'You also speak Common. Ask your DM which ones matter in the campaign.', count: n, rec: ['Elvish', 'Dwarvish', 'Goblin'], opts: [...LANGUAGES, ...got(c, 'dm:allow').filter(x => /^[A-Z]/.test(x))].map(n => ({ id: n, name: n })) })
       if (c.classId === 'cleric') add({ key: 'order', lv: 1, title: 'What kind of cleric?', help: 'Closer to the fighting, or closer to the magic.', rec: ['thaumaturge'], opts: [{ id: 'protector', name: 'Protector', line: 'Heavy armor and martial weapons.' }, { id: 'thaumaturge', name: 'Thaumaturge', line: 'One more cantrip, and better at Arcana and Religion.' }] })
       if (c.classId === 'druid') add({ key: 'order', lv: 1, title: 'What kind of druid?', help: 'Closer to the magic, or closer to the fighting.', rec: ['magician'], opts: [{ id: 'magician', name: 'Magician', line: 'One more cantrip, and better at Arcana and Nature.' }, { id: 'warden', name: 'Warden', line: 'Medium armor and martial weapons.' }] })
     }
     // subclass first, so its own questions can follow
     if (l === 3) {
       add({ key: 'subclass', lv: 3, title: `Choose your ${cl.name.toLowerCase()} subclass`, help: 'The biggest choice you make. It decides what you become from here to level 20.', rec: [cl.subclass.id],
-        opts: [...subclasses(c.classId).map(s => ({ id: s.id, name: s.name, line: s.features.filter(f => f.levels[0] === 3).map(f => GIST[f.id] ?? BATTLE_MASTER_GIST[f.id]).join(' '), text: s.text + '\n\n' + s.features.map(f => `**Level ${f.levels[0]}: ${f.name}.** ${f.text}`).join('\n\n') })),
+        opts: [...subclasses(c.classId).map(s => ({ id: s.id, name: s.name, line: s.features.filter(f => f.levels[0] === 3).map(f => GIST[f.id] ?? SUB_GIST[f.id]).join(' '), text: s.text + '\n\n' + s.features.map(f => `**Level ${f.levels[0]}: ${f.name}.** ${f.text}`).join('\n\n') })),
           { id: 'custom', name: 'One from your own book', line: 'Type in its name and features. Superiority dice and other limited uses get tracked too.' }] })
       if (home) write('subclass:own', 3, 'Name your subclass', 'For example, the name printed in your book.')
     }
