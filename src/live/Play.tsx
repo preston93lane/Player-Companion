@@ -1,0 +1,136 @@
+import { useState } from 'react'
+import { Rules, type Sheet } from '../ui/bits'
+import type { Character } from '../rules/character'
+import { SpellCard, SpellRow } from '../ui/SpellCard'
+import { D, SPELL, WEAPON } from '../rules/data'
+import { attacks, casting, features, prof, readySpells, resources, sign, slots, subclassId, type Attack, type When } from '../rules/engine'
+import { MASTERY_LINE, abName } from '../rules/meta'
+import { Gear } from './Bag'
+import { Bar, Conditions, Pips, Section, condName } from './parts'
+import { Roller, type Extra } from './Roller'
+import type { Act, Counter, Held, Player, State, Turn, Used } from './types'
+
+type Props = { s: State; me: Player; c: Character | null; bag: Held[]; act: Act; show: (s: Sheet) => void; close: () => void; toBag: () => void; toSheet: () => void }
+const HEALTH = { fresh: 'Unhurt', hurt: 'Hurt', bloodied: 'Bloodied', down: 'Down', '': '' }
+export function Play(p: Props) {
+  const { s, me, c, act, show, close } = p, used = me.used ?? {}, turn = used.turn ?? {}, foe = s.foes.find(f => f.player_id === me.id), mine = !!foe && s.turn === foe.id
+  const use = (set: object) => act('used', { set }), spend = (k: keyof Turn, v: unknown = true) => use({ turn: { ...turn, [k]: v } })
+  const tell = (text: string) => void act('roll', { text })
+  return <>
+    <Health me={me} act={act} show={show} close={close} />
+    {s.fighting && foe && <Fight {...p} foe={foe} mine={mine} turn={turn} spend={spend} />}
+    {s.fighting && !foe && <p className="help">A fight is on, but you are not in it.</p>}
+    {c ? <Doing {...p} c={c} used={used} use={use} spend={spend} tell={tell} /> : <NoSheet {...p} />}
+    <Own own={used.own ?? []} set={own => use({ own })} />
+    <Rest me={me} c={c} act={act} show={show} close={close} />
+  </>
+}
+
+function Health({ me, act, show, close }: Pick<Props, 'me' | 'act' | 'show' | 'close'>) {
+  const pad = () => show({ title: 'Hit points', body: <HpPad me={me} go={(a, x) => { void act(a, x); close() }} /> }), dying = me.hp === 0, d = me.deaths ?? { ok: 0, bad: 0 }
+  return <section className="hero">
+    <div className="who"><h1>{me.name}</h1><p>{me.line}</p></div>
+    <button className="hp" onClick={pad} aria-label={`${me.hp} of ${me.max_hp} hit points. Tap to change.`}><span><b>{me.hp}</b> / {me.max_hp}{me.temp > 0 && <em>+{me.temp} temporary</em>}</span><small>Tap for damage or healing</small><Bar hp={me.hp} max={me.max_hp} temp={me.temp} /></button>
+    <dl className="trio"><div><dt>Armor Class</dt><dd>{me.ac}</dd></div><div><dt>Initiative</dt><dd>{sign(me.init_bonus ?? 0)}</dd></div><div><dt>Speed</dt><dd>{me.speed}</dd></div><div><dt>Passive Perception</dt><dd>{me.pp}</dd></div></dl>
+    {dying && <div className="dying"><p><b>You are down.</b> At the start of your turn, roll a d20: 10 or higher is a success. Three successes and you are stable. Three failures and you die.</p>
+      <div className="saves"><span>Successes</span><Pips label="success" max={3} used={3 - d.ok} set={n => act('deaths', { ...d, ok: 3 - n })} /><span>Failures</span><Pips label="failure" max={3} used={3 - d.bad} set={n => act('deaths', { ...d, bad: 3 - n })} /></div></div>}
+    <div className="filters">{me.conditions.map(x => <button key={x} className="filter" aria-pressed="true" onClick={() => show({ title: 'Conditions', body: <Conditions list={me.conditions} set={list => void act('conditions', { list })} /> })}>{condName(x)}</button>)}
+      <button className="filter" onClick={() => show({ title: 'Conditions', body: <Conditions list={me.conditions} set={list => void act('conditions', { list })} /> })}>{me.conditions.length ? 'Change' : 'Add a condition'}</button></div>
+  </section>
+}
+export function HpPad({ me, go }: { me: Pick<Player, 'hp' | 'max_hp' | 'temp'>; go: (act: string, a: object) => void }) {
+  const [t, setT] = useState(''), n = +t, key = (k: string) => setT(k === '⌫' ? t.slice(0, -1) : (t + k).replace(/^0+/, '').slice(0, 3))
+  return <div className="pad"><output aria-live="polite">{t || '0'}</output>
+    <div className="keys">{['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0'].map(k => <button key={k} aria-label={k === '⌫' ? 'Delete' : k} onClick={() => key(k)}>{k}</button>)}</div>
+    <div className="padgo"><button className="hurt" disabled={!n} onClick={() => go('hp', { by: -n })}>Damage</button><button className="heal" disabled={!n || me.hp >= me.max_hp} onClick={() => go('hp', { by: n })}>Heal</button><button className="quiet" onClick={() => go('temp', { to: n })}>{n ? 'Set temporary' : 'Clear temporary'}</button></div></div>
+}
+
+function Fight({ s, me, act, show, close, foe, mine, turn, spend }: Props & { foe: State['foes'][0]; mine: boolean; turn: Turn; spend: (k: keyof Turn, v?: unknown) => void }) {
+  const [t, setT] = useState(''), max = me.speed ?? 30, left = max - (turn.move ?? 0), i = s.foes.findIndex(f => f.id === s.turn), mineAt = s.foes.findIndex(f => f.id === foe.id)
+  const wait = i < 0 ? 0 : (mineAt - i + s.foes.length) % s.foes.length
+  if (foe.init === null) return <Section title="Roll initiative" className="now"><p>Roll a d20. The app adds your {sign(me.init_bonus ?? 0)}.</p><form className="throw" onSubmit={e => { e.preventDefault(); if (+t) void act('init', { total: +t + (me.init_bonus ?? 0) }) }}>
+    <button type="button" className="main" onClick={() => void act('init', { total: 1 + Math.floor(Math.random() * 20) + (me.init_bonus ?? 0) })}>Roll for me</button><label>or type your d20<input inputMode="numeric" placeholder="1–20" value={t} onChange={e => setT(e.target.value.replace(/\D/g, '').slice(0, 2) && String(Math.min(20, +e.target.value.replace(/\D/g, '').slice(0, 2))))} /></label>{+t > 0 && <button className="main">Use {+t + (me.init_bonus ?? 0)}</button>}</form></Section>
+  const Slot = ({ k, n }: { k: 'action' | 'bonus' | 'reaction'; n: string }) => <button className={'eco' + (turn[k] ? ' spent' : '')} aria-pressed={!!turn[k]} onClick={() => spend(k, !turn[k])}><b>{n}</b><small>{turn[k] ? 'Used' : 'Ready'}</small></button>
+  return <Section title={mine ? 'Your turn' : !s.turn ? 'Waiting to start' : wait === 1 ? 'You are next' : `${wait} turns until yours`} side={<span className="help">Round {s.round}</span>} className={mine ? 'now' : ''}>
+    <ol className="order">{s.foes.map(f => <li key={f.id} className={(f.id === s.turn ? 'on' : '') + (f.state === 'down' ? ' down' : '')} aria-current={f.id === s.turn ? 'true' : undefined}><b>{f.player_id === me.id ? 'You' : f.name}</b>{(f.state && f.state !== 'fresh' || f.conditions.length > 0) && <small>{[f.state !== 'fresh' && HEALTH[f.state ?? ''], ...f.conditions.map(condName)].filter(Boolean).join(', ')}</small>}</li>)}</ol>
+    <div className="economy"><Slot k="action" n="Action" /><Slot k="bonus" n="Bonus" /><Slot k="reaction" n="Reaction" />
+      <div className={'eco move' + (left <= 0 ? ' spent' : '')}><b>{left} ft</b><small>Movement</small><span><button aria-label="Move 5 feet" disabled={left <= 0} onClick={() => spend('move', (turn.move ?? 0) + 5)}>−5</button><button aria-label="Take back 5 feet" disabled={!turn.move} onClick={() => spend('move', (turn.move ?? 0) - 5)}>+5</button></span></div></div>
+    {mine && <button className="main wide" onClick={() => { const open = [!turn.action && 'action', !turn.bonus && 'bonus action'].filter(Boolean); if (!turn.action) show({ title: 'End your turn?', body: <><p>You still have your {open.join(' and ')}.</p><button className="main wide" onClick={() => { close(); void act('endturn') }}>End turn anyway</button></> }); else void act('endturn') }}>End my turn</button>}
+  </Section>
+}
+
+const BACK = (c: Character) => ({ sneak: c.classId === 'rogue' ? `${Math.ceil(c.level / 2)}d6` : '' })
+function extrasFor(c: Character, a: Attack, held?: Held): Extra[] {
+  const w = WEAPON.get(held?.data.base ?? a.id), out: Extra[] = [], sneak = BACK(c).sneak
+  if (held?.data.more && (!held.data.att || held.attuned)) out.push({ label: held.data.name, dice: held.data.more.split(' ')[0] })
+  if (!w) return out
+  if (sneak && (w.ranged || w.props.includes('finesse'))) out.push({ label: 'Sneak Attack', dice: sneak })
+  if (c.classId === 'paladin') out.push({ label: 'Divine Smite', dice: '2d8' }); if (c.classId === 'paladin' && c.level >= 11 && !w.ranged) out.push({ label: 'Radiant Strikes', dice: '1d8' })
+  if (c.classId === 'ranger') out.push({ label: 'Hunter’s Mark', dice: '1d6' }); if (readySpells(c).some(r => r.id === 'hex')) out.push({ label: 'Hex', dice: '1d6' })
+  if (c.classId === 'barbarian' && !w.ranged) out.push({ label: 'Rage', dice: String(c.level >= 16 ? 4 : c.level >= 9 ? 3 : 2) })
+  if (subclassId(c) === 'hunter') out.push({ label: 'Colossus Slayer', dice: '1d8' }); if (c.classId === 'cleric' && c.level >= 7) out.push({ label: 'Divine Strike', dice: '1d8' })
+  if (Object.values(c.notes).flat().some(n => /maneuver|superiority|battle master/i.test(n.name + n.text))) out.push({ label: 'Superiority die', dice: c.level >= 18 ? '1d12' : c.level >= 10 ? '1d10' : '1d8' })
+  return out
+}
+const isFree = (b: string) => /^bonus/i.test(b) ? 'bonus' as const : /^reaction/i.test(b) ? 'reaction' as const : 'action' as const
+function Doing({ s, me, c, bag, act, show, close, used, use, spend, tell, toBag }: Props & { c: Character; used: Used; use: (set: object) => Promise<boolean>; spend: (k: keyof Turn, v?: unknown) => void; tell: (t: string) => void }) {
+  const list = attacks(c), res = resources(c), f = features(c), sp = readySpells(c), sl = slots(c), k = casting(c), [find, setFind] = useState(''), q = find.trim().toLowerCase()
+  const n = (key: string) => Number(used[key] ?? 0), fight = s.fighting, held = (a: Attack) => bag.find(h => h.worn && h.data.name === a.name && h.data.base)
+  const swing = (a: Attack) => show({ title: a.name, body: <><Roller ask={{ title: a.name, hit: a.hit?.value, dc: a.dc, dmg: a.dmg, crit: subclassId(c) === 'champion' ? (c.level >= 15 ? 18 : 19) : 20, note: [a.range !== '5 ft' && `Range ${a.range}.`, a.mastery && `${a.mastery}: ${MASTERY_LINE[a.mastery] ?? ''}`, a.note && a.note + '.'].filter(Boolean).join(' '), extras: extrasFor(c, a, held(a)) }} tell={tell} done={() => { close(); if (fight && a.id !== 'done') void spend('action') }} />{held(a)?.data.text && <Rules text={held(a)!.data.text!} />}</> })
+  const cast = (id: string, from: string, ab: typeof sp[0]['ab'], free?: number | 'will') => {
+    const x = SPELL.get(id)!, w = casting(c, ab), key = `res:Free ${x.name}`, hasFree = typeof free === 'number' && n(key) < free
+    const pay = (lv: number, viaFree = false) => { const when = isFree(x.time), set: Record<string, unknown> = {}; if (viaFree) set[key] = n(key) + 1; else if (lv) set[`slot:${lv}`] = n(`slot:${lv}`) + 1; if (fight) set.turn = { ...used.turn, [when]: true }
+      void use(set); tell(`casts ${x.name}${lv > x.lv ? ` with a level ${lv} slot` : ''}.`); if (x.conc && !me.conditions.includes('concentrating')) void act('conditions', { list: [...me.conditions, 'concentrating'] }) }
+    const Cast = () => { const [done, setDone] = useState(false), open = sl.filter(y => y.lv >= x.lv && n(`slot:${y.lv}`) < y.n)
+      return <>
+        {x.conc && me.conditions.includes('concentrating') && !done && <p className="reason">You are already concentrating. Casting this ends the other spell.</p>}
+        {!done ? <div className="stack">{(!x.lv || free === 'will') && <button className="main" onClick={() => { pay(0); setDone(true) }}>Cast it</button>}{hasFree && <button className="main" onClick={() => { pay(0, true); setDone(true) }}>Cast free ({(free as number) - n(key)} left)</button>}
+          {x.lv > 0 && free !== 'will' && open.map((y, i) => <button key={y.lv} className={i || hasFree ? 'quiet' : 'main'} onClick={() => { pay(y.lv); setDone(true) }}>Cast with a level {y.lv} slot ({y.n - n(`slot:${y.lv}`)} left)</button>)}{x.lv > 0 && free !== 'will' && !hasFree && !open.length && <p className="reason">No slots left for this. They come back after a {c.classId === 'warlock' ? 'short or ' : ''}long rest.</p>}</div>
+          : <p className="cast" role="status">Cast. {w && x.save ? `They make a ${abName(x.save)} save against ${w.dc.value}.` : ''}</p>}
+        {done && w && (x.atk || x.dice) && <Roller ask={{ title: x.name, hit: x.atk ? w.hit.value : undefined, dc: x.save ? `${abName(x.save)} save, DC ${w.dc.value}` : undefined, dmg: x.dice ? `${x.dice} ${(x.dtype[0] ?? 'healing').toLowerCase()}` : undefined, extras: [], note: x.up ? `${x.lv ? 'With a higher slot' : 'As you level up'}: ${x.up}` : undefined }} tell={tell} done={close} />}
+        <SpellCard c={c} id={id} from={from} ab={ab} /></> }
+    show({ title: x.name, body: <Cast /> })
+  }
+  const cantrip = new Set(list.filter(a => SPELL.has(a.id)).map(a => a.id)), WHEN: [When, string][] = [['action', 'Actions'], ['bonus', 'Bonus actions'], ['reaction', 'Reactions'], ['always', 'Always on, or part of something else']]
+  const spells = (w: 'action' | 'bonus' | 'reaction') => sp.filter(r => { const x = SPELL.get(r.id)!; return isFree(x.time) === w && !cantrip.has(r.id) && (!q || x.name.toLowerCase().includes(q)) })
+  const resOf = (name: string) => res.find(r => r.name.toLowerCase().replace(/ \(.*/, '') === name.toLowerCase().replace(/ \(.*/, ''))
+  return <>
+    <Section title="Attacks"><Gear bag={bag} act={act} c={c} /><ul className="cards">{list.map(a => <li key={a.key}><button className="card split" onClick={() => swing(a)}><b className="card-name">{a.name}</b><span className="chips"><span className="strong">{a.dmg}</span><span>{a.range}</span>{a.mastery && <span>{a.mastery}</span>}</span><strong className={a.hit ? '' : 'dc'}>{a.hit ? sign(a.hit.value) : a.dc!.replace(/^(\w{3})\w* save, /, '$1 ')}</strong></button></li>)}</ul>
+      {!bag.some(h => WEAPON.has(h.data.base ?? '')) && <p className="help">Weapons in your bag show up here. <button className="link" onClick={toBag}>Open your bag</button></p>}</Section>
+    {(sl.length > 0 || res.length > 0) && <Section title="What you have left"><ul className="rows">
+      {sl.map(x => <li key={x.lv} className="res"><span><b>Level {x.lv} slots</b></span><Pips label={`level ${x.lv} slot`} max={x.n} used={Math.min(x.n, n(`slot:${x.lv}`))} set={v => use({ [`slot:${x.lv}`]: v || null })} /></li>)}
+      {res.map(r => <li key={r.name} className="res"><span><b>{r.name}</b><small>{r.what}</small></span><Pips label={r.name} max={r.max} used={Math.min(r.max, n('res:' + r.name))} set={v => use({ ['res:' + r.name]: v || null })} /></li>)}</ul></Section>}
+    <Section title="Everything you can do"><input type="search" aria-label="Search your powers and spells" placeholder="Search your powers and spells" value={find} onChange={e => setFind(e.target.value)} />
+      {WHEN.map(([w, title]) => { const x = f.filter(y => y.when === w && (!q || (y.name + y.line).toLowerCase().includes(q))), m = w === 'always' ? [] : spells(w); if (!x.length && !m.length) return null
+        return <div key={w}><h3>{title}</h3><ul className="cards">{x.map(y => { const r = resOf(y.name), left = r ? r.max - Math.min(r.max, n('res:' + r.name)) : 0; return <li key={y.id}><button className="card" onClick={() => show({ title: y.name, body: <>{(r || fight && w !== 'always') && <button className="main wide" disabled={!!r && !left} onClick={() => { const set: Record<string, unknown> = {}; if (r) set['res:' + r.name] = n('res:' + r.name) + 1; if (fight && w !== 'always') set.turn = { ...used.turn, [w]: true }; void use(set); tell(`uses ${y.name}.`); close() }}>{r ? left ? `Use it (${left} left)` : 'None left' : 'Use it'}</button>}<Rules text={y.text || y.line} /><p className="help">From {y.from}.</p></> })}><b className="card-name">{y.name}</b><small>{y.line}</small>{r && <span className="chips"><span className={left ? 'good' : ''}>{left} of {r.max} left</span></span>}</button></li> })}
+          {m.map(r => <SpellRow key={r.id} c={c} id={r.id} free={r.free === 'will' ? 'Free at will' : typeof r.free === 'number' && n(`res:Free ${SPELL.get(r.id)!.name}`) < r.free ? 'Free cast ready' : undefined} open={() => cast(r.id, r.from, r.ab, r.free)} />)}</ul></div> })}
+      {k && <p className="help">Your spell attacks add {sign(k.hit.value)}, and enemies save against {k.dc.value}. Your proficiency bonus is {sign(prof(c.level))}.</p>}</Section>
+  </>
+}
+function NoSheet({ bag, act, toSheet }: Props) {
+  const w = bag.filter(h => h.worn && WEAPON.has(h.data.base ?? ''))
+  return <Section title="Attacks and powers"><Gear bag={bag} act={act} c={null} />{w.length > 0 && <ul className="rows">{w.map(h => { const x = WEAPON.get(h.data.base!)!; return <li key={h.id} className="res"><span><b>{h.data.name}</b><small>{x.dice}{h.data.bonus ? ` + ${h.data.bonus}` : ''} {x.type.toLowerCase()} plus your modifier</small></span></li> })}</ul>}
+    <p>Add your character and this screen lists every attack, spell and power with your bonuses already in.</p><button className="main wide" onClick={toSheet}>Add my character</button></Section>
+}
+function Own({ own, set }: { own: Counter[]; set: (o: Counter[]) => void }) {
+  const [add, setAdd] = useState(false), [n, setN] = useState(''), [max, setMax] = useState('3'), [rest, setRest] = useState<'short' | 'long'>('long')
+  return <Section title="Your own trackers" side={<button className="more" aria-expanded={add} onClick={() => setAdd(!add)}>{add ? 'Cancel' : 'Add'}</button>}>
+    {!own.length && !add && <p className="help">For anything with limited uses from your own books or your paper sheet, such as superiority dice.</p>}
+    <ul className="rows">{own.map((o, i) => <li key={o.n + i} className="res"><span><b>{o.n}</b><small>Back on a {o.rest === 'short' ? 'short or long' : 'long'} rest <button className="link" onClick={() => set(own.filter((_, j) => j !== i))}>Remove</button></small></span><Pips label={o.n} max={o.max} used={o.u} set={u => set(own.map((x, j) => j === i ? { ...x, u } : x))} /></li>)}</ul>
+    {add && <form className="newown" onSubmit={e => { e.preventDefault(); if (!n.trim()) return; set([...own, { n: n.trim(), max: Math.max(1, Math.min(99, +max || 1)), u: 0, rest }]); setN(''); setAdd(false) }}><label className="field">What is it?<input value={n} onChange={e => setN(e.target.value)} placeholder="Superiority dice (d8)" /></label><label className="field">How many?<input inputMode="numeric" value={max} onChange={e => setMax(e.target.value.replace(/\D/g, ''))} /></label>
+      <div className="seg two"><button type="button" aria-pressed={rest === 'short'} onClick={() => setRest('short')}>Back on a short rest</button><button type="button" aria-pressed={rest === 'long'} onClick={() => setRest('long')}>On a long rest</button></div><button className="main wide" disabled={!n.trim()}>Add tracker</button></form>}
+  </Section>
+}
+/** What is still spent after a rest. */
+export function afterRest(used: Used, c: Character | null, long: boolean): Used {
+  if (long) return used.own ? { own: used.own.map(o => ({ ...o, u: 0 })) } : {}
+  const out: Used = { ...used }; delete out.turn
+  if (out.own) out.own = out.own.map(o => o.rest === 'short' ? { ...o, u: 0 } : o)
+  if (c) { for (const r of resources(c)) { const k = 'res:' + r.name; if (/^Short/.test(r.back)) delete out[k]; else if (/^One back/.test(r.back) && Number(out[k])) { if (Number(out[k]) > 1) out[k] = Number(out[k]) - 1; else delete out[k] } } if (c.classId === 'warlock') for (const k of Object.keys(out)) if (k.startsWith('slot:')) delete out[k] }
+  return out
+}
+function Rest({ me, c, act, show, close }: Pick<Props, 'me' | 'c' | 'act' | 'show' | 'close'>) {
+  const go = (long: boolean) => { close(); void act('rest', { long, used: afterRest(me.used ?? {}, c, long) }) }
+  return <Section title="Rest"><div className="pair"><button className="quiet" onClick={() => show({ title: 'Short rest', body: <><p>One hour. Short-rest powers come back. You can also spend Hit Dice to heal: roll {c ? `your d${D.classes[c.classId].die}s` : 'them'}, then add the healing at the top of this screen.</p><button className="main wide" onClick={() => go(false)}>Take a short rest</button></> })}>Short rest</button>
+    <button className="quiet" onClick={() => show({ title: 'Long rest', body: <><p>Eight hours. You go back to {me.max_hp} hit points, and every slot and limited use comes back.</p><button className="main wide" onClick={() => go(true)}>Take a long rest</button></> })}>Long rest</button></div></Section>
+}

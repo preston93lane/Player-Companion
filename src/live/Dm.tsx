@@ -1,0 +1,38 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { useTable } from './api'
+import { srdItems } from './items'
+import { Conditions, Toast, useLoad, useSheet } from './parts'
+import { DmFight } from './DmFight'
+import { DmItems } from './DmItems'
+import { DmParty } from './DmParty'
+import { DmShops } from './DmShops'
+import { DmLook } from './DmLook'
+import type { Act, Item, State } from './types'
+import type { Sheet } from '../ui/bits'
+
+export type DmProps = { s: State; act: Act; show: (s: Sheet) => void; close: () => void; say: (text: string) => void; srd: Item[] | null }
+const TABS = [['fight', 'Fight'], ['party', 'Party'], ['items', 'Items'], ['shops', 'Shops'], ['look', 'Look up']] as const
+type Tab = typeof TABS[number][0]
+export function DmApp({ table, leave }: { table: ReturnType<typeof useTable>; leave: () => void }) {
+  const { state, act, note, say, away } = table, s = state!, sheet = useSheet(), srd = useLoad(srdItems)
+  const [tab, setTab] = useState<Tab>(() => { const h = location.hash.slice(1); return TABS.some(t => t[0] === h) ? h as Tab : s.players.length ? 'fight' : 'party' })
+  const go = (t: Tab) => { setTab(t); history.replaceState(null, '', '#' + t) }
+  const p: DmProps = { s, act, show: sheet.show, close: sheet.close, say: text => say({ text }), srd }
+  // Things players do that the DM would otherwise miss while looking at another screen.
+  const heard = useRef(s.log[0]?.id ?? 0)
+  useEffect(() => { const fresh = s.log.filter(l => l.id > heard.current && (l.kind === 'roll' || l.kind === 'self' || l.kind === 'shop') && l.player); heard.current = Math.max(heard.current, s.log[0]?.id ?? 0); if (fresh.length) setNew(new Set(fresh.map(l => l.id))) }, [s.log])
+  const [fresh, setNew] = useState(new Set<number>())
+  const here = useMemo(() => s.players.filter(x => x.seen_at && +new Date(s.now) - +new Date(x.seen_at) < 90000).length, [s])
+  return <div className="dm">
+    <header className="dm-top"><h1>{s.campaign}</h1><nav aria-label="Main">{TABS.map(([id, n]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>{n}{id === 'fight' && s.fighting ? ` (round ${s.round})` : ''}</button>)}</nav>
+      <p>{away ? 'Reconnecting…' : s.players.length ? `${here} of ${s.players.length} players here` : ''} <button className="link" onClick={() => sheet.show({ title: s.campaign, body: <><p>Your DM code opens this side on any computer. Keep it to yourself.</p><label className="field">Campaign name<input defaultValue={s.campaign} onBlur={e => e.target.value.trim() && e.target.value !== s.campaign && void act('rename', { name: e.target.value.trim() })} /></label><button className="quiet wide" onClick={leave}>Sign out on this computer</button></> })}>Campaign</button></p></header>
+    <div className="dm-body"><main>{tab === 'fight' ? <DmFight {...p} /> : tab === 'party' ? <DmParty {...p} /> : tab === 'items' ? <DmItems {...p} /> : tab === 'shops' ? <DmShops {...p} /> : <DmLook {...p} />}</main>
+      <aside className="panel dm-log"><h2>What just happened</h2><div className="panel-body"><Say act={act} s={s} /><ol>{s.log.slice(0, 60).map(l => <li key={l.id} className={`k-${l.kind}${fresh.has(l.id) ? ' fresh' : ''}`}><span>{l.text}</span><time dateTime={l.at}>{new Date(l.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></li>)}</ol>{!s.log.length && <p className="help">Damage, purchases, rolls and handouts show up here as they happen.</p>}</div></aside></div>
+    {sheet.pop}<Toast note={note} close={() => say(null)} />
+  </div>
+}
+function Say({ act, s }: { act: Act; s: State }) {
+  const [t, setT] = useState(''), [to, setTo] = useState('')
+  return <form className="oneline" onSubmit={async e => { e.preventDefault(); if (t.trim() && await act('say', { text: t.trim(), player: to || undefined })) setT('') }}><input aria-label="Message to players" placeholder="Send a message" value={t} onChange={e => setT(e.target.value)} /><select aria-label="Who gets it" value={to} onChange={e => setTo(e.target.value)}><option value="">Everyone</option>{s.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select><button className="quiet" disabled={!t.trim()}>Send</button></form>
+}
+export const conditionSheet = (title: string, list: string[], set: (l: string[]) => void): Sheet => ({ title, body: <Conditions list={list} set={set} /> })
