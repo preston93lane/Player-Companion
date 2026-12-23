@@ -1,8 +1,9 @@
 // Works out every number on the sheet from the player's choices, and keeps the reasons.
 import { ABILITIES, BG_PACKS, CLASS, GIST, SKILLS, FEAT_LINE, abName, type Ab, type Pack } from './meta'
-import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, METAMAGIC, SPECIES, SPELL, TRAIT, WEAPON, subclasses, type Armor, type Trait, type Weapon } from './data'
+import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, METAMAGIC, SPECIES, SPELL, TRAIT, WEAPON, SUB_GIST, subclasses, type Armor, type Spell, type Trait, type Weapon } from './data'
 import type { Character, Worn } from './character'
-import { BATTLE_MASTER_GIST, MANEUVER, superiority } from './battle-master'
+import { MANEUVER, superiority } from './battle-master'
+import { GLAMOUR_SPELLS } from './glamour'
 
 export type Why = { label: string; n: number }
 export type Scored = { value: number; why: Why[]; note?: string }
@@ -15,7 +16,7 @@ const keyLevel = (k: string) => +(k.match(/^asi:(\d+)/)?.[1] ?? 1)
 export const slug = (s: string) => s.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-')
 export const subclassId = (c: Character) => (c.level >= 3 ? got(c, 'subclass')[0] : undefined)
 const subclass = (c: Character) => subclasses(c.classId).find(s => s.id === subclassId(c))
-const gist = (id: string) => GIST[id] ?? BATTLE_MASTER_GIST[id]
+const gist = (id: string) => GIST[id] ?? SUB_GIST[id]
 const row = (c: Character) => D.classes[c.classId].table[c.level - 1]
 
 /** Ability scores. `except` leaves out one question's answer, so that question can show what it would change. */
@@ -84,6 +85,8 @@ export function alwaysReady(c: Character): Ready[] {
     if (sub === 'circle-of-the-land') { const land = LANDS[got(c, 'land')[0]]; text = land ? text.split(`Table: ${land} Land`)[1]?.split('Table:')[0] ?? '' : '' }
     for (const id of tableSpells(text, c.level)) out.push({ id, from: cl.subclass.name, ab: cast })
   }
+  if (sub === 'college-of-glamour') for (const [l, id] of GLAMOUR_SPELLS) if (c.level >= l) out.push({ id, from: 'College of Glamour', ab: cast })
+  for (const id of got(c, 'dm:allow')) if (SPELL.has(id)) out.push({ id, from: 'your DM', ab: cast })
   for (const id of got(c, 'discoveries')) out.push({ id, from: 'Magical Discoveries', ab: cast })
   const spAb = got(c, 'lineage:ab')[0] as Ab
   for (const t of traitList(c)) {
@@ -254,10 +257,14 @@ export function skill(c: Character, id: string): Scored & { trained: boolean; ex
   if (trained && c.classId === 'rogue' && c.level >= 7) notes.push('Treat a roll of 9 or lower as a 10.')
   return { ...sum(why, notes.join(' ') || undefined), trained, expert }
 }
-export function casting(c: Character, ab = CLASS[c.classId]?.cast): { ab: Ab; dc: Scored; hit: Scored } | undefined {
+export function casting(c: Character, ab = CLASS[c.classId]?.cast): { ab: Ab; mod: number; dc: Scored; hit: Scored } | undefined {
   if (!ab) return undefined
   const m = { label: abName(ab), n: mod(abilities(c)[ab].value) }, p = { label: 'Proficiency', n: prof(c.level) }
-  return { ab, dc: sum([{ label: 'Everyone starts at', n: 8 }, m, p]), hit: sum([m, p]) }
+  return { ab, mod: m.n, dc: sum([{ label: 'Everyone starts at', n: 8 }, m, p]), hit: sum([m, p]) }
+}
+/** A spell's dice, with the caster's modifier when the spell adds it to that same roll. */
+export function spellDice(s: Spell, k: { mod: number } | undefined) {
+  return s.dice && k?.mod && s.text.includes(`${s.dice} plus your spellcasting ability modifier`) ? `${s.dice} ${k.mod < 0 ? '−' : '+'} ${Math.abs(k.mod)}` : s.dice
 }
 export const slots = (c: Character) => row(c).slots.map((n, i) => ({ lv: i + 1, n })).filter(s => s.n)
 
@@ -323,6 +330,7 @@ export function resources(c: Character): Resource[] {
     case 'wizard': add('Arcane Recovery', 1, LONG, GIST['wizard_arcane-recovery']); break
   }
   if (sub === 'battle-master') { const d = superiority(L); add(`Superiority dice (d${d.die})`, d.n, SHORT, 'Spend one on each maneuver.'); if (L >= 7) add('Know Your Enemy', 1, LONG, 'Or spend a superiority die to use it again.') }
+  if (sub === 'college-of-glamour') { add('Beguiling Magic', 1, LONG, 'Or spend a Bardic Inspiration to use it again.'); if (L >= 6) add('Mantle of Majesty', 1, LONG, 'Or spend a level 3 or higher spell slot to use it again.'); if (L >= 14) add('Unbreakable Majesty', 1, SHORT, 'Attackers make a Charisma save or miss.') }
   if (sub === 'warrior-of-the-open-hand' && L >= 6) add('Wholeness of Body', M('wis'), LONG, GIST['warrior-of-the-open-hand_wholeness-of-body'])
   if (sub === 'fiend-patron') { if (L >= 6) add("Dark One's Own Luck", M('cha'), LONG, GIST['fiend-patron_dark-ones-own-luck']); if (L >= 14) add('Hurl Through Hell', 1, LONG, GIST['fiend-patron_hurl-through-hell']) }
   if (sub === 'circle-of-the-land' && L >= 6) add('Natural Recovery', 1, LONG, GIST['circle-of-the-land_natural-recovery'])
@@ -342,7 +350,7 @@ export function resources(c: Character): Resource[] {
 
 // ---------------------------------------------------------------- features
 export type When = 'action' | 'bonus' | 'reaction' | 'always'
-export type Held = { id: string; name: string; level: number; from: string; line: string; text: string; when: When; maneuver?: boolean }
+export type Held = { id: string; name: string; level: number; from: string; line: string; text: string; when: When; maneuver?: boolean; spends?: string }
 /** Which part of a turn does this use? Read from the summary first, then the rules text. */
 export function whenOf(line: string, text: string): When {
   if (/^Bonus action/i.test(line) || /\bbonus action\b/i.test(line)) return 'bonus'
@@ -363,7 +371,7 @@ export function maneuverSave(c: Character): Scored {
 }
 export function features(c: Character): Held[] {
   const out: Held[] = [], cl = D.classes[c.classId], sub = subclassId(c)
-  const add = (id: string, name: string, level: number, from: string, text: string, line = gist(id) ?? first(text)) => out.push({ id, name, level, from, line, text, when: whenOf(line, text) })
+  const add = (id: string, name: string, level: number, from: string, text: string, line = gist(id) ?? first(text)) => out.push({ id, name, level, from, line, text, when: whenOf(line, text), ...(id === 'college-of-glamour_mantle-of-inspiration' ? { spends: 'Bardic Inspiration' } : {}) })
   for (const f of cl.features) if (f.levels[0] <= c.level && !HIDE.test(f.id)) add(f.id, f.name, f.levels[0], cl.name, f.text)
   const mine = subclass(c)
   for (const f of mine?.features ?? []) if (f.levels[0] <= c.level) add(f.id, f.name, f.levels[0], mine!.name, f.text)

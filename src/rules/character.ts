@@ -8,7 +8,7 @@ export type Character = {
   id: string; name: string; classId: string; level: number
   species: string; background: string
   method: 'array' | 'buy' | 'typed'; base: Scores
-  picks: Record<string, string[]>                // `dm:allow` lists skills and trait ids the DM let in outside the usual rules
+  picks: Record<string, string[]>                // `dm:allow` lists skills, languages, spells and trait ids the DM let in outside the usual rules
   notes: Record<string, Entry[]>                 // content typed in from the player's own books
   own: { species: string; speed: number; traits: string[]; background: string }
   hp: Record<number, number>                     // what each level's hit die gave; missing means the full die, our table's rule

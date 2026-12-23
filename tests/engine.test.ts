@@ -1,5 +1,5 @@
 import { MANEUVERS } from '../src/rules/battle-master'
-import { maneuvers, maneuverSave } from '../src/rules/engine'
+import { maneuvers, maneuverSave, spellDice } from '../src/rules/engine'
 import { describe, expect, it } from 'vitest'
 import { blank, type Character } from '../src/rules/character'
 import { autofill, choices, prune, status } from '../src/rules/choices'
@@ -81,6 +81,8 @@ describe('numbers worked out by hand', () => {
     const c = make('wizard', 5, { background: 'sage', picks: { boost: ['int', 'int', 'con'], 'asi:4': ['ability-score-improvement'], 'asi:4:ab': ['int', 'con'] } })
     expect(abilities(c).int.value).toBe(18)
     expect(casting(c)!.dc.value).toBe(15)
+    expect([casting(c)!.mod, casting(c)!.hit.value]).toEqual([4, 7])
+    expect(['healing-word', 'fireball', 'arcane-hand'].map(i => spellDice(SPELL.get(i)!, casting(c)))).toEqual(['2d4 + 4', '8d6', '5d8'])
     expect(slots(c)).toEqual([{ lv: 1, n: 4 }, { lv: 2, n: 3 }, { lv: 3, n: 2 }])
     expect(hitPoints(c).value).toBe(6 + 4 * 6 + 5 * 2)       // Con 13 + 1 + 1 = 15
   })
@@ -214,6 +216,17 @@ it('long rules text is broken up without losing a word', () => {
   expect(breakUp(SPELL.get('fireball')!.text).length).toBeGreaterThan(1)
 })
 
+it('College of Glamour, and spells and languages a DM lets in', () => {
+  for (const l of [3, 6, 14, 20]) {
+    const c = make('bard', l, { species: 'halfling', picks: { subclass: ['college-of-glamour'] } }), ready = readySpells(c).map(r => r.id)
+    expect(open(c)).toEqual([]); expect(['charm-person', 'mirror-image'].every(x => ready.includes(x))).toBe(true); expect(ready.includes('command')).toBe(l >= 6 || Object.values(c.picks).flat().includes('command'))
+    expect(resources(c).filter(r => /Beguiling|Majesty/.test(r.name)).length).toBe(l >= 14 ? 3 : l >= 6 ? 2 : 1)
+    expect(features(c).filter(f => f.from === 'College of Glamour').map(f => f.when)).toEqual(['always', 'bonus', 'bonus', 'bonus'].slice(0, l >= 14 ? 4 : l >= 6 ? 3 : 2))
+  }
+  const d = prune({ ...make('bard', 4, { species: 'halfling' }), picks: { 'dm:allow': ['Deep Speech', 'mending'], languages: ['Deep Speech', 'Elvish'] } })
+  expect(d.picks.languages).toEqual(['Deep Speech', 'Elvish']); expect(readySpells(d).some(r => r.id === 'mending')).toBe(true)
+  expect(SPELL.get('snillocs-snowball-swarm')!.save).toBe('dex')
+})
 describe('Battle Master', () => {
   const at = (level: number) => make('fighter', level, { species: 'elf', picks: { subclass: ['battle-master'] } })
   it('dice, maneuvers known and die size at every level', () => {
