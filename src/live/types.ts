@@ -29,7 +29,7 @@ export type Foe = {
 export type LogLine = { id: number; at: string; player: string | null; kind: string; text: string }
 export type Saved = { id: string; name: string; foes: Partial<Foe>[] }
 export type State = {
-  role: 'dm' | 'player'; campaign: string; topic: string; rev: number; libRev: number; me: string | null; now: string; round: number; turn: string | null; fighting: boolean
+  role: 'dm' | 'player'; campaign: string; selfServe: boolean; newCode?: string; topic: string; rev: number; libRev: number; me: string | null; now: string; round: number; turn: string | null; fighting: boolean
   players: Player[]; inv: Held[]; shops: Shop[]; foes: Foe[]; log: LogLine[]; saved?: Saved[]; library?: LibItem[]
 }
 export type Line = [name: string, text: string]

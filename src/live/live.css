@@ -72,3 +72,4 @@ div.side { position: sticky; top: 76px; max-height: calc(100dvh - 92px); overflo
 .gear + .cards { border-top: 2px solid var(--gilt); margin-top: 12px; padding-top: 12px } .facts-block > .chips { margin: 4px 0 12px } .facts-block .callouts, .facts-block .spell-facts { margin: 0 0 12px } .cards + .help { margin-top: 12px }
 .table-app .trio dd { font-size: 36px } .rows .pips button, .rows .pipnum button { background: none }
 :is(.table-app, .dm) .pop > .main { box-shadow: none; outline-offset: 0 } .card.split > .dc { font-size: 24px } .facts-block .spell-facts > :last-child:nth-child(odd) { grid-column: 1 / -1 }
+.small-code { font-size: 28px; letter-spacing: 2px }

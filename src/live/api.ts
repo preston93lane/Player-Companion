@@ -23,7 +23,8 @@ export const saveCode = (c: string) => { try { c ? localStorage.setItem(KEY, c) 
 
 export type Note = { text: string; bad?: boolean; undo?: () => void } | null
 /** Keeps one device in step with the table: listens for "something changed", and checks in regularly in case it missed one. */
-export function useTable(code: string) {
+export function useTable(first: string) {
+  const [code, setCode] = useState(first)
   const [state, setState] = useState<State | null>(null), [note, say] = useState<Note>(null), [away, setAway] = useState(false), [gone, setGone] = useState('')
   const lib = useRef<{ rev: number; list: LibItem[] }>({ rev: -1, list: [] }), seen = useRef(0), listening = useRef(false), last = useRef(0)
   const take = useCallback((s: State) => {
@@ -31,6 +32,7 @@ export function useTable(code: string) {
     if (s.rev < seen.current) return                       // an older answer that arrived late
     seen.current = s.rev
     if (s.library) lib.current = { rev: s.libRev, list: s.library }
+    if (s.newCode) { saveCode(s.newCode); setCode(s.newCode) }   // the DM replaced their code: this computer carries on with the new one
     setState({ ...s, library: lib.current.list })
   }, [])
   const pull = useCallback(async () => {

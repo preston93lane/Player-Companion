@@ -9,7 +9,8 @@ create table dnd.campaign (
   id uuid primary key default gen_random_uuid(), name text not null, dm_hash text not null unique,
   topic text not null default replace(gen_random_uuid()::text, '-', ''),
   rev bigint not null default 1, lib_rev bigint not null default 1,
-  round int not null default 1, turn uuid, fighting boolean not null default false);
+  round int not null default 1, turn uuid, fighting boolean not null default false,
+  self_serve boolean not null default false); -- whether players may add gold and items to their own bags
 create table dnd.player (
   id uuid primary key default gen_random_uuid(), campaign_id uuid not null references dnd.campaign on delete cascade,
   name text not null, code text not null unique, line text not null default '',
@@ -73,7 +74,7 @@ begin
     if me.seen_at is null or me.seen_at < now() - interval '30 seconds' then update dnd.player set seen_at = now() where id = me.id; end if;
   end if;
   return jsonb_build_object('role', case when dm then 'dm' else 'player' end, 'campaign', g.name, 'topic', g.topic, 'rev', g.rev, 'libRev', g.lib_rev, 'me', me.id, 'now', now(),
-    'round', g.round, 'turn', case when dm or not exists (select 1 from dnd.foe f where f.id = g.turn and f.hidden) then g.turn end, 'fighting', g.fighting,
+    'selfServe', g.self_serve, 'round', g.round, 'turn', case when dm or not exists (select 1 from dnd.foe f where f.id = g.turn and f.hidden) then g.turn end, 'fighting', g.fighting,
     'players', (select coalesce(jsonb_agg(case when dm or p.id = me.id then to_jsonb(p) - 'campaign_id' - 'ord'
         else jsonb_build_object('id', p.id, 'name', p.name, 'line', p.line, 'hp', p.hp, 'max_hp', p.max_hp, 'temp', p.temp, 'conditions', p.conditions) end order by p.ord), '[]') from dnd.player p where p.campaign_id = g.id),
     'inv', (select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'player', i.player_id, 'item', case when dm then i.item_id end, 'data', i.data, 'qty', i.qty, 'worn', i.worn, 'attuned', i.attuned, 'note', i.note) order by i.ord), '[]')
@@ -107,6 +108,7 @@ begin
   select * into g from dnd.campaign where id = coalesce(g.id, me.campaign_id) for update;
   if not dm and act not in ('hp', 'temp', 'conditions', 'used', 'deaths', 'rest', 'money', 'pay', 'buy', 'give', 'drop', 'item', 'wear', 'add', 'stats', 'sheet', 'init', 'endturn', 'roll') then
     raise exception 'Only the DM can do that.'; end if;
+  if not dm and not g.self_serve and (act = 'add' or (act = 'money' and (a->>'by')::bigint > 0)) then raise exception 'Your DM hands out gold and items. Ask them to add it.'; end if;
   pid := case when dm then (a->>'player')::uuid else me.id end;
   if pid is not null then select * into p from dnd.player where id = pid and campaign_id = g.id; if not found then raise exception 'That player is gone.'; end if; end if;
   if pid is null and act in ('temp', 'used', 'deaths', 'rest', 'money', 'pay', 'buy', 'stats', 'sheet', 'init', 'roll') then raise exception 'Pick a player first.'; end if;
@@ -149,6 +151,7 @@ begin
       if pid is null then raise exception 'Pick a player first.'; end if;
       update dnd.player set conditions = a->'list' where id = pid; end if;
   when 'used' then -- spent slots, limited uses and this turn's actions, as {key: value}; null clears a key
+    if length((p.used || (a->'set'))::text) > 20000 then raise exception 'That is too much to save at once.'; end if;
     update dnd.player set used = jsonb_strip_nulls(used || (a->'set')) where id = pid;
   when 'deaths' then update dnd.player set deaths = jsonb_build_object('ok', greatest(0, least(3, (a->>'ok')::int)), 'bad', greatest(0, least(3, (a->>'bad')::int))) where id = pid;
   when 'rest' then -- the app works out which uses come back, and sends what is still spent
@@ -215,6 +218,8 @@ begin
     -- Someone at full health stays at full health when their maximum changes.
     update dnd.player set hp = case when p.hp = p.max_hp then q.max_hp else least(q.hp, q.max_hp) end where id = pid;
     update dnd.foe set name = q.name, init_bonus = q.init_bonus where player_id = pid;
+    if not dm and (q.name, q.ac, q.max_hp) is distinct from (p.name, p.ac, p.max_hp) then -- so a quiet change to their own numbers is never quiet
+      insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'self', p.name || ' changed: ' || concat_ws(', ', case when q.name <> p.name then 'name ' || q.name end, case when q.ac <> p.ac then 'AC ' || p.ac || ' to ' || q.ac end, case when q.max_hp <> p.max_hp then 'maximum HP ' || p.max_hp || ' to ' || q.max_hp end) || '.'); end if;
   when 'sheet' then
     if jsonb_typeof(a->'sheet') not in ('object', 'null') then raise exception 'That is not a character.'; end if;
     update dnd.player set sheet = nullif(a->'sheet', 'null'::jsonb) where id = pid;
@@ -225,6 +230,8 @@ begin
       used = case when jsonb_typeof(a->'own') = 'array' and a->'own' <> '[]' then jsonb_build_object('own', a->'own') else '{}' end where id = p.id;
   when 'delplayer' then delete from dnd.player where id = pid;
   when 'newcode' then update dnd.player set code = dnd.new_code(8) where id = pid;
+  when 'selfserve' then update dnd.campaign set self_serve = coalesce((a->>'on')::boolean, false) where id = g.id;
+  when 'newdmcode' then code := dnd.new_code(16); update dnd.campaign set dm_hash = dnd.hash(code) where id = g.id;
   when 'rename' then update dnd.campaign set name = coalesce(nullif(left(a->>'name', 80), ''), name) where id = g.id;
 
   -- The DM's item library --------------------------------------------------
@@ -333,7 +340,7 @@ begin
   update dnd.campaign set rev = rev + 1 where id = g.id returning * into g;
   -- Phones only hear "something changed" and fetch their own view, so the shared channel carries no secrets.
   begin perform realtime.send(jsonb_build_object('rev', g.rev), 'rev', 'dnd-' || g.topic, false); exception when others then null; end;
-  return public.dnd_state(code, lib);
+  return public.dnd_state(code, lib) || case when act = 'newdmcode' then jsonb_build_object('newCode', code) else '{}' end;
 end $$;
 
 -- Adds to a matching stack when there is one.

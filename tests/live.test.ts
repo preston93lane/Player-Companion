@@ -1,4 +1,5 @@
 import { beforeAll, expect, test } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { localDb } from '../dev/localdb'
 import { readItems } from '../src/live/csv'
 import { readCoins } from '../src/live/items'
@@ -9,6 +10,7 @@ const see = (p?: any) => L.call('dnd_state', { code: p?.code ?? L.dm })
 const who = (s: any, p: any) => s.players.find((x: any) => x.id === p.id)
 beforeAll(async () => {
   L = await localDb()
+  await dm('selfserve', { on: true })
   let s = await dm('player', { name: 'Ash', max_hp: 30, ac: 15, cp: 10000, init_bonus: 3 }); a = s.players[0]
   s = await dm('player', { name: 'Birch', max_hp: 20, cp: 500 }); b = s.players[1]
 })
@@ -102,4 +104,33 @@ test('a spreadsheet of items keeps the DM columns away from players', async () =
 })
 test('money reads the way people type it', () => {
   for (const [t, n] of [['12', 1200], ['1 gp 5 sp', 150], ['3sp', 30], ['2.5 gp', 250], ['1,000 gp', 100000], ['lots', undefined]] as const) expect(readCoins(t)).toBe(n)
+})
+
+const PLAYER = ['hp', 'temp', 'conditions', 'used', 'deaths', 'rest', 'money', 'pay', 'buy', 'give', 'drop', 'item', 'wear', 'add', 'stats', 'sheet', 'init', 'endturn', 'roll']
+test('every action that is not on the short player list is refused by the database itself', async () => {
+  const sql = readFileSync('db/live.sql', 'utf8'), body = sql.slice(sql.indexOf('function public.dnd_act'), sql.indexOf('-- Adds to a matching stack')), all = [...body.matchAll(/^  when ('.*?') then/gm)].flatMap(m => [...m[1].matchAll(/'(\w+)'/g)].map(x => x[1])), before = JSON.stringify({ ...(await see()), now: 0 })
+  const dmOnly = all.filter(x => !PLAYER.includes(x)); expect(dmOnly.length).toBeGreaterThan(20); expect(dmOnly).toEqual(expect.arrayContaining(['newdmcode', 'selfserve', 'foes', 'saveitem', 'shop', 'sethp']))
+  for (const x of [...dmOnly, 'HP', ' next', "x'; drop table dnd.player; --"]) await expect(as(a, x, { player: b.id, on: true, dm: true, role: 'dm' }), x).rejects.toThrow(/Only the DM/)
+  expect(JSON.stringify({ ...(await see()), now: 0 })).toBe(before)
+})
+test('player actions aimed at someone else or at a creature change nothing of theirs', async () => {
+  let s = await dm('foes', { list: [{ name: 'Target', max_hp: 40 }] }); const foe = s.foes.find((f: any) => f.name === 'Target'), birch = JSON.stringify(who(s, b)), bag = JSON.stringify(s.inv.filter((i: any) => i.player === b.id))
+  for (const [x, v] of [['hp', { by: -9 }], ['conditions', { list: ['prone'] }]] as const) await expect(as(a, x, { ...v, foe: foe.id })).rejects.toThrow(/Only the DM/)
+  for (const [x, v] of [['temp', { to: 5 }], ['stats', { ac: 16 }], ['used', { set: { k: 1 } }], ['rest', { long: false }], ['sheet', { sheet: null }], ['deaths', { ok: 0, bad: 0 }]] as const) await as(a, x, { ...v, player: b.id })
+  await expect(as(a, 'pay', { to: b.id, cp: -500 })).rejects.toThrow(/amount/); await expect(as(a, 'pay', { player: b.id, to: a.id, cp: 5 })).rejects.toThrow()
+  await expect(as(a, 'used', { set: { junk: 'x'.repeat(30000) } })).rejects.toThrow(/too much/); await expect(as(a, 'endturn')).rejects.toThrow()
+  s = await see(); expect(JSON.stringify(who(s, b))).toBe(birch); expect(JSON.stringify(s.inv.filter((i: any) => i.player === b.id))).toBe(bag); expect(s.foes.find((f: any) => f.id === foe.id).hp).toBe(40)
+  expect(s.log.some((l: any) => /Ash changed: AC \d+ to 16/.test(l.text))).toBe(true); await dm('end', { clear: true })
+})
+test('gold and items only come from the DM unless the DM allows it', async () => {
+  const own = await dm('selfserve', { on: false }); await expect(as(a, 'money', { by: 1 })).rejects.toThrow(/Your DM/); await expect(as(a, 'add', { data: { name: 'Vorpal Sword' } })).rejects.toThrow(/Your DM/)
+  await as(a, 'money', { by: -1 }); expect(who(await see(), a).cp).toBe(who(own, a).cp - 1); await dm('money', { player: a.id, by: 1 })
+})
+test('the tables cannot be reached around the two functions', async () => {
+  for (const role of ['anon', 'authenticated']) { await L.db.exec(`set role ${role}`)
+    try { for (const q of ['select * from dnd.campaign', 'select code from dnd.player', 'update dnd.player set cp = 1', "select dnd.new_campaign('x')", "select dnd.hash('x')", "select dnd.put(null, null, null, '{}', 1)"]) await expect(L.db.query(q), q).rejects.toThrow(/permission denied/) } finally { await L.db.exec('reset role') } }
+})
+test('a replaced DM code works at once and the old one is dead; no code reaches a player', async () => {
+  const s = await dm('newdmcode'), old = L.dm; expect(s.newCode).toMatch(/^(\w{4}-){3}\w{4}$/); L.dm = s.newCode
+  await expect(L.call('dnd_state', { code: old })).rejects.toThrow(/does not match/); expect((await see()).role).toBe('dm'); expect(JSON.stringify(await see())).not.toContain(s.newCode); expect(JSON.stringify(await see(a))).not.toMatch(/newCode|dm_hash/)
 })
