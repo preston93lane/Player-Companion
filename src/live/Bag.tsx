@@ -28,7 +28,7 @@ export function Bag(p: Props) {
   const shown = bag.filter(h => !q.trim() || h.data.name.toLowerCase().includes(q.trim().toLowerCase())), kinds = Object.keys(KINDS).filter(k => shown.some(h => h.data.kind === k)), other = shown.filter(h => !(h.data.kind in KINDS))
   const open = (h: Held) => show({ title: h.data.name, body: <One h={h} {...p} /> })
   const Row = ({ h }: { h: Held }) => <li><button className="card" onClick={() => open(h)}><b className="card-name">{h.data.name}{count(h)}</b><ItemChips i={h.data} more={[h.worn && 'Equipped', h.attuned && 'Attuned']} />{h.note && <small>{h.note}</small>}</button></li>
-  const tabs = [['mine', 'My things'], ['stash', `Party stash${stash.length ? ` (${stash.length})` : ''}`], ...(s.shops.length || tab === 'shops' ? [['shops', s.shops.length > 1 ? 'Shops' : 'Shop']] : [])]
+  const tabs = [['mine', 'My things'], ['stash', `Party loot${stash.length ? ` (${stash.length})` : ''}`], ...(s.shops.length || tab === 'shops' ? [['shops', s.shops.length > 1 ? 'Shops' : 'Shop']] : [])]
   const kit = s.selfServe && c && !bag.length && all ? startingGear(c, all) : null
   return <>
     <section className="hero purse"><div className="who"><h1>{coins(me.cp ?? 0)}</h1><p>{me.name}’s money</p></div><div className="filters"><button className="filter" onClick={() => show({ title: 'Your money', body: <Purse {...p} /> })}>{s.selfServe ? 'Add, spend or give money' : 'Spend or give money'}</button></div></section>
@@ -40,7 +40,7 @@ export function Bag(p: Props) {
         {!bag.length && !kit && <p className="help">Nothing yet. {s.selfServe ? 'Your DM can hand you things, and you can add what is on your paper sheet.' : 'Your DM hands you things, and they show up here.'}</p>}
         {bag.length > 8 && <input type="search" aria-label="Search your bag" placeholder="Search your bag" value={q} onChange={e => setQ(e.target.value)} />}
         {kinds.map(k => <div key={k}><h3>{KINDS[k]}</h3><ul className="cards">{shown.filter(h => h.data.kind === k).map(h => <Row key={h.id} h={h} />)}</ul></div>)}{other.length > 0 && <div><h3>Other things</h3><ul className="cards">{other.map(h => <Row key={h.id} h={h} />)}</ul></div>}</Section></>
-    : tab === 'stash' ? <Section title="Party stash"><p className="help">Shared by the whole party. Anyone can take from it.</p>{stash.length ? <ul className="cards">{stash.map(h => <Row key={h.id} h={h} />)}</ul> : <p>It is empty. Open one of your things to put it here.</p>}</Section>
+    : tab === 'stash' ? <Section title="Party loot"><p className="help">What’s in the Bag of Holding. Anyone in the party can take from it.</p>{stash.length ? <ul className="cards">{stash.map(h => <Row key={h.id} h={h} />)}</ul> : <p>It is empty. Open one of your things to put it here.</p>}</Section>
     : <Shops {...p} />}
   </>
 }
@@ -59,7 +59,7 @@ function One({ h, s, me, c, bag, act, close }: Props & { h: Held }) {
       {h.data.att && <button className="quiet" onClick={() => run('item', { inv: h.id, attuned: !h.attuned })}>{h.attuned ? 'End attunement' : `Attune (${bag.filter(x => x.attuned).length} of 3 used)`}</button>}
       {heal ? <button className="main" onClick={() => setDrink(true)}>Drink one</button> : !canWear(h.data) && <button className="quiet" onClick={() => run('drop', { inv: h.id, qty: 1, why: 'used' })}>Use one</button>}</div>}
     {h.qty > 1 && <><h3>How many?</h3><div className="filters">{[...new Set([1, 5, 10, Math.floor(h.qty / 2), h.qty])].filter(n => n > 0 && n <= h.qty).sort((a, b) => a - b).map(n => <button key={n} className="filter" aria-pressed={qty === n} onClick={() => setQty(n)}>{n === h.qty ? `All ${n}` : n}</button>)}</div></>}
-    {mine && <><h3>Give {qty > 1 ? qty : 'it'} to</h3><div className="filters">{others.map(o => <button key={o.id} className="filter" onClick={() => run('give', { inv: h.id, qty, to: o.id })}>{o.name}</button>)}<button className="filter" onClick={() => run('give', { inv: h.id, qty, to: null })}>Party stash</button></div>
+    {mine && <><h3>Give {qty > 1 ? qty : 'it'} to</h3><div className="filters">{others.map(o => <button key={o.id} className="filter" onClick={() => run('give', { inv: h.id, qty, to: o.id })}>{o.name}</button>)}<button className="filter" onClick={() => run('give', { inv: h.id, qty, to: null })}>Party loot</button></div>
       <label className="field">Your note<input value={note} onChange={e => setNote(e.target.value)} onBlur={() => note !== h.note && void act('item', { inv: h.id, note })} placeholder="Where it came from, what you plan to do" /></label>
       <button className="quiet danger wide" onClick={() => { void act('drop', { inv: h.id, qty }, s.selfServe ? { text: `${h.data.name} removed.`, act: 'add', a: { data: h.data, qty } } : undefined); close() }}>Remove {qty > 1 ? qty : 'it'} from my bag</button></>}</>
 }

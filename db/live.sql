@@ -24,7 +24,7 @@ create table dnd.player (
 create table dnd.item (
   id uuid primary key default gen_random_uuid(), campaign_id uuid not null references dnd.campaign on delete cascade,
   data jsonb not null, dm jsonb not null default '{}');
--- A null player means the party's shared stash.
+-- A null player means the party loot everyone shares.
 create table dnd.inv (
   id uuid primary key default gen_random_uuid(), campaign_id uuid not null references dnd.campaign on delete cascade,
   player_id uuid references dnd.player on delete cascade, item_id uuid references dnd.item on delete set null, data jsonb not null,
@@ -201,7 +201,7 @@ begin
     else x := a->'data'; end if;
     if coalesce(x->>'name', '') = '' then raise exception 'Give it a name.'; end if;
     perform dnd.put(g.id, pid, it.id, x, n);
-    insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, case when dm then 'loot' else 'self' end, coalesce(p.name, 'The party stash') || case when dm then ' received ' else ' added ' end || case when n > 1 then n || ' × ' else '' end || (x->>'name') || '.');
+    insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, case when dm then 'loot' else 'self' end, coalesce(p.name, 'The party loot') || case when dm then ' received ' else ' added ' end || case when n > 1 then n || ' × ' else '' end || (x->>'name') || '.');
   when 'give', 'drop', 'item' then
     select * into i from dnd.inv where id = (a->>'inv')::uuid and campaign_id = g.id and (dm or player_id = me.id or (act = 'give' and player_id is null));
     if not found then raise exception 'That item has moved.'; end if; n := least(n, i.qty);
@@ -217,9 +217,9 @@ begin
       if n = i.qty then delete from dnd.inv where id = i.id; else update dnd.inv set qty = qty - n where id = i.id; end if;
       select z.name into note_ from dnd.player z where z.id = coalesce(i.player_id, me.id);
       msg := case when n > 1 then n || ' × ' else '' end || (i.data->>'name');
-      if act = 'drop' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, i.player_id, case when dm then 'loot' else 'self' end, case when i.player_id is null then msg || ' left the party stash.' when a->>'why' = 'used' then note_ || ' used ' || msg || '.' else note_ || ' no longer has ' || msg || '.' end);
+      if act = 'drop' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, i.player_id, case when dm then 'loot' else 'self' end, case when i.player_id is null then msg || ' left the party loot.' when a->>'why' = 'used' then note_ || ' used ' || msg || '.' else note_ || ' no longer has ' || msg || '.' end);
       else
-        insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, i.player_id, 'self', msg || ' went from ' || case when i.player_id is null then 'the party stash' else note_ end || ' to ' || coalesce(q.name, 'the party stash') || '.');
+        insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, i.player_id, 'self', msg || ' went from ' || case when i.player_id is null then 'the party loot' else note_ end || ' to ' || coalesce(q.name, 'the party loot') || '.');
         if tid is not null and i.player_id is not null then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, tid, 'loot', note_ || ' gave you ' || msg || '.'); end if;
       end if;
     end if;

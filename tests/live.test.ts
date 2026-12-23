@@ -52,7 +52,7 @@ test('shops: price, stock, and never more than you can pay', async () => {
   await expect(as(a, 'buy', { stock: shield.id })).rejects.toThrow(/sold out/)
   await as(a, 'buy', { stock: torch.id, qty: 5 }); s = await as(a, 'buy', { stock: torch.id, qty: 5 }); expect(s.inv.filter((i: any) => i.data.name === 'Torch').map((i: any) => i.qty)).toEqual([10])
 })
-test('giving things and money, and the party stash', async () => {
+test('giving things and money, and the party loot', async () => {
   let s = await see(a); const torch = s.inv.find((i: any) => i.data.name === 'Torch')
   await as(a, 'give', { inv: torch.id, qty: 4, to: b.id }); s = await as(a, 'give', { inv: torch.id, qty: 1, to: null })
   const all = (await see()).inv.filter((i: any) => i.data.name === 'Torch'); expect(all.map((i: any) => i.qty).sort()).toEqual([1, 4, 5])
