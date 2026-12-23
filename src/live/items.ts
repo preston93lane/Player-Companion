@@ -71,5 +71,5 @@ export function unmask(text: string, l: LibItem[] = []) { for (const i of l) if 
 /** Work a shop does, such as repairs. It sits on the shelves with the goods but never goes in a bag. */
 export const isService = (k: { data: Item }) => k.data.kind === 'service'
 /** What a shop gives a player for n of something, worked out the same way the database does. 0 means it has no set price. */
-export const sellsFor = (shop: Shop, i: Item, n = 1) => Math.floor(Math.min(i.cp ?? 0, ...shop.stock.filter(k => k.data.name === i.name).map(k => k.price)) * n * shop.pays / 100)
+export const sellsFor = (shop: Shop, i: Item, n = 1) => Math.floor(Math.min(i.cp ?? 0, ...shop.stock.filter(k => k.data.name === i.name).map(k => k.price)) * n * shop.pays[i.rarity === 'uncommon' ? 1 : ['rare', 'very rare', 'legendary', 'artifact'].includes(i.rarity ?? '') ? 2 : 0] / 100)
 export const copyOf = ({ id: _, ...i }: Item): Item => i

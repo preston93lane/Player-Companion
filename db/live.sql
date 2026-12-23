@@ -32,8 +32,9 @@ create table dnd.inv (
 create table dnd.shop (
   id uuid primary key default gen_random_uuid(), campaign_id uuid not null references dnd.campaign on delete cascade,
   name text not null, blurb text not null default '', open boolean not null default false, ord serial,
-  pays int not null default 50 check (pays between 0 and 100), -- percent of an item's price the shop gives a player for it; 0 means the DM makes the offer
-  cash bigint check (cash >= 0)); -- what the shop can spend on players' things, which only the DM sees; null is no limit
+  -- Percent of an item's price the shop gives a player for it: common or no rarity, uncommon, then rare and above. With offers on, only the DM can sell to it, at a price the DM names.
+  pays int not null default 75 check (pays between 0 and 100), pays_uncommon int not null default 90 check (pays_uncommon between 0 and 100), pays_rare int not null default 100 check (pays_rare between 0 and 100), offers boolean not null default false,
+  cash bigint not null default 50000 check (cash >= 0), purse bigint not null default 50000 check (purse >= 0)); -- what the shop can still spend on players' things, and what the DM's reset puts it back to. Only the DM sees either
 create table dnd.stock (
   id uuid primary key default gen_random_uuid(), shop_id uuid not null references dnd.shop on delete cascade, item_id uuid references dnd.item on delete set null,
   data jsonb not null, price bigint not null check (price >= 0), qty int check (qty >= 0), ord serial,
@@ -84,7 +85,7 @@ begin
         else jsonb_build_object('id', p.id, 'name', p.name, 'line', p.line, 'hp', p.hp, 'max_hp', p.max_hp, 'temp', p.temp, 'conditions', p.conditions) end order by p.ord), '[]') from dnd.player p where p.campaign_id = g.id),
     'inv', (select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'player', i.player_id, 'item', case when dm then i.item_id end, 'data', i.data, 'qty', i.qty, 'worn', i.worn, 'attuned', i.attuned, 'note', i.note) order by i.ord), '[]')
         from dnd.inv i where i.campaign_id = g.id and (dm or i.player_id = me.id or i.player_id is null)),
-    'shops', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'blurb', s.blurb, 'open', s.open, 'pays', s.pays, 'cash', case when dm then s.cash end,
+    'shops', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'blurb', s.blurb, 'open', s.open, 'pays', jsonb_build_array(s.pays, s.pays_uncommon, s.pays_rare), 'offers', s.offers, 'cash', case when dm then s.cash end, 'purse', case when dm then s.purse end,
         'stock', (select coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'item', case when dm then k.item_id end, 'data', k.data, 'price', k.price, 'qty', k.qty, 'hidden', k.hidden) order by k.ord), '[]') from dnd.stock k where k.shop_id = s.id and (dm or not k.hidden))) order by s.ord), '[]')
         from dnd.shop s where s.campaign_id = g.id and (dm or s.open)),
     'foes', (select coalesce(jsonb_agg(case when dm then to_jsonb(f) - 'campaign_id'
@@ -217,10 +218,10 @@ begin
         if tid is not null then select * into q from dnd.player where id = tid and campaign_id = g.id; if not found then raise exception 'That player is gone.'; end if; end if;
         perform dnd.put(g.id, tid, i.item_id, i.data, n);
       end if;
-      if act = 'drop' and a ? 'shop' then -- sold: only to an open shop, and never for more than the same thing costs on its shelf
-        select * into s from dnd.shop where id = (a->>'shop')::uuid and campaign_id = g.id and open; if not found then raise exception 'That shop is closed.'; end if;
-        if i.player_id is null then raise exception 'Take it from the party loot first.'; end if; if s.pays = 0 then raise exception '% only takes offers. Ask your DM.', s.name; end if;
-        cost := floor(least((i.data->>'cp')::numeric, (select min(price) from dnd.stock where shop_id = s.id and not hidden and data->>'name' = i.data->>'name')) * n * s.pays / 100);
+      if act = 'drop' and a ? 'shop' then -- sold: only to an open shop, at its rate, and never for more than the same thing costs on its shelf. The DM can name the price instead, at any shop
+        select * into s from dnd.shop where id = (a->>'shop')::uuid and campaign_id = g.id and (open or dm); if not found then raise exception 'That shop is closed.'; end if;
+        if i.player_id is null then raise exception 'Take it from the party loot first.'; end if; if s.offers and not dm then raise exception '% only takes offers. Ask your DM.', s.name; end if;
+        if dm and a ? 'price' then cost := (a->>'price')::bigint; else cost := floor(least((i.data->>'cp')::numeric, (select min(price) from dnd.stock where shop_id = s.id and not hidden and data->>'name' = i.data->>'name')) * n * case when i.data->>'rarity' = 'uncommon' then s.pays_uncommon when i.data->>'rarity' in ('rare', 'very rare', 'legendary', 'artifact') then s.pays_rare else s.pays end / 100); end if;
         if coalesce(cost, 0) <= 0 then raise exception 'That has no set price. Ask your DM what the shop would pay.'; end if;
         if s.cash < cost then raise exception '% cannot afford that.', s.name; end if;
         update dnd.shop set cash = cash - cost where id = s.id; update dnd.player set cp = cp + cost where id = i.player_id;
@@ -285,7 +286,9 @@ begin
 
   -- Shops ------------------------------------------------------------------
   when 'shop' then
-    if a ? 'id' then update dnd.shop set name = coalesce(nullif(left(a->>'name', 80), ''), name), blurb = left(coalesce(a->>'blurb', blurb), 400), open = coalesce((a->>'open')::boolean, open), pays = greatest(0, least(100, coalesce((a->>'pays')::int, pays))), cash = case when a ? 'cash' then greatest(0, (a->>'cash')::bigint) else cash end where id = (a->>'id')::uuid and campaign_id = g.id returning * into s;
+    if a ? 'id' then update dnd.shop set name = coalesce(nullif(left(a->>'name', 80), ''), name), blurb = left(coalesce(a->>'blurb', blurb), 400), open = coalesce((a->>'open')::boolean, open), offers = coalesce((a->>'offers')::boolean, offers),
+        pays = greatest(0, least(100, coalesce((a->'pays'->>0)::int, pays))), pays_uncommon = greatest(0, least(100, coalesce((a->'pays'->>1)::int, pays_uncommon))), pays_rare = greatest(0, least(100, coalesce((a->'pays'->>2)::int, pays_rare))),
+        purse = greatest(0, coalesce((a->>'purse')::bigint, purse)), cash = case when (a->>'reset')::boolean then purse else greatest(0, coalesce((a->>'cash')::bigint, cash)) end where id = (a->>'id')::uuid and campaign_id = g.id returning * into s;
       if (a->>'open')::boolean then insert into dnd.log (campaign_id, kind, text) values (g.id, 'shop', s.name || ' is open for business.'); end if;
     else insert into dnd.shop (campaign_id, name, blurb) values (g.id, coalesce(nullif(left(a->>'name', 80), ''), 'New shop'), left(coalesce(a->>'blurb', ''), 400)); end if;
   when 'delshop' then delete from dnd.shop where id = (a->>'id')::uuid and campaign_id = g.id;

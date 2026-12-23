@@ -53,20 +53,31 @@ test('shops: price, stock, and never more than you can pay', async () => {
   await as(a, 'buy', { stock: torch.id, qty: 5 }); s = await as(a, 'buy', { stock: torch.id, qty: 5 }); expect(s.inv.filter((i: any) => i.data.name === 'Torch').map((i: any) => i.qty)).toEqual([10])
 })
 test('selling: only to an open shop, at its rate, and never for more than its shelf price', async () => {
-  let s = await dm('shop', { name: 'Pawnbroker' }); const shop = s.shops.find((x: any) => x.name === 'Pawnbroker'); expect(shop).toMatchObject({ open: false, pays: 50 })
+  let s = await dm('shop', { name: 'Pawnbroker' }); const shop = s.shops.find((x: any) => x.name === 'Pawnbroker'); expect(shop).toMatchObject({ open: false, pays: [75, 90, 100], offers: false, cash: 50000, purse: 50000 }); await dm('shop', { id: shop.id, pays: [50] })
   await dm('stock', { shop: shop.id, items: [{ data: { name: 'Cheap lamp' }, price: 10 }] })
   for (const [name, cp, qty] of [['Ruby', 1000, 2], ['Cheap lamp', 5000, 1], ['Odd rock', undefined, 1]] as const) await dm('add', { player: a.id, qty, data: { name, cp } }); await dm('add', { data: { name: 'Shared gem', cp: 1000 } })
   s = await see(a); const cp = who(s, a).cp, held = (n: string) => s.inv.find((i: any) => i.data.name === n), sell = (n: string, p = a) => as(p, 'drop', { inv: held(n).id, shop: shop.id })
   await expect(sell('Ruby')).rejects.toThrow(/closed/); await dm('shop', { id: shop.id, open: true })
-  s = await sell('Ruby'); expect(who(s, a).cp).toBe(cp + 500); expect(held('Ruby').qty).toBe(1); expect(sellsFor({ ...shop, open: true }, { name: 'Ruby', kind: 'gear', cp: 1000 })).toBe(500)
+  s = await sell('Ruby'); expect(who(s, a).cp).toBe(cp + 500); expect(held('Ruby').qty).toBe(1); expect(sellsFor({ ...shop, pays: [50, 90, 100] }, { name: 'Ruby', kind: 'gear', cp: 1000 })).toBe(500)
   s = await sell('Cheap lamp'); expect(who(s, a).cp).toBe(cp + 505); await expect(sell('Odd rock')).rejects.toThrow(/no set price/)
   await expect(sell('Ruby', b)).rejects.toThrow(/moved/); await expect(sell('Shared gem')).rejects.toThrow(/moved/)
-  await dm('shop', { id: shop.id, pays: 0 }); await expect(sell('Ruby')).rejects.toThrow(/only takes offers/)
-  await dm('shop', { id: shop.id, pays: 50, cash: 499 }); await expect(sell('Ruby')).rejects.toThrow(/cannot afford/); expect((await see(a)).shops.find((x: any) => x.id === shop.id).cash).toBeNull()
-  await as(a, 'buy', { stock: (await see(a)).shops.find((x: any) => x.id === shop.id).stock[0].id }); s = await sell('Ruby'); expect((await see()).shops.find((x: any) => x.id === shop.id).cash).toBe(9); await dm('shop', { id: shop.id, cash: null })
+  await dm('shop', { id: shop.id, offers: true }); await expect(sell('Ruby')).rejects.toThrow(/only takes offers/); await expect(as(a, 'drop', { inv: held('Ruby').id, shop: shop.id, price: 9999 })).rejects.toThrow(/only takes offers/)
+  await dm('shop', { id: shop.id, offers: false, cash: 499 }); await expect(sell('Ruby')).rejects.toThrow(/cannot afford/); expect((await see(a)).shops.find((x: any) => x.id === shop.id).cash).toBeNull(); expect((await see(a)).shops.find((x: any) => x.id === shop.id).purse).toBeNull()
+  await as(a, 'buy', { stock: (await see(a)).shops.find((x: any) => x.id === shop.id).stock[0].id }); s = await sell('Ruby'); expect((await see()).shops.find((x: any) => x.id === shop.id).cash).toBe(9); expect((await dm('shop', { id: shop.id, reset: true })).shops.find((x: any) => x.id === shop.id).cash).toBe(50000)
   await dm('add', { player: a.id, data: { name: 'Ruby', cp: 1000 } }); s = await see(a)
-  await dm('shop', { id: shop.id, pays: 100, open: false }); await expect(sell('Ruby')).rejects.toThrow(/closed/); expect((await see(a)).shops.some((x: any) => x.id === shop.id)).toBe(false)
+  await dm('shop', { id: shop.id, open: false }); await expect(sell('Ruby')).rejects.toThrow(/closed/); expect((await see(a)).shops.some((x: any) => x.id === shop.id)).toBe(false)
   await as(a, 'drop', { inv: held('Ruby').id }); await as(a, 'drop', { inv: held('Odd rock').id })
+})
+test('selling by rarity, and a price only the DM can name, come out of the shop\'s limited coins', async () => {
+  let s = await dm('shop', { name: 'Curios' }); const shop = s.shops.find((x: any) => x.name === 'Curios'), till = async () => (await see()).shops.find((x: any) => x.id === shop.id).cash; await dm('shop', { id: shop.id, open: true })
+  let sum = 0; for (const [rarity, gets] of [[undefined, 750], ['common', 750], ['uncommon', 900], ['rare', 1000], ['very rare', 1000], ['legendary', 1000]] as const) {
+    const data = { name: `Orb ${rarity}`, kind: 'wondrous', cp: 1000, rarity }; await dm('add', { player: a.id, data }); s = await see(a); const had = who(s, a).cp
+    expect(sellsFor(s.shops.find((x: any) => x.id === shop.id), data)).toBe(gets); s = await as(a, 'drop', { inv: s.inv.find((i: any) => i.data.name === data.name).id, shop: shop.id, price: 99999 }); expect(who(s, a).cp - had).toBe(gets); sum += gets }
+  expect(await till()).toBe(50000 - sum)
+  await dm('add', { player: a.id, qty: 2, data: { name: 'Odd idol' } }); s = await dm('shop', { id: shop.id, open: false, offers: true, cash: 300, purse: 700 }); const inv = s.inv.find((i: any) => i.data.name === 'Odd idol').id, had = who(s, a).cp
+  await expect(dm('drop', { inv, shop: shop.id, qty: 2, price: 301 })).rejects.toThrow(/cannot afford/); s = await dm('drop', { inv, shop: shop.id, qty: 2, price: 300 })
+  expect(who(s, a).cp - had).toBe(300); expect(s.inv.some((i: any) => i.id === inv)).toBe(false); expect(await till()).toBe(0); await dm('shop', { id: shop.id, reset: true }); expect(await till()).toBe(700)
+  await expect(as(a, 'shop', { id: shop.id, reset: true })).rejects.toThrow()
 })
 test('services put nothing in a bag, and players never receive a hidden row until the DM shows it', async () => {
   let s = await dm('shop', { name: 'Smithy' }); const shop = s.shops.find((x: any) => x.name === 'Smithy'), rows = async () => (await see()).shops.find((x: any) => x.id === shop.id).stock
