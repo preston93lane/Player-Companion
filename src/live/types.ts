@@ -27,7 +27,7 @@ export type Player = {
   code?: string; ac?: number; init_bonus?: number; pp?: number; speed?: number; cp?: number; used?: Used; deaths?: { ok: number; bad: number }; sheet?: Character | null; extra?: Extra; seen_at?: string | null
 }
 export type Stock = { id: string; item?: string | null; data: Item; price: number; qty: number | null }
-export type Shop = { id: string; name: string; blurb: string; open: boolean; stock: Stock[] }
+export type Shop = { id: string; name: string; blurb: string; open: boolean; pays: number; stock: Stock[] }
 export type Foe = {
   id: string; kind: 'monster' | 'player' | 'lair'; player_id: string | null; name: string; init: number | null; conditions: string[]
   state?: '' | 'down' | 'bloodied' | 'hurt' | 'fresh'      // what players get instead of hit points

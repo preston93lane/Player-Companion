@@ -31,7 +31,8 @@ create table dnd.inv (
   qty int not null default 1 check (qty > 0), worn boolean not null default false, attuned boolean not null default false, note text not null default '', ord bigserial);
 create table dnd.shop (
   id uuid primary key default gen_random_uuid(), campaign_id uuid not null references dnd.campaign on delete cascade,
-  name text not null, blurb text not null default '', open boolean not null default false, ord serial);
+  name text not null, blurb text not null default '', open boolean not null default false, ord serial,
+  pays int not null default 50 check (pays between 0 and 100)); -- percent of an item's price the shop gives a player for it; 0 buys nothing
 create table dnd.stock (
   id uuid primary key default gen_random_uuid(), shop_id uuid not null references dnd.shop on delete cascade, item_id uuid references dnd.item on delete set null,
   data jsonb not null, price bigint not null check (price >= 0), qty int check (qty >= 0), ord serial);
@@ -81,7 +82,7 @@ begin
         else jsonb_build_object('id', p.id, 'name', p.name, 'line', p.line, 'hp', p.hp, 'max_hp', p.max_hp, 'temp', p.temp, 'conditions', p.conditions) end order by p.ord), '[]') from dnd.player p where p.campaign_id = g.id),
     'inv', (select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'player', i.player_id, 'item', case when dm then i.item_id end, 'data', i.data, 'qty', i.qty, 'worn', i.worn, 'attuned', i.attuned, 'note', i.note) order by i.ord), '[]')
         from dnd.inv i where i.campaign_id = g.id and (dm or i.player_id = me.id or i.player_id is null)),
-    'shops', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'blurb', s.blurb, 'open', s.open,
+    'shops', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'blurb', s.blurb, 'open', s.open, 'pays', s.pays,
         'stock', (select coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'item', case when dm then k.item_id end, 'data', k.data, 'price', k.price, 'qty', k.qty) order by k.ord), '[]') from dnd.stock k where k.shop_id = s.id)) order by s.ord), '[]')
         from dnd.shop s where s.campaign_id = g.id and (dm or s.open)),
     'foes', (select coalesce(jsonb_agg(case when dm then to_jsonb(f) - 'campaign_id'
@@ -214,10 +215,18 @@ begin
         if tid is not null then select * into q from dnd.player where id = tid and campaign_id = g.id; if not found then raise exception 'That player is gone.'; end if; end if;
         perform dnd.put(g.id, tid, i.item_id, i.data, n);
       end if;
+      if act = 'drop' and a ? 'shop' then -- sold: only to an open shop, and never for more than the same thing costs on its shelf
+        select * into s from dnd.shop where id = (a->>'shop')::uuid and campaign_id = g.id and open; if not found then raise exception 'That shop is closed.'; end if;
+        if i.player_id is null then raise exception 'Take it from the party loot first.'; end if; if s.pays = 0 then raise exception '% is not buying.', s.name; end if;
+        cost := floor(least((i.data->>'cp')::numeric, (select min(price) from dnd.stock where shop_id = s.id and data->>'name' = i.data->>'name')) * n * s.pays / 100);
+        if coalesce(cost, 0) <= 0 then raise exception 'That has no set price. Ask your DM what the shop would pay.'; end if;
+        update dnd.player set cp = cp + cost where id = i.player_id;
+      end if;
       if n = i.qty then delete from dnd.inv where id = i.id; else update dnd.inv set qty = qty - n where id = i.id; end if;
       select z.name into note_ from dnd.player z where z.id = coalesce(i.player_id, me.id);
       msg := case when n > 1 then n || ' × ' else '' end || (i.data->>'name');
-      if act = 'drop' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, i.player_id, case when dm then 'loot' else 'self' end, case when i.player_id is null then msg || ' left the party loot.' when a->>'why' = 'used' then note_ || ' used ' || msg || '.' else note_ || ' no longer has ' || msg || '.' end);
+      if act = 'drop' and a ? 'shop' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, i.player_id, 'shop', note_ || ' sold ' || msg || ' to ' || s.name || ' for ' || dnd.coins(cost) || '.');
+      elsif act = 'drop' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, i.player_id, case when dm then 'loot' else 'self' end, case when i.player_id is null then msg || ' left the party loot.' when a->>'why' = 'used' then note_ || ' used ' || msg || '.' else note_ || ' no longer has ' || msg || '.' end);
       else
         insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, i.player_id, 'self', msg || ' went from ' || case when i.player_id is null then 'the party loot' else note_ end || ' to ' || coalesce(q.name, 'the party loot') || '.');
         if tid is not null and i.player_id is not null then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, tid, 'loot', note_ || ' gave you ' || msg || '.'); end if;
@@ -273,7 +282,7 @@ begin
 
   -- Shops ------------------------------------------------------------------
   when 'shop' then
-    if a ? 'id' then update dnd.shop set name = coalesce(nullif(left(a->>'name', 80), ''), name), blurb = left(coalesce(a->>'blurb', blurb), 400), open = coalesce((a->>'open')::boolean, open) where id = (a->>'id')::uuid and campaign_id = g.id returning * into s;
+    if a ? 'id' then update dnd.shop set name = coalesce(nullif(left(a->>'name', 80), ''), name), blurb = left(coalesce(a->>'blurb', blurb), 400), open = coalesce((a->>'open')::boolean, open), pays = greatest(0, least(100, coalesce((a->>'pays')::int, pays))) where id = (a->>'id')::uuid and campaign_id = g.id returning * into s;
       if (a->>'open')::boolean then insert into dnd.log (campaign_id, kind, text) values (g.id, 'shop', s.name || ' is open for business.'); end if;
     else insert into dnd.shop (campaign_id, name, blurb) values (g.id, coalesce(nullif(left(a->>'name', 80), ''), 'New shop'), left(coalesce(a->>'blurb', ''), 400)); end if;
   when 'delshop' then delete from dnd.shop where id = (a->>'id')::uuid and campaign_id = g.id;
