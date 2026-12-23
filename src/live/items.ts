@@ -1,10 +1,10 @@
 import type { Character } from '../rules/character'
 import { ARMOR, WEAPON } from '../rules/data'
 import { packs } from '../rules/engine'
-import type { Held, Item, LibItem, Monster } from './types'
+import type { Held, Item, LibItem, Monster, Shop } from './types'
 
 export const KINDS: Record<string, string> = { weapon: 'Weapons', armor: 'Armor', potion: 'Potions', scroll: 'Scrolls', ring: 'Rings', wand: 'Wands', staff: 'Staffs', rod: 'Rods', wondrous: 'Wondrous items', gear: 'Gear', tool: 'Tools', ammo: 'Ammunition', treasure: 'Treasure', quest: 'Quest items', mount: 'Mounts and vehicles' }
-export const KIND_ONE: Record<string, string> = { weapon: 'Weapon', armor: 'Armor', potion: 'Potion', scroll: 'Scroll', ring: 'Ring', wand: 'Wand', staff: 'Staff', rod: 'Rod', wondrous: 'Wondrous item', gear: 'Gear', tool: 'Tool', ammo: 'Ammunition', treasure: 'Treasure', quest: 'Quest item', mount: 'Mount or vehicle' }
+export const KIND_ONE: Record<string, string> = { weapon: 'Weapon', armor: 'Armor', potion: 'Potion', scroll: 'Scroll', ring: 'Ring', wand: 'Wand', staff: 'Staff', rod: 'Rod', wondrous: 'Wondrous item', gear: 'Gear', tool: 'Tool', ammo: 'Ammunition', treasure: 'Treasure', quest: 'Quest item', mount: 'Mount or vehicle', service: 'Service' }
 export const RARITIES = ['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact']
 
 let items: Promise<Item[]> | undefined, monsters: Promise<Monster[]> | undefined
@@ -68,4 +68,8 @@ export const rowsOf = (l: LibItem[] = []): Row[] => l.filter(i => !i.dm.mon).map
 export const realName = (l: LibItem[] | undefined, item: string | null | undefined) => item ? l?.find(i => i.id === item)?.dm.real : undefined
 /** What just happened is written for players. On the DM's side, a cover name gets the real one beside it. */
 export function unmask(text: string, l: LibItem[] = []) { for (const i of l) if (i.dm.real && text.includes(i.data.name)) return text.replace(i.data.name, () => `${i.data.name} (${i.dm.real})`); return text }
+/** Work a shop does, such as repairs. It sits on the shelves with the goods but never goes in a bag. */
+export const isService = (k: { data: Item }) => k.data.kind === 'service'
+/** What a shop gives a player for n of something, worked out the same way the database does. 0 means it has no set price. */
+export const sellsFor = (shop: Shop, i: Item, n = 1) => Math.floor(Math.min(i.cp ?? 0, ...shop.stock.filter(k => k.data.name === i.name).map(k => k.price)) * n * shop.pays[i.rarity === 'uncommon' ? 1 : ['rare', 'very rare', 'legendary', 'artifact'].includes(i.rarity ?? '') ? 2 : 0] / 100)
 export const copyOf = ({ id: _, ...i }: Item): Item => i
