@@ -9,6 +9,7 @@ import { MANEUVER, superiority } from '../rules/battle-master'
 import { ManeuverSave, maneuverUse, spellNumbers } from '../ui/SheetView'
 import { Gear } from './Bag'
 import { Bar, Conditions, Pips, Section, condName } from './parts'
+import { Paper } from './Paper'
 import { Roller, type Extra } from './Roller'
 import type { Act, Counter, Held, Player, State, Turn, Used } from './types'
 
@@ -22,8 +23,9 @@ export function Play(p: Props) {
     <Health me={me} act={act} show={show} close={close} />
     {s.fighting && foe && <Fight {...p} foe={foe} mine={mine} turn={turn} spend={spend} />}
     {s.fighting && !foe && <p className="help">A fight is on, but you are not in it.</p>}
-    {c ? <Doing {...p} c={c} used={used} use={use} spend={spend} tell={tell} /> : <NoSheet {...p} />}
+    {c && <Doing {...p} c={c} used={used} use={use} spend={spend} tell={tell} />}
     <Own own={used.own ?? []} set={own => use({ own })} />
+    {!c && <NoSheet {...p} />}
     <Rest me={me} c={c} act={act} show={show} close={close} />
   </>
 }
@@ -128,10 +130,10 @@ function UseManeuver({ c, id, left, go }: { c: Character; id: string; left: numb
     : <p className="cast" role="status">{got === 'own' ? `Used. Roll your d${die}.` : <>You rolled <b>{got}</b> on the d{die}.</>}</p>}
     {m.save && <ManeuverSave c={c} />}<Rules text={m.text} /></>
 }
-function NoSheet({ bag, act, toSheet }: Props) {
+function NoSheet({ me, bag, act, show, toSheet }: Props) {
   const w = bag.filter(h => h.worn && WEAPON.has(h.data.base ?? ''))
-  return <Section title="Attacks and powers"><Gear bag={bag} act={act} c={null} />{w.length > 0 && <ul className="rows">{w.map(h => { const x = WEAPON.get(h.data.base!)!; return <li key={h.id} className="res"><span><b>{h.data.name}</b><small>{x.dice}{h.data.bonus ? ` + ${h.data.bonus}` : ''} {x.type.toLowerCase()} plus your modifier</small></span></li> })}</ul>}
-    <p>Add your character and this screen lists every attack, spell and power with your bonuses already in.</p><button className="main wide" onClick={toSheet}>Add my character</button></Section>
+  return <><Paper me={me} show={show} /><Section title="Attacks and powers"><Gear bag={bag} act={act} c={null} />{w.length > 0 && <ul className="rows">{w.map(h => { const x = WEAPON.get(h.data.base!)!; return <li key={h.id} className="res"><span><b>{h.data.name}</b><small>{x.dice}{h.data.bonus ? ` + ${h.data.bonus}` : ''} {x.type.toLowerCase()} plus your modifier</small></span></li> })}</ul>}
+    <p>Add your character and this screen lists every attack, spell and power with your bonuses already in.</p><button className="main wide" onClick={toSheet}>Add my character</button></Section></>
 }
 function Own({ own, set }: { own: Counter[]; set: (o: Counter[]) => void }) {
   const [add, setAdd] = useState(false), [n, setN] = useState(''), [max, setMax] = useState('3'), [rest, setRest] = useState<'short' | 'long'>('long')

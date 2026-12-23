@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { localDb } from '../dev/localdb'
 import { readItems } from '../src/live/csv'
-import { readCoins } from '../src/live/items'
+import { readCoins, rowsOf, unmask } from '../src/live/items'
 let L: Awaited<ReturnType<typeof localDb>>, a: any, b: any
 const dm = (act: string, x: object = {}) => L.call('dnd_act', { code: L.dm, act, a: x })
 const as = (p: any, act: string, x: object = {}) => L.call('dnd_act', { code: p.code, act, a: x })
@@ -76,8 +76,8 @@ test('the fight: order, turns, skipping the dead, rounds, and ending a turn', as
   await as(b, 'endturn'); s = await dm('next'); expect(s.round).toBe(2); expect(n(s)).toBe('Ash'); expect(who(s, a).used).toEqual({ slot1: 1 })
   s = await dm('back'); expect(s.round).toBe(1); expect(n(s)).toBe('Goblin 2')
   s = await dm('hp', { foe: s.foes[0].id, by: -3 }); expect(who(s, a).hp).toBe(27)
-  s = await dm('delfoe', { id: s.turn }); expect(n(s)).toBe('Ash'); await dm('savefight', { name: 'Ambush' }); s = await dm('end', { clear: true })
-  expect(s.foes).toEqual([]); expect(s.fighting).toBe(false); expect(s.saved[0].foes[0].name).toBe('Goblin')
+  s = await dm('delfoe', { id: s.turn }); expect(n(s)).toBe('Birch'); s = await dm('next'); expect(n(s)).toBe('Ash'); await dm('savefight', { name: 'Ambush' }); s = await dm('end', { clear: true })
+  expect(s.foes).toEqual([]); expect(s.fighting).toBe(false); expect(s.saved[0].foes.map((f: any) => [f.kind, f.name, f.hp])).toEqual([['player', 'Ash', 27], ['monster', 'Goblin 1', -2], ['player', 'Birch', 20]])
 })
 test('the library is only sent when it changed', async () => {
   const s = await see(); expect(s.library).toBeTruthy(); expect((await L.call('dnd_state', { code: L.dm, lib: s.libRev })).library).toBeUndefined()
@@ -101,6 +101,19 @@ test('a spreadsheet of items keeps the DM columns away from players', async () =
   expect(s.library.filter((i: any) => i.data.name === 'Tin crown')).toHaveLength(1)
   await dm('add', { player: a.id, item: s.library.find((i: any) => i.data.name === 'Tin crown').id }); expect(JSON.stringify(await see(a))).not.toContain('SECRET')
   await expect(as(a, 'saveitems', { items: rows })).rejects.toThrow(/Only the DM/)
+})
+test('an item with a cover name: players never receive the real one until it is revealed', async () => {
+  const rows = readItems('Name,Name players see,Type,Player description (give),Hidden\nPoisoned Wine,Bottle of Red Wine,potion,Wine.,Deadly\nPlain Cup,,gear,A cup.,\n')
+  expect(rows[0].data.name).toBe('Bottle of Red Wine'); expect(rows[0].dm.real).toBe('Poisoned Wine'); expect(rows[1].dm.real).toBeUndefined()
+  let s = await dm('saveitems', { items: rows }); const it = s.library.find((i: any) => i.dm.real === 'Poisoned Wine')
+  expect(rowsOf(s.library).find(i => i.lib === it)).toMatchObject({ name: 'Poisoned Wine', as: 'Bottle of Red Wine' })
+  await dm('add', { player: a.id, item: it.id }); await dm('add', { item: it.id })
+  s = await dm('shop', { name: 'Wine cellar', open: true }); const shop = s.shops.find((x: any) => x.name === 'Wine cellar'); await dm('stock', { shop: shop.id, items: [{ item: it.id, price: 5, qty: 1 }] })
+  for (const p of [a, b]) { const t = JSON.stringify(await see(p)); expect(t).toContain('Bottle of Red Wine'); expect(t).not.toMatch(/Poisoned|Deadly/) }
+  expect(unmask((await see()).log.find((l: any) => l.text.includes('Bottle')).text, (await see()).library)).toContain('(Poisoned Wine)')
+  await dm('saveitem', { id: it.id, data: { ...it.data, name: 'Poisoned Wine' }, dm: { hidden: 'Deadly' }, tell: 'yes' })
+  const t = JSON.stringify(await see(a)); expect(t).toContain('Poisoned Wine'); expect(t).not.toContain('Deadly')
+  await dm('shop', { id: shop.id, open: false })
 })
 test('money reads the way people type it', () => {
   for (const [t, n] of [['12', 1200], ['1 gp 5 sp', 150], ['3sp', 30], ['2.5 gp', 250], ['1,000 gp', 100000], ['lots', undefined]] as const) expect(readCoins(t)).toBe(n)
@@ -149,4 +162,28 @@ test('the DM is told when players change their own temporary HP, death saves or 
   await as(a, 'temp', { to: 500 }); await as(a, 'deaths', { ok: 1, bad: 0 }); await as(a, 'sheet', { sheet: { level: 1 } }); const s = await as(a, 'sheet', { sheet: { level: 20 } }), t = (await see()).log.map((l: any) => l.text)
   for (const x of ['Ash set temporary HP to 500.', 'Ash death saves: 1 passed, 0 failed.', 'Ash added a character sheet.', 'Ash changed level from 1 to 20.']) expect(t).toContain(x)
   expect(s.role).toBe('player')
+})
+
+test('the board works like the DM Screen: its own order until sorted, rolls plus bonus, copies next to the original', async () => {
+  let s = await dm('foes', { list: [{ name: 'Wolf', max_hp: 11, init_bonus: 2 }] }); await dm('party'); s = await dm('foes', { list: [{ name: 'Lair Action', kind: 'lair', init: 20 }] }); const names = (x: any) => x.foes.map((f: any) => f.name), f = (n: string) => s.foes.find((y: any) => y.name === n)
+  expect(names(s)).toEqual(['Wolf', 'Ash', 'Birch', 'Lair Action']); expect((await see(a)).foes).toEqual([])   // nothing reaches the phones while the DM sets up
+  s = await dm('foe', { id: f('Wolf').id, roll: 10 }); expect(f('Wolf')).toMatchObject({ roll: 10, init: 12 }); s = await dm('foe', { id: f('Wolf').id, init_bonus: 5 }); expect(f('Wolf').init).toBe(15)
+  s = await dm('dupfoe', { id: f('Wolf').id }); expect(names(s)).toEqual(['Wolf 1', 'Wolf 2', 'Ash', 'Birch', 'Lair Action']); expect(f('Wolf 2')).toMatchObject({ init: null, roll: null })
+  await expect(dm('dupfoe', { id: f('Ash').id })).rejects.toThrow(/gone/)
+  s = await dm('rollinit', { all: true }); expect(s.fighting).toBe(true); expect(f('Wolf 2').init).toBe(f('Wolf 2').roll + 5); await as(a, 'init', { total: 40 }); s = await dm('sort'); expect(names(s)[0]).toBe('Ash'); expect(s.turn).toBe(f('Ash').id)
+  s = await dm('hp', { foe: f('Wolf 1').id, by: -15 }); expect(f('Wolf 1').hp).toBe(-4); s = await dm('hp', { foe: f('Wolf 1').id, by: 5 }); expect(f('Wolf 1').hp).toBe(1); s = await dm('foehp', { list: [{ id: f('Wolf 1').id, hp: 17 }] }); expect(f('Wolf 1')).toMatchObject({ hp: 17, max_hp: 17 })
+  await dm('next'); s = await dm('resetround'); expect([s.round, s.turn]).toEqual([1, null]); await dm('showfight', { on: false }); expect((await see(a)).foes).toEqual([])
+  await dm('temp', { player: a.id, to: 0 });  await dm('foe', { id: f('Wolf 1').id, notes: 'SECRET plan' }); await dm('hp', { player: a.id, by: -7 }); const hurt = who(await see(), a).hp; await dm('savefight', { name: 'Kept' }); await dm('end', { clear: true }); await dm('hp', { player: a.id, by: 7 })
+  const kept = (await see()).saved.find((x: any) => x.name === 'Kept').foes; s = await dm('foes', { list: kept, exact: true }); expect(names(s)).toContain('Wolf 1'); expect(f('Wolf 1').notes).toBe('SECRET plan'); expect(who(s, a).hp).toBe(hurt + 7)
+  await dm('end', { clear: true }); s = await dm('foes', { list: kept, exact: true, hp: true }); expect(who(s, a).hp).toBe(hurt); await dm('showfight', { on: true }); expect(JSON.stringify(await see(a))).not.toContain('SECRET'); await dm('end', { clear: true })
+})
+test('a DM Screen backup brings everything over once, and nothing private reaches a phone', async () => {
+  const { importBackup } = await import('../src/live/backup'), run = async () => importBackup(JSON.stringify(file), async (x, v = {}) => { await dm(x, v); return true }, await see())
+  const mage = { name: 'Cedar', ac: 12, maxHp: 22, initBonus: 1, sc: { str: 8, dex: 12, con: 14, int: 18, wis: 10, cha: 9 }, pp: 11, pi: 12, pv: 16, sdc: 14, spells: ['shield'], slots: { 1: { max: 4, used: 3 } }, res: [{ name: 'Misty Step', free: true, sk: 'misty step', max: 1, used: 0, rest: 'long' }], mans: [{ name: 'Push', desc: '15 ft' }], traits: [{ name: 'Fey Ancestry', note: 'Charm' }] }
+  const file = { app: 'dmscreen', parties: { Main: [mage] }, encounters: { Bridge: [{ type: 'player', name: 'Cedar', hp: 9, maxHp: 20, initRoll: '', initTotal: 0, st: {} }, { type: 'monster', name: 'Troll 1', ac: 15, hp: 40, maxHp: 84, initBonus: 1, initRoll: 9, initTotal: 10, st: { prone: true }, notes: 'SECRET' }] }, lootTables: { Vault: { name: 'Vault', items: [{ t: 'A crown [300 gp].', n: 'SECRET heir' }] } } }
+  expect(await run()).toBe('1 player, 1 saved encounter, 1 loot table'); expect(await run()).toBe('Nothing new')
+  let s = await see(); const c = s.players.find((x: any) => x.name === 'Cedar'); expect(c).toMatchObject({ max_hp: 22, hp: 22, pp: 11, extra: { party: 'Main', sc: { int: 18 }, pv: 16, sdc: 14, spells: ['shield'] } }); expect(c.used.own).toEqual([{ n: 'Level 1 spell slots', max: 4, u: 3, rest: 'long' }, { n: 'Misty Step', max: 1, u: 0, rest: 'long', free: true, sk: 'misty step', src: '' }])
+  expect(s.loot.Vault.items[0]).toMatchObject({ v: 'minor', n: 'SECRET heir' }); expect(s.saved.find((x: any) => x.name === 'Bridge').foes[1]).toMatchObject({ name: 'Troll 1', hp: 40, init: 10, roll: 9, conditions: ['prone'] })
+  const mine = await L.call('dnd_state', { code: c.code }); expect(who(mine, c).extra.sdc).toBe(14); expect(who(mine, a).extra).toBeUndefined(); expect(JSON.stringify(mine)).not.toMatch(/SECRET|Vault/); await expect(as(c, 'extra', { set: { sdc: 30 } })).rejects.toThrow(/Only the DM/)
+  await dm('loot', { name: 'Vault', table: null }); expect((await see()).loot).toEqual({}); await dm('delplayer', { player: c.id })
 })

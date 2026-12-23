@@ -8,29 +8,36 @@ export type Item = {
   ac?: number; saves?: number; bare?: boolean   // worn magic such as a Ring of Protection; bare means only without armor or a shield
   more?: string                    // extra dice on a hit, such as "2d6 fire"
 }
-export type DmNotes = { hidden?: string; rules?: string; value?: string; where?: string; holder?: string; quest?: string; section?: string; source?: string; mon?: Monster }
+/** real is the true name of an item that players know by another one. Their name for it is the item's own name. */
+export type DmNotes = { real?: string; hidden?: string; rules?: string; value?: string; where?: string; holder?: string; quest?: string; section?: string; source?: string; mon?: Monster }
 export type LibItem = { id: string; data: Item; dm: DmNotes }
 export type Held = { id: string; player: string | null; item?: string | null; data: Item; qty: number; worn: boolean; attuned: boolean; note: string }
-export type Counter = { n: string; max: number; u: number; rest: 'short' | 'long' }
+/** free marks a spell cast without a slot; sk is its spell and src where it comes from. */
+export type Counter = { n: string; max: number; u: number; rest: 'short' | 'long'; free?: boolean; sk?: string; src?: string }
+/** What a paper sheet holds beyond the basics. The DM writes it, and only its own player reads it. */
+export type Extra = { party?: string; sc?: Record<string, number>; pi?: number; pv?: number; sdc?: number; spells?: string[]; mans?: { name: string; desc: string }[]; traits?: { name: string; note: string }[] }
+export type LootTier = 'pocket' | 'salvage' | 'minor' | 'major'
+export type Find = { v: LootTier; t: string; n: string; keep: boolean; used: boolean }
+export type LootScene = { name: string; scene: string; kind: string; tier: string; items: Find[] }
 export type Turn = { action?: boolean; bonus?: boolean; reaction?: boolean; move?: number }
 export type Used = Record<string, unknown> & { turn?: Turn; own?: Counter[] }
 /** Other players only arrive with the first few fields. */
 export type Player = {
   id: string; name: string; line: string; hp: number; max_hp: number; temp: number; conditions: string[]
-  code?: string; ac?: number; init_bonus?: number; pp?: number; speed?: number; cp?: number; used?: Used; deaths?: { ok: number; bad: number }; sheet?: Character | null; seen_at?: string | null
+  code?: string; ac?: number; init_bonus?: number; pp?: number; speed?: number; cp?: number; used?: Used; deaths?: { ok: number; bad: number }; sheet?: Character | null; extra?: Extra; seen_at?: string | null
 }
 export type Stock = { id: string; item?: string | null; data: Item; price: number; qty: number | null }
 export type Shop = { id: string; name: string; blurb: string; open: boolean; stock: Stock[] }
 export type Foe = {
   id: string; kind: 'monster' | 'player' | 'lair'; player_id: string | null; name: string; init: number | null; conditions: string[]
   state?: '' | 'down' | 'bloodied' | 'hurt' | 'fresh'      // what players get instead of hit points
-  alias?: string; hidden?: boolean; ac?: number; max_hp?: number; hp?: number; temp?: number; init_bonus?: number; notes?: string; ref?: string; data?: Monster | null
+  alias?: string; hidden?: boolean; ac?: number; max_hp?: number; hp?: number; temp?: number; init_bonus?: number; roll?: number | null; notes?: string; ref?: string; data?: Monster | null
 }
 export type LogLine = { id: number; at: string; player: string | null; kind: string; text: string }
 export type Saved = { id: string; name: string; foes: Partial<Foe>[] }
 export type State = {
   role: 'dm' | 'player'; campaign: string; selfServe: boolean; newCode?: string; topic: string; rev: number; libRev: number; me: string | null; now: string; round: number; turn: string | null; fighting: boolean
-  players: Player[]; inv: Held[]; shops: Shop[]; foes: Foe[]; log: LogLine[]; saved?: Saved[]; library?: LibItem[]
+  players: Player[]; inv: Held[]; shops: Shop[]; foes: Foe[]; log: LogLine[]; saved?: Saved[]; loot?: Record<string, LootScene>; library?: LibItem[]
 }
 export type Line = [name: string, text: string]
 export type Monster = {

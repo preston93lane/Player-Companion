@@ -10,14 +10,16 @@ create table dnd.campaign (
   topic text not null default replace(gen_random_uuid()::text, '-', ''),
   rev bigint not null default 1, lib_rev bigint not null default 1,
   round int not null default 1, turn uuid, fighting boolean not null default false,
-  self_serve boolean not null default false); -- whether players may add gold and items to their own bags
+  self_serve boolean not null default false, -- whether players may add gold and items to their own bags
+  loot jsonb not null default '{}'); -- the DM's loot scenes by name, with private notes; never sent to players
 create table dnd.player (
   id uuid primary key default gen_random_uuid(), campaign_id uuid not null references dnd.campaign on delete cascade,
   name text not null, code text not null unique, line text not null default '',
   ac int not null default 10, max_hp int not null default 10, hp int not null default 10, temp int not null default 0,
   init_bonus int not null default 0, pp int not null default 10, speed int not null default 30, cp bigint not null default 0 check (cp >= 0),
   conditions jsonb not null default '[]', used jsonb not null default '{}', deaths jsonb not null default '{"ok":0,"bad":0}',
-  sheet jsonb, ord serial, seen_at timestamptz);
+  sheet jsonb, ord serial, seen_at timestamptz,
+  extra jsonb not null default '{}'); -- what a paper sheet holds: ability scores, passives, spells, maneuvers, traits. The DM writes it, its own player may read it
 -- The table's own items. "data" is what a player may read; "dm" never leaves the DM's screen.
 create table dnd.item (
   id uuid primary key default gen_random_uuid(), campaign_id uuid not null references dnd.campaign on delete cascade,
@@ -38,7 +40,7 @@ create table dnd.foe (
   kind text not null check (kind in ('monster', 'player', 'lair')), player_id uuid references dnd.player on delete cascade,
   name text not null, alias text not null default '', hidden boolean not null default false,
   ac int not null default 10, max_hp int not null default 1, hp int not null default 1, temp int not null default 0,
-  init int, init_bonus int not null default 0, conditions jsonb not null default '[]', notes text not null default '', ref text not null default '', data jsonb, ord serial,
+  init int, roll int, init_bonus int not null default 0, conditions jsonb not null default '[]', notes text not null default '', ref text not null default '', data jsonb, ord serial,
   unique (campaign_id, player_id));
 create table dnd.saved (
   id uuid primary key default gen_random_uuid(), campaign_id uuid not null references dnd.campaign on delete cascade,
@@ -85,10 +87,10 @@ begin
     'foes', (select coalesce(jsonb_agg(case when dm then to_jsonb(f) - 'campaign_id'
         else jsonb_build_object('id', f.id, 'kind', f.kind, 'player_id', f.player_id, 'name', case when f.kind = 'monster' and f.alias <> '' then f.alias else f.name end, 'init', f.init, 'conditions', f.conditions,
           'state', case when f.kind <> 'monster' then '' when f.hp <= 0 then 'down' when f.hp * 2 <= f.max_hp then 'bloodied' when f.hp < f.max_hp then 'hurt' else 'fresh' end) end
-        order by f.init desc nulls last, f.init_bonus desc, f.ord), '[]') from dnd.foe f where f.campaign_id = g.id and (dm or (g.fighting and not f.hidden))),
+        order by f.ord), '[]') from dnd.foe f where f.campaign_id = g.id and (dm or (g.fighting and not f.hidden))),
     'log', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'at', l.at, 'player', l.player_id, 'kind', l.kind, 'text', l.text) order by l.id desc), '[]')
         from (select * from dnd.log l where l.campaign_id = g.id and (dm or (not l.dm_only and (l.player_id is null or l.player_id = me.id))) order by l.id desc limit case when dm then 120 else 30 end) l))
-    || case when dm then jsonb_build_object('saved', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'name', v.name, 'foes', v.foes) order by v.name), '[]') from dnd.saved v where v.campaign_id = g.id)) else '{}' end
+    || case when dm then jsonb_build_object('loot', g.loot, 'saved', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'name', v.name, 'foes', v.foes) order by v.name), '[]') from dnd.saved v where v.campaign_id = g.id)) else '{}' end
     || case when dm and lib is distinct from g.lib_rev then jsonb_build_object('library', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'data', t.data, 'dm', t.dm) order by t.data->>'name'), '[]') from dnd.item t where t.campaign_id = g.id)) else '{}' end;
 end $$;
 
@@ -138,7 +140,7 @@ begin
       if f.kind = 'player' then select * into p from dnd.player where id = f.player_id; pid := p.id;
       else
         soak := case when n < 0 then least(f.temp, -n) else 0 end;
-        update dnd.foe set temp = temp - soak, hp = greatest(0, least(max_hp, hp + n + soak)) where id = f.id;
+        update dnd.foe set temp = temp - soak, hp = hp + n + soak where id = f.id; -- a creature may go below 0 or above its maximum; the DM decides what that means
         insert into dnd.log (campaign_id, kind, text, dm_only) values (g.id, 'hp', f.name || case when n < 0 then ' took ' || -n || ' damage.' else ' healed ' || n || '.' end, true);
       end if;
     end if;
@@ -153,7 +155,7 @@ begin
       insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, case when dm then 'hp' else 'self' end, p.name || msg);
     end if;
   when 'sethp' then -- also how the DM undoes a hit
-    if a ? 'foe' then update dnd.foe set hp = greatest(0, least(max_hp, (a->>'hp')::int)), temp = greatest(0, coalesce((a->>'temp')::int, temp)) where id = (a->>'foe')::uuid and campaign_id = g.id;
+    if a ? 'foe' then update dnd.foe set hp = (a->>'hp')::int, temp = greatest(0, coalesce((a->>'temp')::int, temp)) where id = (a->>'foe')::uuid and campaign_id = g.id;
     else update dnd.player set hp = greatest(0, least(max_hp, (a->>'hp')::int)), temp = greatest(0, coalesce((a->>'temp')::int, temp)), conditions = coalesce(a->'conditions', conditions), deaths = coalesce(a->'deaths', deaths) where id = pid; end if;
   when 'temp' then update dnd.player set temp = greatest(0, least(9999, (a->>'to')::int)) where id = pid returning * into q;
     if not dm and q.temp > p.temp then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'self', p.name || ' set temporary HP to ' || q.temp || '.'); end if;
@@ -232,7 +234,7 @@ begin
       max_hp = greatest(1, least(2000, coalesce((a->>'max_hp')::int, max_hp))), init_bonus = coalesce((a->>'init_bonus')::int, init_bonus), pp = coalesce((a->>'pp')::int, pp), speed = coalesce((a->>'speed')::int, speed) where id = pid returning * into q;
     -- Someone at full health stays at full health when their maximum changes.
     update dnd.player set hp = case when p.hp = p.max_hp then q.max_hp else least(q.hp, q.max_hp) end where id = pid;
-    update dnd.foe set name = q.name, init_bonus = q.init_bonus where player_id = pid;
+    update dnd.foe set name = q.name, init_bonus = q.init_bonus, init = coalesce(roll + q.init_bonus, init) where player_id = pid;
     if not dm and (q.name, q.ac, q.max_hp) is distinct from (p.name, p.ac, p.max_hp) then -- so a quiet change to their own numbers is never quiet
       insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'self', p.name || ' changed: ' || concat_ws(', ', case when q.name <> p.name then 'name ' || q.name end, case when q.ac <> p.ac then 'AC ' || p.ac || ' to ' || q.ac end, case when q.max_hp <> p.max_hp then 'maximum HP ' || p.max_hp || ' to ' || q.max_hp end) || '.'); end if;
   when 'sheet' then
@@ -243,8 +245,11 @@ begin
   when 'player' then
     insert into dnd.player (campaign_id, name, code) values (g.id, coalesce(nullif(left(a->>'name', 60), ''), 'New player'), dnd.new_code(8)) returning * into p;
     update dnd.player set line = left(coalesce(a->>'line', ''), 90), ac = coalesce((a->>'ac')::int, 10), max_hp = greatest(1, coalesce((a->>'max_hp')::int, 10)), hp = greatest(1, coalesce((a->>'max_hp')::int, 10)),
-      init_bonus = coalesce((a->>'init_bonus')::int, 0), pp = coalesce((a->>'pp')::int, 10), cp = greatest(0, coalesce((a->>'cp')::bigint, 0)),
+      init_bonus = coalesce((a->>'init_bonus')::int, 0), pp = coalesce((a->>'pp')::int, 10), extra = coalesce(a->'extra', '{}'), cp = greatest(0, coalesce((a->>'cp')::bigint, 0)),
       used = case when jsonb_typeof(a->'own') = 'array' and a->'own' <> '[]' then jsonb_build_object('own', a->'own') else '{}' end where id = p.id;
+  when 'extra' then
+    if pid is null then raise exception 'Pick a player first.'; end if; if jsonb_typeof(a->'set') is distinct from 'object' then raise exception 'That is not readable.'; end if;
+    update dnd.player set extra = jsonb_strip_nulls(extra || (a->'set')) where id = pid;
   when 'delplayer' then delete from dnd.player where id = pid;
   when 'newcode' then update dnd.player set code = dnd.new_code(8) where id = pid;
   when 'selfserve' then update dnd.campaign set self_serve = coalesce((a->>'on')::boolean, false) where id = g.id;
@@ -285,39 +290,59 @@ begin
   when 'delstock' then delete from dnd.stock k0 using dnd.shop s0 where k0.id = (a->>'id')::uuid and s0.id = k0.shop_id and s0.campaign_id = g.id;
 
   -- The fight --------------------------------------------------------------
-  when 'foes' then -- add a list of creatures; numbered when a name repeats
+  -- The board keeps the order things were added in until the DM sorts it, exactly like the DM Screen.
+  when 'foes' then -- adds to the end of the board; "exact" is a saved encounter coming back as it was, otherwise repeated names are numbered
     for x in select * from jsonb_array_elements(a->'list') loop
-      note_ := left(coalesce(nullif(x->>'name', ''), 'Creature'), 80); old := 0;
-      if coalesce(x->>'kind', 'monster') = 'monster' then
-        select count(*), coalesce(max(substring(name from ' (\d+)$')::int), 0) into n, old from dnd.foe where campaign_id = g.id and kind = 'monster' and (name = note_ or (left(name, length(note_) + 1) = note_ || ' ' and substr(name, length(note_) + 2) ~ '^\d+$'));
-        if n > 0 then
-          if old = 0 then update dnd.foe set name = name || ' 1' where campaign_id = g.id and kind = 'monster' and name = note_; old := 1; end if;
-          note_ := note_ || ' ' || (old + 1);
+      if x->>'kind' = 'player' then
+        select * into q from dnd.player z where z.campaign_id = g.id and (z.id::text = x->>'player_id' or lower(z.name) = lower(x->>'name')) order by (z.id::text = x->>'player_id') desc nulls last limit 1;
+        if found then
+          insert into dnd.foe (campaign_id, kind, player_id, name, init_bonus, init, roll, notes, ord) values (g.id, 'player', q.id, q.name, q.init_bonus, (x->>'init')::int, (x->>'roll')::int, left(coalesce(x->>'notes', ''), 2000), dnd.last_ord(g.id)) on conflict do nothing;
+          if (a->>'hp')::boolean and x ? 'hp' then update dnd.player set hp = greatest(0, least(max_hp, (x->>'hp')::int)) where id = q.id; end if;
         end if;
+      else
+        note_ := left(coalesce(nullif(x->>'name', ''), 'Creature'), 80);
+        if not coalesce((a->>'exact')::boolean, false) and coalesce(x->>'kind', 'monster') = 'monster' then note_ := dnd.numbered(g.id, note_); end if;
+        insert into dnd.foe (campaign_id, kind, name, alias, hidden, ac, max_hp, hp, init, roll, init_bonus, conditions, notes, ref, data, ord)
+        values (g.id, case when x->>'kind' = 'lair' then 'lair' else 'monster' end, note_, left(coalesce(x->>'alias', ''), 80), coalesce((x->>'hidden')::boolean, false), coalesce((x->>'ac')::int, 10), greatest(1, coalesce((x->>'max_hp')::int, 1)), coalesce((x->>'hp')::int, greatest(1, (x->>'max_hp')::int), 1),
+          (x->>'init')::int, (x->>'roll')::int, coalesce((x->>'init_bonus')::int, 0), coalesce(x->'conditions', '[]'), left(coalesce(x->>'notes', ''), 2000), left(coalesce(x->>'ref', ''), 120), nullif(x->'data', 'null'::jsonb), dnd.last_ord(g.id));
       end if;
-      insert into dnd.foe (campaign_id, kind, name, alias, hidden, ac, max_hp, hp, init, init_bonus, notes, ref, data)
-      values (g.id, case when x->>'kind' = 'lair' then 'lair' else 'monster' end, note_, left(coalesce(x->>'alias', ''), 80), coalesce((x->>'hidden')::boolean, false), coalesce((x->>'ac')::int, 10), greatest(1, coalesce((x->>'max_hp')::int, 1)), greatest(0, coalesce((x->>'hp')::int, (x->>'max_hp')::int, 1)),
-        (x->>'init')::int, coalesce((x->>'init_bonus')::int, 0), left(coalesce(x->>'notes', ''), 2000), left(coalesce(x->>'ref', ''), 120), nullif(x->'data', 'null'::jsonb));
     end loop;
-  when 'party' then insert into dnd.foe (campaign_id, kind, player_id, name, init_bonus) select g.id, 'player', z.id, z.name, z.init_bonus from dnd.player z where z.campaign_id = g.id on conflict do nothing;
+  when 'dupfoe' then -- a copy with its own number, right after the original
+    select * into f from dnd.foe where id = (a->>'id')::uuid and campaign_id = g.id and kind <> 'player'; if not found then raise exception 'That creature is gone.'; end if;
+    note_ := dnd.numbered(g.id, regexp_replace(f.name, ' \d+$', ''));
+    update dnd.foe set ord = ord + 1 where campaign_id = g.id and ord > f.ord;
+    insert into dnd.foe (campaign_id, kind, name, alias, hidden, ac, max_hp, hp, temp, init_bonus, conditions, notes, ref, data, ord) values (g.id, f.kind, note_, f.alias, f.hidden, f.ac, f.max_hp, f.hp, f.temp, f.init_bonus, f.conditions, f.notes, f.ref, f.data, f.ord + 1);
+  when 'party' then -- everyone who is not on the board yet, or only the players named in "ids"
+    for q in select * from dnd.player z where z.campaign_id = g.id and (not a ? 'ids' or (a->'ids') ? z.id::text) order by z.ord loop
+      insert into dnd.foe (campaign_id, kind, player_id, name, init_bonus, ord) values (g.id, 'player', q.id, q.name, q.init_bonus, dnd.last_ord(g.id)) on conflict do nothing;
+    end loop;
   when 'foe' then
     update dnd.foe set name = coalesce(nullif(left(a->>'name', 80), ''), name), alias = left(coalesce(a->>'alias', alias), 80), hidden = coalesce((a->>'hidden')::boolean, hidden), ac = coalesce((a->>'ac')::int, ac), max_hp = greatest(1, coalesce((a->>'max_hp')::int, max_hp)),
-      hp = greatest(0, least(coalesce((a->>'max_hp')::int, max_hp), coalesce((a->>'hp')::int, hp))), init = case when a ? 'init' then (a->>'init')::int else init end, init_bonus = coalesce((a->>'init_bonus')::int, init_bonus), notes = left(coalesce(a->>'notes', notes), 2000)
+      hp = coalesce((a->>'hp')::int, hp), roll = case when a ? 'roll' then (a->>'roll')::int else roll end, init_bonus = coalesce((a->>'init_bonus')::int, init_bonus), notes = left(coalesce(a->>'notes', notes), 2000),
+      init = case when a ? 'init' then (a->>'init')::int when a ? 'roll' or a ? 'init_bonus' then coalesce(coalesce((a->>'roll')::int, roll) + coalesce((a->>'init_bonus')::int, init_bonus), init) else init end
       where id = (a->>'id')::uuid and campaign_id = g.id;
-  when 'rollinit' then -- creatures only; players roll their own
-    update dnd.foe set init = 1 + floor(random() * 20)::int + init_bonus where campaign_id = g.id and kind = 'monster' and (init is null or (a->>'all')::boolean);
+  when 'foehp' then -- rolled hit points for many creatures at once
+    update dnd.foe z set max_hp = greatest(1, (v->>'hp')::int), hp = greatest(1, (v->>'hp')::int) from jsonb_array_elements(a->'list') v where z.id = (v->>'id')::uuid and z.campaign_id = g.id and z.kind = 'monster';
+  when 'rollinit' then -- creatures only; players roll their own, and their phones ask them to
+    update dnd.foe z set roll = v.n, init = v.n + z.init_bonus from (select w.id, 1 + floor(random() * 20)::int n from dnd.foe w where w.campaign_id = g.id and w.kind = 'monster' and (w.init is null or (a->>'all')::boolean)) v where z.id = v.id;
+    if not g.fighting then
+      update dnd.campaign set fighting = true where id = g.id; insert into dnd.log (campaign_id, kind, text) values (g.id, 'turn', 'Roll initiative!');
+    end if;
   when 'init' then
-    update dnd.foe set init = greatest(-20, least(60, (a->>'total')::int)) where campaign_id = g.id and player_id = pid; if not found then raise exception 'You are not in a fight yet.'; end if;
+    update dnd.foe set init = greatest(-20, least(60, (a->>'total')::int)), roll = greatest(-20, least(60, (a->>'total')::int)) - init_bonus where campaign_id = g.id and player_id = pid; if not found then raise exception 'You are not in a fight yet.'; end if;
     insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'self', p.name || ' has initiative ' || (a->>'total')::int || '.');
-  when 'start' then
-    update dnd.campaign set fighting = true, round = 1, turn = (select id from dnd.foe where campaign_id = g.id order by init desc nulls last, init_bonus desc, ord limit 1) where id = g.id returning turn into tid;
-    update dnd.player z set used = z.used - 'turn' where z.campaign_id = g.id;
-    insert into dnd.log (campaign_id, kind, text) values (g.id, 'turn', 'A fight begins.');
+  when 'sort', 'start' then -- highest initiative first, and the turn goes to the top
+    update dnd.foe z set ord = v.n from (select id, row_number() over (order by coalesce(init, 0) desc, init_bonus desc, ord) n from dnd.foe where campaign_id = g.id) v where z.id = v.id;
+    if g.turn is null then update dnd.player z set used = z.used - 'turn' where z.campaign_id = g.id; insert into dnd.log (campaign_id, kind, text) values (g.id, 'turn', 'A fight begins.'); end if;
+    select * into f from dnd.foe where campaign_id = g.id order by ord limit 1; update dnd.campaign set fighting = f.id is not null, turn = f.id where id = g.id;
+    if f.player_id is not null and f.id is distinct from g.turn then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, f.player_id, 'turn', f.name || ', it is your turn.'); end if;
+  when 'resetround' then update dnd.campaign set round = 1, turn = null where id = g.id;
+  when 'showfight' then update dnd.campaign set fighting = coalesce((a->>'on')::boolean, true) where id = g.id; -- whether the phones show the board
   when 'gather' then update dnd.campaign set fighting = true, round = 1, turn = null where id = g.id; -- opens the fight on the phones so players can enter initiative
-    insert into dnd.foe (campaign_id, kind, player_id, name, init_bonus) select g.id, 'player', z.id, z.name, z.init_bonus from dnd.player z where z.campaign_id = g.id on conflict do nothing;
+    insert into dnd.foe (campaign_id, kind, player_id, name, init_bonus, ord) select g.id, 'player', z.id, z.name, z.init_bonus, dnd.last_ord(g.id) + row_number() over (order by z.ord) from dnd.player z where z.campaign_id = g.id on conflict do nothing;
     insert into dnd.log (campaign_id, kind, text) values (g.id, 'turn', 'Roll initiative!');
   when 'next', 'back', 'endturn', 'goto' then
-    select array_agg(z.id order by z.init desc nulls last, z.init_bonus desc, z.ord) into order_ids from dnd.foe z where z.campaign_id = g.id and (z.kind <> 'monster' or z.hp > 0 or z.id = g.turn);
+    select array_agg(z.id order by z.ord) into order_ids from dnd.foe z where z.campaign_id = g.id and (z.kind <> 'monster' or z.hp > 0 or z.id = g.turn);
     at_ := array_position(order_ids, g.turn);
     if act = 'endturn' and not dm and not exists (select 1 from dnd.foe where id = g.turn and player_id = me.id) then raise exception 'It is not your turn.'; end if;
     if order_ids is null then raise exception 'Nobody is in the fight yet.'; end if;
@@ -336,8 +361,8 @@ begin
     end if;
   when 'delfoe' then
     if g.turn = (a->>'id')::uuid then
-      select array_agg(z.id order by z.init desc nulls last, z.init_bonus desc, z.ord) into order_ids from dnd.foe z where z.campaign_id = g.id;
-      at_ := array_position(order_ids, g.turn); update dnd.campaign set turn = nullif(order_ids[case when at_ = array_length(order_ids, 1) then 1 else at_ + 1 end], g.turn) where id = g.id;
+      select array_agg(z.id order by z.ord) into order_ids from dnd.foe z where z.campaign_id = g.id;
+      at_ := array_position(order_ids, g.turn); update dnd.campaign set turn = order_ids[case when at_ > 1 then at_ - 1 else 2 end] where id = g.id; -- back one, so Next turn lands on whoever was due
     end if;
     delete from dnd.foe where id = (a->>'id')::uuid and campaign_id = g.id;
   when 'end' then
@@ -345,9 +370,13 @@ begin
     update dnd.player z set used = z.used - 'turn' where z.campaign_id = g.id;
     insert into dnd.log (campaign_id, kind, text) values (g.id, 'turn', 'The fight is over.');
   when 'savefight' then
-    insert into dnd.saved (campaign_id, name, foes) values (g.id, coalesce(nullif(left(a->>'name', 80), ''), 'Encounter'), coalesce(a->'foes', (select coalesce(jsonb_agg((to_jsonb(z) - 'campaign_id' - 'player_id' - 'id' - 'ord' - 'init' - 'hp' - 'temp' - 'conditions') || jsonb_build_object('name', regexp_replace(z.name, ' \d+$', '')) order by z.ord), '[]') from dnd.foe z where z.campaign_id = g.id and z.kind <> 'player')))
+    -- The whole board as it stands. Players are kept by name with their hit points, never with their bag or sheet.
+    insert into dnd.saved (campaign_id, name, foes) values (g.id, coalesce(nullif(left(a->>'name', 80), ''), 'Encounter'), coalesce(a->'foes', (select coalesce(jsonb_agg((to_jsonb(z) - 'campaign_id' - 'id' - 'ord') || case when y.id is null then '{}' else jsonb_build_object('hp', y.hp, 'max_hp', y.max_hp, 'ac', y.ac, 'conditions', y.conditions) end order by z.ord), '[]') from dnd.foe z left join dnd.player y on y.id = z.player_id where z.campaign_id = g.id)))
       on conflict (campaign_id, name) do update set foes = excluded.foes;
   when 'delsaved' then delete from dnd.saved where id = (a->>'id')::uuid and campaign_id = g.id;
+  when 'loot' then -- one loot scene by name; null removes it
+    if coalesce(a->>'name', '') = '' then raise exception 'Give it a name.'; end if;
+    update dnd.campaign set loot = case when jsonb_typeof(a->'table') = 'object' then loot || jsonb_build_object(a->>'name', a->'table') else loot - (a->>'name') end where id = g.id;
   when 'roll' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'roll', p.name || ' ' || left(coalesce(a->>'text', ''), 160));
   when 'say' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'say', left(coalesce(a->>'text', ''), 400));
   else raise exception 'The app does not know how to do that.';
@@ -365,6 +394,17 @@ create function dnd.put(gid uuid, pid uuid, iid uuid, d jsonb, n int) returns vo
 begin
   update dnd.inv set qty = qty + n where id = (select id from dnd.inv where campaign_id = gid and player_id is not distinct from pid and item_id is not distinct from iid and data = d and not worn and not attuned and note = '' limit 1);
   if not found then insert into dnd.inv (campaign_id, player_id, item_id, data, qty) values (gid, pid, iid, d, n); end if;
+end $$;
+
+create function dnd.last_ord(gid uuid) returns int language sql volatile set search_path = '' as $$ select coalesce(max(ord), 0) + 1 from dnd.foe where campaign_id = gid $$;
+-- "Goblin", then "Goblin 2", with the first one becoming "Goblin 1".
+create function dnd.numbered(gid uuid, base text) returns text language plpgsql set search_path = '' as $$
+declare n int; top int;
+begin
+  select count(*), coalesce(max(substring(name from ' (\d+)$')::int), 0) into n, top from dnd.foe where campaign_id = gid and kind <> 'player' and (lower(name) = lower(base) or (lower(left(name, length(base) + 1)) = lower(base) || ' ' and substr(name, length(base) + 2) ~ '^\d{1,6}$'));
+  if n = 0 then return base; end if;
+  if exists (select 1 from dnd.foe where campaign_id = gid and kind <> 'player' and lower(name) = lower(base)) then update dnd.foe set name = base || ' 1' where campaign_id = gid and kind <> 'player' and lower(name) = lower(base); top := greatest(top, 1); end if;
+  return base || ' ' || (top + 1);
 end $$;
 
 revoke all on all functions in schema dnd from public;
