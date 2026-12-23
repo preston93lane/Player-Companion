@@ -23,7 +23,7 @@ export const SKILLS: Record<string, [string, Ab, string]> = {
   stealth: ['Stealth', 'dex', 'Stay unseen and unheard'], survival: ['Survival', 'wis', 'Track, forage, find the way'],
 }
 export const LANGUAGES = ['Common Sign Language', 'Draconic', 'Dwarvish', 'Elvish', 'Giant', 'Gnomish', 'Goblin', 'Halfling', 'Orc']
-export const INSTRUMENTS = ['Bagpipes', 'Drum', 'Dulcimer', 'Flute', 'Horn', 'Lute', 'Lyre', 'Pan flute', 'Shawm', 'Viol']
+export const INSTRUMENTS = ['Bagpipes', 'Bodhran', 'Drum', 'Dulcimer', 'Flute', 'Horn', 'Lute', 'Lyre', 'Pan flute', 'Shawm', 'Viol']
 export const ARTISAN = ["Alchemist's supplies", "Brewer's supplies", "Calligrapher's supplies", "Carpenter's tools", "Cartographer's tools", "Cobbler's tools", "Cook's utensils", "Glassblower's tools", "Jeweler's tools", "Leatherworker's tools", "Mason's tools", "Painter's supplies", "Potter's tools", "Smith's tools", "Tinker's tools", "Weaver's tools", "Woodcarver's tools"]
 const w = (s: string) => s.split(' ')
 export type Pack = { name: string; ids: string[]; also: string; gp: number }
