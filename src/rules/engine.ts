@@ -1,6 +1,6 @@
 // Works out every number on the sheet from the player's choices, and keeps the reasons.
 import { ABILITIES, BG_PACKS, CLASS, GIST, SKILLS, FEAT_LINE, abName, type Ab, type Pack } from './meta'
-import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, METAMAGIC, SPECIES, SPELL, TRAIT, WEAPON, SUB_GIST, subclasses, type Armor, type Trait, type Weapon } from './data'
+import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, METAMAGIC, SPECIES, SPELL, TRAIT, WEAPON, SUB_GIST, subclasses, type Armor, type Spell, type Trait, type Weapon } from './data'
 import type { Character, Worn } from './character'
 import { MANEUVER, superiority } from './battle-master'
 import { GLAMOUR_SPELLS } from './glamour'
@@ -257,10 +257,14 @@ export function skill(c: Character, id: string): Scored & { trained: boolean; ex
   if (trained && c.classId === 'rogue' && c.level >= 7) notes.push('Treat a roll of 9 or lower as a 10.')
   return { ...sum(why, notes.join(' ') || undefined), trained, expert }
 }
-export function casting(c: Character, ab = CLASS[c.classId]?.cast): { ab: Ab; dc: Scored; hit: Scored } | undefined {
+export function casting(c: Character, ab = CLASS[c.classId]?.cast): { ab: Ab; mod: number; dc: Scored; hit: Scored } | undefined {
   if (!ab) return undefined
   const m = { label: abName(ab), n: mod(abilities(c)[ab].value) }, p = { label: 'Proficiency', n: prof(c.level) }
-  return { ab, dc: sum([{ label: 'Everyone starts at', n: 8 }, m, p]), hit: sum([m, p]) }
+  return { ab, mod: m.n, dc: sum([{ label: 'Everyone starts at', n: 8 }, m, p]), hit: sum([m, p]) }
+}
+/** A spell's dice, with the caster's modifier when the spell adds it to that same roll. */
+export function spellDice(s: Spell, k: { mod: number } | undefined) {
+  return s.dice && k?.mod && s.text.includes(`${s.dice} plus your spellcasting ability modifier`) ? `${s.dice} ${k.mod < 0 ? '−' : '+'} ${Math.abs(k.mod)}` : s.dice
 }
 export const slots = (c: Character) => row(c).slots.map((n, i) => ({ lv: i + 1, n })).filter(s => s.n)
 

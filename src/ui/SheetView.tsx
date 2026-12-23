@@ -74,16 +74,25 @@ function Move({ f }: { f: { name: string; line: string; text: string; from: stri
   const [open, setOpen] = useState(false)
   return <><div className="gain"><span><b>{f.name}</b> <small>{f.from}</small><br />{f.line}</span>{f.text && <button className="more" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Read'} the full rules for ${f.name}`} onClick={() => setOpen(!open)}>{open ? 'Less' : 'Read'}</button>}</div>{open && <Rules text={f.text} />}</>
 }
+/** The three numbers a caster needs, each with when to use it. */
+export function spellNumbers(c: Character, show: (s: Sheet) => void) {
+  const k = casting(c); if (!k) return []
+  const dc = 'Enemies must roll this number or higher to resist your spells.', hit = 'Add this to your d20 when a spell asks for an attack roll.'
+  return [
+    { value: k.dc.value, name: 'Spell save DC', help: dc, onClick: () => show({ title: 'Spell save DC', body: <WhyBody s={k.dc} plain extra={dc} /> }) },
+    { value: sign(k.hit.value), name: 'Spell attack bonus', help: hit, onClick: () => show({ title: 'Spell attack bonus', body: <WhyBody s={k.hit} extra={hit} /> }) },
+    { value: sign(k.mod), name: 'Spellcasting modifier', help: 'Add this only when a spell says to, such as to the healing from Cure Wounds.', onClick: () => show({ title: 'Spellcasting modifier', body: <><p>This is your {abName(k.ab)} modifier.</p><p>Add it when a spell tells you to add your spellcasting ability modifier, usually to healing. It is already counted in your spell attack bonus and your spell save DC, so never add it to those again.</p></> }) },
+  ]
+}
 function Spells({ c, show }: { c: Character; show: (s: Sheet) => void }) {
   const l = readySpells(c), k = casting(c), s = slots(c), lv = [...new Set(l.map(r => SPELL.get(r.id)!.lv))], book = [...spellbook(c)].filter(i => !l.some(r => r.id === i)).map(i => SPELL.get(i)!).sort((a, b) => a.lv - b.lv)
   const free = (f: number | 'will' | undefined, from: string) => f === 'will' ? 'Free at will' : f ? `${f} free a ${from === 'Signature Spells' ? 'rest' : 'day'}` : ''
   const open = (id: string, from = '', ab = k?.ab) => () => show({ title: SPELL.get(id)!.name, body: <SpellCard c={c} id={id} from={from} ab={ab} /> })
   return <>{k && <Section wide title="Spellcasting"><div className="callouts">
-      <Callout value={k.dc.value} name="Spell save DC" help="Enemies must roll this number or higher to resist your spells." onClick={() => show({ title: 'Spell save DC', body: <WhyBody s={k.dc} plain extra="Enemies must roll this number or higher to resist your spells." /> })} />
-      <Callout value={sign(k.hit.value)} name="Spell attack bonus" help="Add this to your d20 when a spell asks for an attack roll." onClick={() => show({ title: 'Spell attack bonus', body: <WhyBody s={k.hit} extra="Add this to your d20 when a spell asks for an attack roll." /> })} /></div>
+      {spellNumbers(c, show).map(x => <Callout key={x.name} {...x} />)}</div>
     {s.length > 0 && <h3>Spell slots</h3>}
     {s.length > 0 && <div className="slots">{s.map(x => <div key={x.lv}><span>Level {x.lv}</span><b aria-label={`${x.n} slots`}>{'●'.repeat(x.n)}</b></div>)}</div>}</Section>}
-    {lv.map(n => <Section key={n} title={n ? `Level ${n}` : 'Cantrips'} help={n ? undefined : 'Cast these as often as you like.'}><ul className="cards">{l.filter(r => SPELL.get(r.id)!.lv === n).map(r => <SpellRow key={r.id} c={c} id={r.id} free={free(r.free, r.from)} open={open(r.id, r.from, r.ab)} />)}</ul></Section>)}
+    {lv.map(n => <Section key={n} title={n ? `Level ${n}` : 'Cantrips'} help={n ? undefined : 'Cast these as often as you like.'}><ul className="cards">{l.filter(r => SPELL.get(r.id)!.lv === n).map(r => <SpellRow key={r.id} c={c} id={r.id} ab={r.ab} free={free(r.free, r.from)} open={open(r.id, r.from, r.ab)} />)}</ul></Section>)}
     {book.length > 0 && <Section title="In your book, not prepared" help="Swap these in after a long rest, under Choices."><ul className="cards">{book.map(x => <SpellRow key={x.id} c={c} id={x.id} open={open(x.id)} />)}</ul></Section>}</>
 }
 /** The choices that make the character who they are. From level 2 they are locked, so nobody changes one by accident. */

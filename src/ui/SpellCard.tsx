@@ -1,6 +1,6 @@
 import type { Character } from '../rules/character'
 import { SPELL, type Spell } from '../rules/data'
-import { attacks, casting, sign } from '../rules/engine'
+import { attacks, casting, sign, spellDice } from '../rules/engine'
 import { abName, type Ab } from '../rules/meta'
 import { Callout, Rules } from './bits'
 
@@ -10,22 +10,23 @@ const NEEDS: Record<string, string> = { V: 'Voice', S: 'Free hand', M: 'Material
 /** What the spell's dice are for. */
 const diceFor = (s: Spell) => s.dtype[0] ? `${up(s.dtype[0])} damage` : /regains?.{0,40}hit points/i.test(s.text) ? 'Healing' : 'Dice'
 /** The few facts that tell one spell from another in a list. */
-export function SpellRow({ c, id, free, open }: { c: Character; id: string; free?: string; open: () => void }) {
-  const s = SPELL.get(id)!, dice = diceOf(c, s)
+export function SpellRow({ c, id, ab, free, open }: { c: Character; id: string; ab?: Ab; free?: string; open: () => void }) {
+  const s = SPELL.get(id)!, dice = diceOf(c, s, ab)
   return <li><button className="card" onClick={open}><b className="card-name">{s.name}</b><span className="chips">
     {dice && <span className="strong">{dice} {s.dtype[0]?.toLowerCase() ?? (diceFor(s) === 'Healing' ? 'healing' : '')}</span>}{s.atk && <span>Attack roll</span>}{s.save && <span>{abName(s.save)} save</span>}
     {s.time !== 'action' && <span>{time(s)}</span>}<span>{s.range}</span>{s.conc && <span>Concentration</span>}{s.rit && <span>Ritual</span>}{free && <span className="good">{free}</span>}</span></button></li>
 }
-function diceOf(c: Character, s: Spell) { const a = !s.lv && attacks(c).find(a => a.id === s.id); return a ? a.dmg.replace(/ [a-z]+$/, '') : s.dice }
+function diceOf(c: Character, s: Spell, ab?: Ab) { const a = !s.lv && attacks(c).find(a => a.id === s.id); return a ? a.dmg.replace(/ [a-z]+$/, '') : spellDice(s, casting(c, ab)) }
 export function SpellCard({ c, id, from, ab }: { c: Character; id: string; from?: string; ab?: Ab }) {
-  const s = SPELL.get(id)!, k = casting(c, ab), dice = diceOf(c, s), beams = !s.lv && attacks(c).find(a => a.id === id)?.note
+  const s = SPELL.get(id)!, k = casting(c, ab), dice = diceOf(c, s, ab), added = dice !== s.dice && dice.startsWith(s.dice + ' '), beams = !s.lv && attacks(c).find(a => a.id === id)?.note
   const facts: [string, string, string?][] = [['Casting time', time(s), s.react.replace(/^which you take /, '')], ['Range', s.range], ['Lasts', up(s.dur)], ['You need', s.comp.split('').map(x => NEEDS[x]).join(', '), s.mat]]
   return <div className="spell">
     <p className="spell-kind">{s.lv ? `Level ${s.lv}` : 'Cantrip'}, {s.school}{from && `. From ${from}`}</p>
     <div className="callouts">
       {k && s.atk && <Callout value={sign(k.hit.value)} name="Spell attack bonus" help="Roll a d20 and add this. Match their Armor Class or beat it to hit." />}
       {k && s.save && <Callout value={k.dc.value} name="Spell save DC" help={`They roll a ${abName(s.save)} save and must reach this number to resist.`} />}
-      {dice && <Callout value={dice} name={diceFor(s)} help={beams ? beams + '.' : diceFor(s) === 'Dice' ? 'See below for when you roll this.' : 'Roll this many dice and add them up.'} />}
+      {dice && <Callout value={dice} name={diceFor(s)} help={beams ? beams + '.' : added && k ? `Roll the dice and add ${Math.abs(k.mod)}, your spellcasting modifier.` : diceFor(s) === 'Dice' ? 'See below for when you roll this.' : 'Roll this many dice and add them up.'} />}
+      {k && !added && /spellcasting ability modifier/.test(s.text) && <Callout value={sign(k.mod)} name="Spellcasting modifier" help="Use this where the spell says your spellcasting ability modifier." />}
     </div>
     <dl className="spell-facts">{facts.map(([n, v, more]) => <div key={n}><dt>{n}</dt><dd>{v}{more && <small>{up(more)}</small>}</dd></div>)}</dl>
     {s.conc && <p className="spell-note"><b>Concentration.</b> It ends early if you cast another concentration spell, or fail a Constitution save after taking damage.</p>}

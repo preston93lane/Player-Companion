@@ -1,5 +1,5 @@
 import { MANEUVERS } from '../src/rules/battle-master'
-import { maneuvers, maneuverSave } from '../src/rules/engine'
+import { maneuvers, maneuverSave, spellDice } from '../src/rules/engine'
 import { describe, expect, it } from 'vitest'
 import { blank, type Character } from '../src/rules/character'
 import { autofill, choices, prune, status } from '../src/rules/choices'
@@ -81,6 +81,8 @@ describe('numbers worked out by hand', () => {
     const c = make('wizard', 5, { background: 'sage', picks: { boost: ['int', 'int', 'con'], 'asi:4': ['ability-score-improvement'], 'asi:4:ab': ['int', 'con'] } })
     expect(abilities(c).int.value).toBe(18)
     expect(casting(c)!.dc.value).toBe(15)
+    expect([casting(c)!.mod, casting(c)!.hit.value]).toEqual([4, 7])
+    expect(['healing-word', 'fireball', 'arcane-hand'].map(i => spellDice(SPELL.get(i)!, casting(c)))).toEqual(['2d4 + 4', '8d6', '5d8'])
     expect(slots(c)).toEqual([{ lv: 1, n: 4 }, { lv: 2, n: 3 }, { lv: 3, n: 2 }])
     expect(hitPoints(c).value).toBe(6 + 4 * 6 + 5 * 2)       // Con 13 + 1 + 1 = 15
   })

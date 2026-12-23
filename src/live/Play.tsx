@@ -3,10 +3,10 @@ import { Rules, type Sheet } from '../ui/bits'
 import type { Character } from '../rules/character'
 import { SpellCard, SpellRow } from '../ui/SpellCard'
 import { D, SPELL, WEAPON } from '../rules/data'
-import { attacks, casting, features, maneuvers, maneuverSave, prof, readySpells, resources, sign, slots, subclassId, type Attack, type When } from '../rules/engine'
+import { attacks, casting, features, maneuvers, maneuverSave, readySpells, resources, sign, slots, spellDice, subclassId, type Attack, type When } from '../rules/engine'
 import { MASTERY_LINE, abName } from '../rules/meta'
 import { MANEUVER, superiority } from '../rules/battle-master'
-import { ManeuverSave, maneuverUse } from '../ui/SheetView'
+import { ManeuverSave, maneuverUse, spellNumbers } from '../ui/SheetView'
 import { Gear } from './Bag'
 import { Bar, Conditions, Pips, Section, condName } from './parts'
 import { Roller, type Extra } from './Roller'
@@ -98,7 +98,7 @@ function Doing({ s, me, c, bag, act, show, close, used, use, spend, tell, toBag 
         {!done ? <div className="stack">{(!x.lv || free === 'will') && <button className="main" onClick={() => { pay(0); setDone(true) }}>Cast it</button>}{hasFree && <button className="main" onClick={() => { pay(0, true); setDone(true) }}>Cast free ({(free as number) - n(key)} left)</button>}
           {x.lv > 0 && free !== 'will' && open.map((y, i) => <button key={y.lv} className={i || hasFree ? 'quiet' : 'main'} onClick={() => { pay(y.lv); setDone(true) }}>Cast with a level {y.lv} slot ({y.n - n(`slot:${y.lv}`)} left)</button>)}{x.lv > 0 && free !== 'will' && !hasFree && !open.length && <p className="reason">No slots left for this. They come back after a {c.classId === 'warlock' ? 'short or ' : ''}long rest.</p>}</div>
           : <p className="cast" role="status">Cast. {w && x.save ? `They make a ${abName(x.save)} save against ${w.dc.value}.` : ''}</p>}
-        {done && w && (x.atk || x.dice) && <Roller ask={{ title: x.name, hit: x.atk ? w.hit.value : undefined, dc: x.save ? `${abName(x.save)} save, DC ${w.dc.value}` : undefined, dmg: x.dice ? `${x.dice} ${(x.dtype[0] ?? 'healing').toLowerCase()}` : undefined, extras: [], note: x.up ? `${x.lv ? 'With a higher slot' : 'As you level up'}: ${x.up}` : undefined }} tell={tell} done={close} />}
+        {done && w && (x.atk || x.dice) && <Roller ask={{ title: x.name, hit: x.atk ? w.hit.value : undefined, dc: x.save ? `${abName(x.save)} save, DC ${w.dc.value}` : undefined, dmg: x.dice ? `${spellDice(x, w)} ${(x.dtype[0] ?? 'healing').toLowerCase()}` : undefined, extras: [], note: x.up ? `${x.lv ? 'With a higher slot' : 'As you level up'}: ${x.up}` : undefined }} tell={tell} done={close} />}
         <SpellCard c={c} id={id} from={from} ab={ab} /></> }
     show({ title: x.name, body: <Cast /> })
   }
@@ -113,11 +113,11 @@ function Doing({ s, me, c, bag, act, show, close, used, use, spend, tell, toBag 
       {res.map(r => <li key={r.name} className="res"><span><b>{r.name}</b><small>{r.what}</small></span><Pips label={r.name} max={r.max} used={Math.min(r.max, n('res:' + r.name))} set={v => use({ ['res:' + r.name]: v || null })} /></li>)}</ul></Section>}
     {dice && maneuvers(c).length > 0 && <Section title="Maneuvers"><p className="help">Each one costs a superiority die. The ones that go on a hit are also one tap away when you attack.</p><div className="callouts"><ManeuverSave c={c} show={show} /></div>
       <ul className="cards">{f.filter(y => y.maneuver).map(y => <li key={y.id}><button className="card" onClick={() => show({ title: y.name, body: MANEUVER.get(y.id.slice(4))!.adds ? <><p>{diceLeft || c.level >= 15 ? 'Pick what you are attacking with. The die is one tap on the attack.' : 'No superiority dice left. They come back after a short or long rest.'}</p>{(diceLeft > 0 || c.level >= 15) && <div className="stack">{list.filter(a => weapon(a) && fits(y.id.slice(4), a)).map(a => <button key={a.key} className="main" onClick={() => swing(a, y.name)}>{a.name}</button>)}</div>}{MANEUVER.get(y.id.slice(4))!.save && <ManeuverSave c={c} />}<Rules text={y.text} /></> : <UseManeuver c={c} id={y.id.slice(4)} left={diceLeft} go={text => { const set: Record<string, unknown> = {}; if (diceLeft) set['res:' + dice.name] = n('res:' + dice.name) + 1; if (fight && y.when !== 'always') set.turn = { ...turnNow, [y.when]: true }; void use(set); tell(text) }} /> })}><b className="card-name">{y.name}</b><small>{y.line}</small><span className="chips"><span>{maneuverUse(y.id)}</span></span></button></li>)}</ul></Section>}
-    <Section title="Everything you can do"><input type="search" aria-label="Search your powers and spells" placeholder="Search your powers and spells" value={find} onChange={e => setFind(e.target.value)} />
+    <Section title="Everything you can do">{k && <div className="tiles three">{spellNumbers(c, show).map(x => <button key={x.name} className="tile" onClick={x.onClick}><b>{x.value}</b><span>{x.name}</span></button>)}</div>}
+      <input type="search" aria-label="Search your powers and spells" placeholder="Search your powers and spells" value={find} onChange={e => setFind(e.target.value)} />
       {WHEN.map(([w, title]) => { const x = f.filter(y => y.when === w && !y.maneuver && (!q || (y.name + y.line).toLowerCase().includes(q))), m = w === 'always' ? [] : spells(w); if (!x.length && !m.length) return null
         return <div key={w}><h3>{title}</h3><ul className="cards">{x.map(y => { const r = resOf(y.spends ?? y.name), left = r ? r.max - Math.min(r.max, n('res:' + r.name)) : 0; return <li key={y.id}><button className="card" onClick={() => show({ title: y.name, body: <>{(r || fight && w !== 'always') && <button className="main wide" disabled={!!r && !left} onClick={() => { const set: Record<string, unknown> = {}; if (r) set['res:' + r.name] = n('res:' + r.name) + 1; if (fight && w !== 'always') set.turn = { ...used.turn, [w]: true }; void use(set); tell(`uses ${y.name}.`); close() }}>{r ? left ? `Use it (${left} left)` : 'None left' : 'Use it'}</button>}<Rules text={y.text || y.line} /><p className="help">From {y.from}.</p></> })}><b className="card-name">{y.name}</b><small>{y.line}</small>{r && <span className="chips"><span className={left ? 'good' : ''}>{left} of {r.max} left</span></span>}</button></li> })}
-          {m.map(r => <SpellRow key={r.id} c={c} id={r.id} free={r.free === 'will' ? 'Free at will' : typeof r.free === 'number' && n(`res:Free ${SPELL.get(r.id)!.name}`) < r.free ? 'Free cast ready' : undefined} open={() => cast(r.id, r.from, r.ab, r.free)} />)}</ul></div> })}
-      {k && <p className="help">Your spell attacks add {sign(k.hit.value)}, and enemies save against {k.dc.value}. Your proficiency bonus is {sign(prof(c.level))}.</p>}</Section>
+          {m.map(r => <SpellRow key={r.id} c={c} id={r.id} ab={r.ab} free={r.free === 'will' ? 'Free at will' : typeof r.free === 'number' && n(`res:Free ${SPELL.get(r.id)!.name}`) < r.free ? 'Free cast ready' : undefined} open={() => cast(r.id, r.from, r.ab, r.free)} />)}</ul></div> })}</Section>
   </>
 }
 /** Spend a die on one maneuver, and see what it rolled and what the enemy has to beat. */

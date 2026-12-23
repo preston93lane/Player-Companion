@@ -47,6 +47,7 @@
 .hero .main { background: none; border-color: currentColor; color: inherit }
 .hero .tile { background: rgb(0 0 0 / .24); border-color: rgb(247 236 230 / .28); color: inherit } .hero :focus-visible { outline-color: var(--on-band) }
 .tiles, .abs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px }
 .abs .tile { border-radius: 5px 5px 0 0; border-bottom: 0 } .save { width: 100%; border: 1px solid var(--line); background: none; border-radius: 0 0 5px 5px; min-height: 44px; padding: 0 }
 .trained::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--act); margin-right: 8px }
 .facts { margin: 0 } .facts dt { color: var(--quiet); font-size: 16px } .facts dd { margin: 0 0 12px }
@@ -61,7 +62,7 @@
 .pop { padding: 0 18px calc(18px + env(safe-area-inset-bottom)); display: grid; gap: 12px } .pop h2 { margin: 0 -18px; padding: 14px 18px 12px; font-size: 26px; background: var(--band); color: var(--on-band); border-bottom: 2px solid var(--gilt) } .pop .rules { padding: 0 } .pop > .main { position: sticky; bottom: 0; box-shadow: 0 0 0 12px var(--panel) }
 .why { width: 100%; border-collapse: collapse } .why td { padding: 8px 0; border-bottom: 1px solid var(--line) } .why td:last-child { text-align: right; font-weight: 700 } .why tr:last-child td { border: 0; font-weight: 700 }
 .notkept { position: fixed; top: 0; inset-inline: 0; margin: 0; background: var(--bad); color: var(--ground); text-align: center; padding: 4px; z-index: 6 }
-@media (min-width: 600px) { .tiles, .abs { grid-template-columns: repeat(6, minmax(0, 1fr)) } }
+@media (min-width: 600px) { .tiles:not(.three), .abs { grid-template-columns: repeat(6, minmax(0, 1fr)) } }
 @media (min-width: 900px) {
   .cols { columns: 2; column-gap: 20px } .cols > .span { column-span: all } .cols .abs { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .flow:not(.sheet) { max-width: 980px } .dock { padding-inline: max(16px, calc(50vw - 474px)) } .opts, .bumps { grid-template-columns: repeat(2, minmax(0, 1fr)) } .home .flow { max-width: 680px }

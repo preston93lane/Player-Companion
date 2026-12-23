@@ -198,7 +198,7 @@ function powers(p: Pdf, c: Character, flow: Flow, detail: Detail) {
 function magic(p: Pdf, c: Character, flow: Flow, detail: Detail) {
   const l = readySpells(c), k = casting(c), body = COL - PAD * 2; if (!l.length) return
   flow.headed('Spells')
-  if (k) flow.box('Casting', '', p.strips(`Spell attacks **${sign(k.hit.value)}**. Enemies save against **${k.dc.value}**. Uses ${abName(k.ab)}.${slots(c).length ? ' Cross off spell slots on page 1.' : ''}`, body))
+  if (k) flow.box('Casting', '', p.strips(`Spell attacks **${sign(k.hit.value)}**. Enemies save against **${k.dc.value}**. Spellcasting modifier **${sign(k.mod)}** (${abName(k.ab)}).${slots(c).length ? ' Cross off spell slots on page 1.' : ''}`, body))
   const card = (r: Ready) => {
     const x = SPELL.get(r.id)!, w = casting(c, r.ab), free = r.free === 'will' ? 'at will' : r.free ? `${r.free} free a ${r.from === 'Signature Spells' ? 'rest' : 'day'}` : ''
     const own = w && k && r.ab !== k.ab && (x.atk || x.save) ? ` ${x.atk ? `Attack ${sign(w.hit.value)}` : `DC ${w.dc.value}`} from ${r.from}.` : !k && w && (x.atk || x.save) ? ` ${x.atk ? `Attack ${sign(w.hit.value)}` : `DC ${w.dc.value}`}.` : ''
