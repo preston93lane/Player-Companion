@@ -91,6 +91,9 @@ div.side { position: sticky; top: 76px; max-height: calc(100dvh - 92px); overflo
 @media (max-width: 1150px) { .track { position: static } } @media (max-width: 800px) { .group, .picker, .picker input { flex: 1 1 auto; width: 100% } .brew, .loot { grid-template-columns: minmax(0, 1fr) } }
 .as { color: var(--arcane) } .asname { margin: 0 0 4px; font: 400 20px/1.25 var(--head) } .part .check { display: flex; align-items: center; gap: 8px; margin: 8px 0 } .part .check input { flex: none; width: 20px; min-height: 20px }
 .scribe { margin-bottom: 14px } .scribe li small { display: block } .scribe li .filters { margin-bottom: 0 }
+/* A turn that closes behind you: what is used up becomes one quiet line. */
+.fold { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 14px; margin: 12px 0; border: 1px dashed var(--line); border-radius: 5px; background: none; color: var(--quiet); text-align: left } .fold b { font: 400 19px/1.15 var(--head); text-decoration: line-through } .fold span { font-size: 16px } .fold em { font-style: normal; color: var(--act); text-decoration: underline; text-underline-offset: 3px } .fold.alone { margin: 0 0 20px; background: var(--panel); break-inside: avoid }
+.next { margin: 12px 0 0; font-size: 18px } .next b { color: var(--act) } .card.gone { opacity: .5; border-style: dashed }
 /* Every bag at once on the DM's screen: a lane for each player and the party loot, and every item there is on the right.
    A square's color is its rarity. */
 .dm-body.full { grid-template-columns: minmax(0, 1fr) } .dm-body.edge { max-width: none; padding-bottom: 14px }
