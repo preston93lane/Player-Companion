@@ -19,7 +19,8 @@ export type Extra = { party?: string; sc?: Record<string, number>; pi?: number; 
 export type LootTier = 'pocket' | 'salvage' | 'minor' | 'major'
 export type Find = { v: LootTier; t: string; n: string; keep: boolean; used: boolean }
 export type LootScene = { name: string; scene: string; kind: string; tier: string; items: Find[] }
-export type Turn = { action?: boolean; bonus?: boolean; reaction?: boolean; move?: number }
+/** atk counts the attacks made with this turn's action. */
+export type Turn = { action?: boolean; bonus?: boolean; reaction?: boolean; move?: number; atk?: number }
 export type Used = Record<string, unknown> & { turn?: Turn; own?: Counter[] }
 /** Other players only arrive with the first few fields. */
 export type Player = {
