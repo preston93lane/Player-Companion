@@ -70,6 +70,8 @@ for x in items:
         b, n = BASE[x['name']]; assert b in WEAPON | ARMOR; x['base'] = b
         if n: x['bonus'] = n
     if x['name'] not in ALWAYS_AC: x.pop('ac', None); x.pop('saves', None)
+    if x['name'] == 'Scarab of Protection': x['ac'] = 1
+    if x['name'] == 'Robe of the Archmagi': x['ac'], x['bare'] = 5, True        # 15 plus Dexterity instead of 10
     if x['name'] == 'Bracers of Defense': x['bare'] = True        # only without armor or a shield
     if x['name'] == 'Potion of Healing': x['rarity'] = 'common'
     if x.get('base') in WEAPON and x.get('rarity'):               # extra dice a player can add to a hit with one tap

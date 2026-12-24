@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { localDb } from '../dev/localdb'
 import { readItems } from '../src/live/csv'
-import { readCoins, rowsOf, sellsFor, unmask } from '../src/live/items'
+import { equipped, readCoins, rowsOf, sellsFor, unmask } from '../src/live/items'
 let L: Awaited<ReturnType<typeof localDb>>, a: any, b: any
 const dm = (act: string, x: object = {}) => L.call('dnd_act', { code: L.dm, act, a: x })
 const as = (p: any, act: string, x: object = {}) => L.call('dnd_act', { code: p.code, act, a: x })
@@ -223,4 +223,16 @@ test('a DM Screen backup brings everything over once, and nothing private reache
   expect(s.loot.Vault.items[0]).toMatchObject({ v: 'minor', n: 'SECRET heir' }); expect(s.saved.find((x: any) => x.name === 'Bridge').foes[1]).toMatchObject({ name: 'Troll 1', hp: 40, init: 10, roll: 9, conditions: ['prone'] })
   const mine = await L.call('dnd_state', { code: c.code }); expect(who(mine, c).extra.sdc).toBe(14); expect(who(mine, a).extra).toBeUndefined(); expect(JSON.stringify(mine)).not.toMatch(/SECRET|Vault/); await expect(as(c, 'extra', { set: { sdc: 30 } })).rejects.toThrow(/Only the DM/)
   await dm('loot', { name: 'Vault', table: null }); expect((await see()).loot).toEqual({}); await dm('delplayer', { player: c.id })
+})
+
+test('worn gear changes Armor Class, and gear in the bag does not', async () => {
+  const { armorClass } = await import('../src/rules/engine'), { dressed } = await import('../src/live/Player'), { autofill } = await import('../src/rules/choices'), { blank } = await import('../src/rules/character'), { default: srd } = await import('../src/live/data/items.json')
+  const it = (name: string, more = {}) => ({ id: name, player: 'x', item: null, data: (srd as any[]).find(i => i.name === name) ?? { name, kind: 'armor' }, qty: 1, worn: true, attuned: true, note: '', ...more }) as any
+  const wiz = autofill({ ...blank(), id: 't', name: 'Test', classId: 'wizard', level: 4, species: 'orc', base: { str: 10, dex: 12, con: 14, int: 15, wis: 11, cha: 10 }, background: 'sage', picks: { boost: ['int', 'int', 'con'] } }), ac = (...bag: any[]) => armorClass(dressed(wiz, bag)).value
+  expect(ac()).toBe(11); expect(ac(it('Robe', { data: { name: 'Robe', kind: 'wondrous' } }))).toBe(11)
+  expect(ac(it('Studded Leather Armor'))).toBe(13); expect(ac(it('Studded Leather Armor', { worn: false }))).toBe(11)
+  expect(ac(it('Ring of Protection'))).toBe(12); expect(ac(it('Ring of Protection', { attuned: false }))).toBe(11)
+  expect(ac(it('Bracers of Defense'))).toBe(13); expect(ac(it('Scarab of Protection'))).toBe(12); expect(ac(it('Robe of the Archmagi'))).toBe(16)
+  expect(ac(it('Lucky Helmet', { data: { name: 'Lucky Helmet', kind: 'armor', bonus: 1 } }))).toBe(12)
+  expect(equipped([it('Leather Armor', { worn: false })])).toEqual([])
 })

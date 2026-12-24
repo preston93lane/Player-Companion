@@ -32,8 +32,9 @@ const awake = (h: Held) => !h.data.att || h.attuned
 /** What the rules engine needs to know about everything equipped. */
 export function equipped(bag: Held[]) {
   const on = bag.filter(h => h.worn), covered = on.some(h => isArmor(h.data) || isShield(h.data))
-  return on.filter(h => h.data.base || awake(h)).filter(h => h.data.base || h.data.ac || h.data.saves).map(h => ({
-    ...(h.data.base ? { id: h.data.base } : {}), name: h.data.name, ...(awake(h) ? { ...(h.data.bonus ? { bonus: h.data.bonus } : {}), ...(h.data.ac && !(h.data.bare && covered) ? { ac: h.data.ac } : {}), ...(h.data.saves ? { saves: h.data.saves } : {}) } : {}),
+  const adds = (i: Item) => i.ac ?? (i.kind === 'armor' && !i.base ? i.bonus : undefined)          // a helmet has no armor underneath, so its bonus is all it gives
+  return on.filter(h => h.data.base || awake(h)).filter(h => h.data.base || adds(h.data) || h.data.saves).map(h => ({
+    ...(h.data.base ? { id: h.data.base } : {}), name: h.data.name, ...(awake(h) ? { ...(h.data.bonus ? { bonus: h.data.bonus } : {}), ...(adds(h.data) && !(h.data.bare && covered) ? { ac: adds(h.data) } : {}), ...(h.data.saves ? { saves: h.data.saves } : {}) } : {}),
   }))
 }
 /** What has to come off when this goes on: other armor for armor, and whatever fills the hands it needs. */

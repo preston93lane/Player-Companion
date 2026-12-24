@@ -5,11 +5,12 @@ import { Conditions, Guard, Toast, useLoad, useSheet } from './parts'
 import { DmBags } from './DmBags'
 import { DmFight } from './DmFight'
 import { DmItems } from './DmItems'
-import { DmParty } from './DmParty'
+import { DmParty, sound } from './DmParty'
 import { DmShops } from './DmShops'
 import { DmBestiary, DmSpells } from './DmBrowse'
 import { DmHomebrew } from './DmHomebrew'
 import { DmLoot } from './DmLoot'
+import { statsOf } from './Player'
 import { useDrafts, type Drafts } from './scribe'
 import type { Act, Item, State } from './types'
 import type { Sheet } from '../ui/bits'
@@ -28,6 +29,13 @@ export function DmApp({ table, leave }: { table: ReturnType<typeof useTable>; le
   const heard = useRef(s.log[0]?.id ?? 0)
   useEffect(() => { const fresh = s.log.filter(l => l.id > heard.current && (l.kind === 'roll' || l.kind === 'self' || l.kind === 'shop') && l.player); heard.current = Math.max(heard.current, s.log[0]?.id ?? 0); if (fresh.length) setNew(new Set(fresh.map(l => l.id))) }, [s.log])
   const [fresh, setNew] = useState(new Set<number>())
+  // A player's own app keeps their numbers right. When theirs is closed, this one does it, but only when something moves, so a number the DM typed in stays.
+  const known = useRef(new Map<string, ReturnType<typeof statsOf>>())
+  useEffect(() => { for (const x of s.players) {
+    const c = sound(x, s.inv.filter(i => i.player === x.id)); if (!c) { known.current.delete(x.id); continue }
+    const now = statsOf(c), was = known.current.get(x.id), moved = (['line', 'ac', 'max_hp', 'init_bonus', 'pp', 'speed'] as const).filter(k => was && was[k] !== now[k] && x[k] !== now[k])
+    known.current.set(x.id, now); if (moved.length) void act('stats', { player: x.id, ...Object.fromEntries(moved.map(k => [k, now[k]])) })
+  } }, [s.players, s.inv, act])
   const here = useMemo(() => s.players.filter(x => x.seen_at && +new Date(s.now) - +new Date(x.seen_at) < 90000).length, [s])
   return <div className="dm">
     <header className="dm-top"><h1>{s.campaign}</h1><nav aria-label="Main">{TABS.map(([id, n]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>{n}{id === 'items' && drafts.list.length ? ` (${drafts.list.length} new)` : ''}{id === 'fight' && s.fighting ? ` (round ${s.round})` : ''}</button>)}</nav>
