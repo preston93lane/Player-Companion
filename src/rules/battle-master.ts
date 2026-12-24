@@ -58,3 +58,8 @@ export const BATTLE_MASTER_GIST: Record<string, string> = {
   'battle-master_relentless': 'Once a turn, a free d8 instead of spending a die.',
   'battle-master_ultimate-combat-superiority': 'Your superiority dice become d12s.',
 }
+/** Whether a DM's note, such as "Menace" or "Push", is about this maneuver. */
+export function isManeuver(note: string, name: string) {
+  const flat = (t: string) => t.toLowerCase().replace(/[^a-z ]/g, '').trim(), n = flat(note), m = flat(name)
+  return n === m || n.length > 3 && m.startsWith(n.replace(/e$/, ''))
+}

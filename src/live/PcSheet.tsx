@@ -1,4 +1,5 @@
 import { blank, type Character } from '../rules/character'
+import { isManeuver } from '../rules/battle-master'
 import { abilities, casting, maneuvers, mod, readySpells, resources, sign, skill, slots } from '../rules/engine'
 import { D, SPELL } from '../rules/data'
 import { ABILITIES } from '../rules/meta'
@@ -41,7 +42,7 @@ export function PcSheet({ x, c, opened, ...p }: DmProps & { x: Player; c: Charac
   const mine = own.map((o, at): Row => ({ id: o.n + at, n: o.n, max: o.max, used: o.u, rest: o.rest === 'long' ? 'long rest' : 'short rest', src: o.src, sk: o.sk, at, set: u => setOwn(own.map((y, j) => j === at ? { ...y, u } : y)) }))
   const sheet = c ? resources(c).map((r): Row => ({ id: 'res:' + r.name, n: r.name, max: r.max, used: Math.min(r.max, Number(used['res:' + r.name] ?? 0)), rest: r.back.toLowerCase(), set: v => void act('used', { ...to, set: { ['res:' + r.name]: v || null } }) })) : []
   const res = [...sheet, ...mine.filter(r => !own[r.at!].free && !SLOT.test(r.n))], free = mine.filter(r => own[r.at!].free), sl = slotsOf(x, c), onSheet = c ? readySpells(c).map(r => spellKey(SPELL.get(r.id)!)) : [], known = useKnown([...new Set([...onSheet, ...(e.spells ?? [])])]), freeKnown = useKnown(free.map(r => r.sk || r.n))
-  const REST: [string, string][] = [['short', 'Short rest (and long rest)'], ['long', 'Long rest only']], has = c ? maneuvers(c) : [], plain = (t: string) => t.toLowerCase().replace(/[’']/g, ''), noted = (e.mans ?? []).filter(m => !has.some(h => plain(h.name) === plain(m.name))), cap = (v: string, or: number) => Math.max(1, Math.min(20, int(v, or)))
+  const REST: [string, string][] = [['short', 'Short rest (and long rest)'], ['long', 'Long rest only']], has = c ? maneuvers(c) : [], noted = (e.mans ?? []).filter(m => !has.some(h => isManeuver(m.name, h.name))), cap = (v: string, or: number) => Math.max(1, Math.min(20, int(v, or)))
   const rest = (long: boolean) => { const { turn, ...now } = used, { turn: _, ...then } = afterRest(now, c, long); void turn; void act('used', { ...to, set: { ...Object.fromEntries(Object.keys(now).map(k => [k, null])), ...then } }) }
   const edit = (r: Row) => { const o = own[r.at!]; ask(p, `Edit ${o.n}`, [{ k: 'n', label: 'Name', value: o.n }, { k: 'max', label: 'Max uses', type: 'number', value: o.max }, { k: 'rest', label: 'Recharges on', type: 'select', opts: REST, value: o.rest }], 'Save', d => { const max = cap(d.max, o.max); setOwn(own.map((y, j) => j === r.at ? { ...y, n: d.n.trim() || o.n, max, rest: d.rest as 'short', u: Math.min(o.u, max) } : y)) }) }
   const addSpell = () => ask(p, `Add a spell to ${x.name}`, [{ k: 's', label: 'Spell name', list: names }], 'Add', d => { const s = findSpell(d.s), k = s ? spellKey(s) : d.s.trim().toLowerCase(); if (!k) return; if (e.spells?.includes(k)) return say(`${x.name} already has ${s?.name ?? d.s}.`); more({ spells: [...(e.spells ?? []), k] }); if (!s) say('Not in the spell list, so it was added without its rules.') })

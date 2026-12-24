@@ -1,4 +1,4 @@
-import { MANEUVERS } from '../src/rules/battle-master'
+import { MANEUVERS, isManeuver } from '../src/rules/battle-master'
 import { maneuvers, maneuverSave, spellDice, spellFor } from '../src/rules/engine'
 import { describe, expect, it } from 'vitest'
 import { blank, type Character } from '../src/rules/character'
@@ -277,4 +277,10 @@ it('Telekinetic is a bonus action with its save, and brings Mage Hand', () => {
   expect(readySpells(c).filter(r => r.id === 'mage-hand').map(r => [r.from, r.ab])).toEqual([['Telekinetic', 'cha']])
   expect([spellFor(c, 'mage-hand').range, spellFor(c, 'mage-hand').text.includes('more than 60 feet away')]).toEqual(['60 feet', true])
   expect(spellFor(make('bard', 4), 'mage-hand').range).toBe('30 feet')
+})
+
+it('matches a DM’s short maneuver notes to the full names, and only those', () => {
+  const names = MANEUVERS.map(m => m.name), hits = (n: string) => names.filter(m => isManeuver(n, m))
+  expect(['Riposte', 'Menace', 'Push', 'Precision', 'commander’s strike', 'Trip attack'].map(hits)).toEqual([['Riposte'], ['Menacing Attack'], ['Pushing Attack'], ['Precision Attack'], ['Commander’s Strike'], ['Trip Attack']].map(l => l.map(n => names.find(m => m.replace(/[’']/g, '') === n.replace(/[’']/g, ''))!)))
+  expect(hits('Second Wind')).toEqual([])
 })
