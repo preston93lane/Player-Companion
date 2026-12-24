@@ -3,7 +3,7 @@
 import type { Character } from '../../rules/character'
 import { got, spellLine } from '../../rules/choices'
 import { ARMOR, D, SPELL, WEAPON } from '../../rules/data'
-import { abilities, armorClass, attacks, bgName, casting, className, equipped, features, gearIds, hitPoints, initiative, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, spellbook, spellFor, subName, type Attack, type Ready } from '../../rules/engine'
+import { abilities, armorClass, attacks, bgName, casting, className, equipped, features, gearIds, hitPoints, initiative, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, spellFor, subName, type Attack, type Ready } from '../../rules/engine'
 import { ABILITIES, SKILLS, abName } from '../../rules/meta'
 import { ACCENT, BODY, FAINT, INK, PAGE, Pdf, QUIET, RULE, SMALL, tall, type Column, type Strip } from './pdf'
 
@@ -207,8 +207,6 @@ function magic(p: Pdf, c: Character, flow: Flow, detail: Detail) {
     flow.box(x.name, free || (r.from === className(c) ? '' : r.from), [...p.strips(cap(meta), body, { f: 'italic', after: 3 }), ...(detail === 'full' ? p.rules(text, body) : p.strips(short(x.text), body))])
   }
   for (const lv of [...new Set(l.map(r => SPELL.get(r.id)!.lv))]) { flow.headed(lv ? `Level ${lv} spells` : 'Cantrips'); l.filter(r => SPELL.get(r.id)!.lv === lv).forEach(card) }
-  const book = [...spellbook(c)].filter(i => !l.some(r => r.id === i)).map(i => SPELL.get(i)!).sort((a, b) => a.lv - b.lv || a.name.localeCompare(b.name))
-  if (book.length) { flow.headed('In your book, not prepared'); flow.box('Swap these in after a long rest', '', book.flatMap(x => p.strips(`**${x.name}** (${x.lv}) ${spellLine(x)}`, body, { after: 2 }))) }
 }
 /** Whole sentences from the start of the rules, enough to recognise the spell. The dots say that there is more in the book. */
 export function short(t: string, enough = 110) {

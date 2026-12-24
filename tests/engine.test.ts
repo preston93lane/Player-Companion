@@ -46,16 +46,19 @@ describe('every class, every level', () => {
 
 describe('how many of each thing', () => {
   const count = (c: Character, re: RegExp) => Object.keys(c.picks).filter(k => re.test(k)).flatMap(k => c.picks[k]).length
-  it('cantrips and prepared spells match the class tables', () => {
+  it('cantrips and spells match the class tables', () => {
     for (const id of Object.keys(CLASS)) if (CLASS[id].cast) for (const l of [1, 3, 5, 9, 14, 20]) {
       const c = make(id, l), row = D.classes[id].table[l - 1], more = ['thaumaturge', 'magician'].includes(c.picks.order?.[0]) ? 1 : 0
       expect(count(c, /^cantrip:/), `${id} ${l} cantrips`).toBe(row.cantrips + more)
-      expect(count(c, /^spell:/), `${id} ${l} prepared`).toBe(row.prepared)
+      expect(count(c, /^spell:/), `${id} ${l} spells`).toBe(id === 'wizard' ? 0 : row.prepared)
     }
   })
   it('wizard book and warlock invocations', () => {
     expect(count(make('wizard', 5), /^book:/)).toBe(14)
     expect(count(make('wizard', 5), /^savant:/)).toBe(3)
+    const w = make('wizard', 5), book = new Set([...w.picks['book:1'], ...w.picks['book:5'], ...w.picks['savant:3']]), ready = new Set(readySpells(w).map(s => s.id))
+    expect([...book].every(i => ready.has(i))).toBe(true)
+    expect(prune({ ...w, picks: { ...w.picks, 'spell:1': ['shield'] } }).picks['spell:1']).toBeUndefined()
     expect(count(make('warlock', 5), /^inv:\d+$/)).toBe(5)
   })
   it('no spell is above what the character can cast', () => {

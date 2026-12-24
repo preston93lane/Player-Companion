@@ -117,9 +117,9 @@ export function knownSpells(c: Character, except = ''): Set<string> {
   for (const r of alwaysReady(rest)) if (!(CLASS[c.classId]?.cast && /Spell Mastery|Signature/.test(r.from)) && !(r.from === 'Mystic Arcanum' && except.startsWith('inv'))) s.add(r.id)
   return s
 }
-/** Everything castable, with the class's own choices first. */
+/** Everything castable, with the class's own choices first. House rule: nobody prepares spells, so a wizard's whole book is ready. */
 export function readySpells(c: Character): Ready[] {
-  const m = CLASS[c.classId], own: Ready[] = Object.keys(c.picks).filter(k => /^(cantrip|spell):/.test(k)).flatMap(k => c.picks[k]).map(id => ({ id, from: D.classes[c.classId].name, ab: m.cast }))
+  const m = CLASS[c.classId], own: Ready[] = Object.keys(c.picks).filter(k => (c.classId === 'wizard' ? /^(cantrip|book|savant):/ : /^(cantrip|spell):/).test(k)).flatMap(k => c.picks[k]).map(id => ({ id, from: D.classes[c.classId].name, ab: m.cast }))
   const all = [...own, ...alwaysReady(c)], out = new Map<string, Ready>()
   for (const r of all) { const o = out.get(r.id); if (!o) out.set(r.id, { ...r }); else if (r.free && !o.free) o.free = r.free }
   return [...out.values()].sort((a, b) => SPELL.get(a.id)!.lv - SPELL.get(b.id)!.lv || SPELL.get(a.id)!.name.localeCompare(SPELL.get(b.id)!.name))
@@ -374,7 +374,7 @@ export function whenOf(line: string, text: string): When {
 }
 const first = (t: string) => { const s = t.replace(/\*+|_/g, '').split('\n')[0].match(/^.*?[.!?](?=\s|$)/)?.[0] ?? t; return s.length > 150 ? s.slice(0, 147).replace(/\s\S*$/, '') + '…' : s }
 export const noteLevel = (k: string) => +(k.match(/^(?:subfeat|asi|style):(\d+)/)?.[1] ?? (k.startsWith('subclass') ? 3 : 1))
-const HIDE = /(ability-score-improvement|epic-boon|_spellcasting)$/
+const HIDE = /(ability-score-improvement|epic-boon|_spellcasting|memorize-spell)$/          // Memorize Spell only swaps prepared spells
 export const maneuvers = (c: Character) => subclassId(c) === 'battle-master' ? Object.keys(c.picks).filter(k => /^maneuver:/.test(k) && +k.slice(9) <= c.level).sort((a, b) => +a.slice(9) - +b.slice(9)).flatMap(k => c.picks[k]).map(id => MANEUVER.get(id)!).filter(Boolean) : []
 /** The number an enemy must reach when a maneuver asks for a save. */
 export function maneuverSave(c: Character): Scored {
@@ -401,7 +401,7 @@ export function features(c: Character): Held[] {
 }
 /** What a level brings by itself, before any choices. */
 export function gains(classId: string, level: number, sub?: string) {
-  const cl = D.classes[classId], l = cl.features.filter(f => f.levels.includes(level) && !/_(epic-boon|spellcasting)$/.test(f.id)).map(f => ({ id: f.id, name: f.name, text: f.text, line: GIST[f.id] ?? (f.id.endsWith('improvement') ? 'Raise your abilities, or pick a feat.' : first(f.text)) }))
+  const cl = D.classes[classId], l = cl.features.filter(f => f.levels.includes(level) && !/_(epic-boon|spellcasting|memorize-spell)$/.test(f.id)).map(f => ({ id: f.id, name: f.name, text: f.text, line: GIST[f.id] ?? (f.id.endsWith('improvement') ? 'Raise your abilities, or pick a feat.' : first(f.text)) }))
   if (level === 19) l.push({ id: 'boon', name: 'Epic Boon', text: '', line: 'A powerful feat for the end of the campaign.' })
   if (level === 3 && !sub) l.push({ id: 'sub', name: 'Subclass', text: '', line: 'Choose the path that shapes every level after this.' })
   l.push(...(subclasses(classId).find(s => s.id === sub)?.features ?? []).filter(f => f.levels.includes(level)).map(f => ({ id: f.id, name: f.name, text: f.text, line: gist(f.id) ?? first(f.text) })))

@@ -74,7 +74,7 @@ export const CLASS: Record<string, ClassMeta> = {
     skills: [2, w('arcana deception history intimidation investigation nature religion')], recSkills: w('arcana deception intimidation'), armor: w('light'), martial: 'none', mastery: [], recMastery: [], cast: 'cha',
     spells: w('eldritch-blast prestidigitation minor-illusion mage-hand hex charm-person hellish-rebuke misty-step hold-person invisibility mirror-image counterspell hypnotic-pattern fly fear dimension-door banishment blight hold-monster dream contact-other-plane scrying circle-of-death true-seeing forcecage plane-shift power-word-stun demiplane foresight power-word-kill'),
     packs: [{ name: 'Leather armor, sickle and daggers', ids: w('leather-armor sickle dagger'), also: "2 daggers, arcane focus, a book, scholar's pack", gp: 15 }, { name: 'Just the gold', ids: [], also: '', gp: 100 }] },
-  wizard: { line: 'The biggest spell list there is. Prepare the right answer for tomorrow.', plays: w('magic'), track: 3, array: [8, 12, 13, 15, 14, 10], main: ['int', 'con'],
+  wizard: { line: 'The biggest spell list there is. There is one for every problem.', plays: w('magic'), track: 3, array: [8, 12, 13, 15, 14, 10], main: ['int', 'con'],
     skills: [2, w('arcana history insight investigation medicine nature religion')], recSkills: w('arcana investigation history'), armor: [], martial: 'none', mastery: [], recMastery: [], cast: 'int',
     spells: w('fire-bolt light mage-hand ray-of-frost prestidigitation shield magic-missile mage-armor sleep detect-magic feather-fall thunderwave find-familiar misty-step scorching-ray web invisibility mirror-image hold-person fireball counterspell haste fly dispel-magic hypnotic-pattern polymorph greater-invisibility wall-of-fire dimension-door banishment ice-storm cone-of-cold wall-of-force hold-monster scrying telekinesis chain-lightning disintegrate globe-of-invulnerability delayed-blast-fireball teleport forcecage maze sunburst power-word-stun wish meteor-swarm foresight'),
     packs: [{ name: 'Daggers, staff and spellbook', ids: w('dagger quarterstaff'), also: "2 daggers, robe, spellbook, scholar's pack", gp: 5 }, { name: 'Just the gold', ids: [], also: '', gp: 55 }] },
@@ -288,9 +288,9 @@ fiend-patron_dark-ones-own-luck|Add a d10 to a check or save after seeing the ro
 fiend-patron_fiendish-resilience|Resist one damage type, chosen at each rest.
 fiend-patron_hurl-through-hell|Once a day, send what you hit through the Lower Planes.
 wizard_arcane-recovery|Once a day, get spell slots back on a short rest.
-wizard_ritual-adept|Cast ritual spells straight from your book, without a slot.
+wizard_ritual-adept|Cast the ritual spells in your book without a slot, by taking 10 more minutes.
+wizard_memorize-spell|Not needed here: every spell in your book is always ready.
 wizard_scholar|Double proficiency in one field of study.
-wizard_memorize-spell|Swap one prepared spell on a short rest.
 wizard_spell-mastery|Cast one level 1 and one level 2 spell as often as you like.
 wizard_signature-spells|Two level 3 spells always ready, each free once per rest.
 inv_agonizing-blast|Add Charisma to the damage of one cantrip. Most warlocks take this.

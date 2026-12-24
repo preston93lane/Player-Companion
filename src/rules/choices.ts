@@ -222,11 +222,9 @@ export function choices(c: Character): Choice[] {
       const magical = c.classId === 'bard' && l >= 10 ? ['bard', 'cleric', 'druid', 'wizard'] : [c.classId]
       const news = maxSlot > prevMax && l > 1 ? ` You can now cast level ${maxSlot} spells.` : ''
       if (c.classId === 'wizard') {
-        spells(`book:${l}`, l, l === 1 ? 'Six spells for your spellbook' : 'Two new spells for your book', `Everything you know. Each day you prepare some of them.${news}`, l === 1 ? 6 : 2, list(['wizard'], s => s.lv > 0 && s.lv <= maxSlot))
-        if (sub === 'evoker' && l === 3) spells('savant:3', 3, 'Two free evocation spells', 'Added to your book by your subclass.', 2, list(['wizard'], s => s.school === 'evocation' && s.lv > 0 && s.lv <= 2), ['scorching-ray', 'shatter', 'burning-hands'])
-        if (sub === 'evoker' && l > 3 && maxSlot > prevMax) spells(`savant:${l}`, l, 'A free evocation spell', 'Added to your book by your subclass.', 1, list(['wizard'], s => s.school === 'evocation' && s.lv > 0 && s.lv <= maxSlot))
-        const book = [...spellbook(c)].map(i => SPELL.get(i)!).filter(s => s.lv <= maxSlot)
-        if (np > 0) spells(`spell:${l}`, l, np > 1 ? `Prepare ${np} spells` : 'Prepare one more spell', 'Chosen from your book. You can change the list after every long rest.', np, book)
+        spells(`book:${l}`, l, l === 1 ? 'Six spells for your spellbook' : 'Two new spells for your book', `Every spell in your book is always ready to cast.${news}`, l === 1 ? 6 : 2, list(['wizard'], s => s.lv > 0 && s.lv <= maxSlot))
+        if (sub === 'evoker' && l === 3) spells('savant:3', 3, 'Two free evocation spells', 'Added to your book by your subclass, and always ready.', 2, list(['wizard'], s => s.school === 'evocation' && s.lv > 0 && s.lv <= 2), ['scorching-ray', 'shatter', 'burning-hands'])
+        if (sub === 'evoker' && l > 3 && maxSlot > prevMax) spells(`savant:${l}`, l, 'A free evocation spell', 'Added to your book by your subclass, and always ready.', 1, list(['wizard'], s => s.school === 'evocation' && s.lv > 0 && s.lv <= maxSlot))
       } else spells(`spell:${l}`, l, np > 1 ? `${np} spells` : 'One new spell', `These use your spell slots.${news}`, np, list(magical, s => s.lv > 0 && s.lv <= maxSlot))
       const arc = { 11: 6, 13: 7, 15: 8, 17: 9 }[l]
       if (c.classId === 'warlock' && arc) spells(`arcanum:${l}`, l, `A level ${arc} spell`, 'Your Mystic Arcanum: once a day, no slot needed.', 1, list(['warlock'], s => s.lv === arc))

@@ -3,7 +3,7 @@ import type { Character } from '../rules/character'
 import { autofill, choices, got, prune, status } from '../rules/choices'
 import { SPELL, WEAPON, ARMOR, D } from '../rules/data'
 import { MANEUVER, USE_LINE } from '../rules/battle-master'
-import { abilities, armorClass, attacks, bgName, casting, className, features, hitPoints, initiative, maneuverSave, maneuvers, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, spellbook, subName, type Scored, type When } from '../rules/engine'
+import { abilities, armorClass, attacks, bgName, casting, className, features, hitPoints, initiative, maneuverSave, maneuvers, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, subName, type Scored, type When } from '../rules/engine'
 import { ABILITIES, MASTERY_LINE, SKILLS, abName } from '../rules/meta'
 import { Callout, Rules, Section, WhyBody, type Sheet } from './bits'
 import { Question } from './Question'
@@ -85,15 +85,14 @@ export function spellNumbers(c: Character, show: (s: Sheet) => void) {
   ]
 }
 function Spells({ c, show }: { c: Character; show: (s: Sheet) => void }) {
-  const l = readySpells(c), k = casting(c), s = slots(c), lv = [...new Set(l.map(r => SPELL.get(r.id)!.lv))], book = [...spellbook(c)].filter(i => !l.some(r => r.id === i)).map(i => SPELL.get(i)!).sort((a, b) => a.lv - b.lv)
+  const l = readySpells(c), k = casting(c), s = slots(c), lv = [...new Set(l.map(r => SPELL.get(r.id)!.lv))]
   const free = (f: number | 'will' | undefined, from: string) => f === 'will' ? 'Free at will' : f ? `${f} free a ${from === 'Signature Spells' ? 'rest' : 'day'}` : ''
   const open = (id: string, from = '', ab = k?.ab) => () => show({ title: SPELL.get(id)!.name, body: <SpellCard c={c} id={id} from={from} ab={ab} /> })
   return <>{k && <Section wide title="Spellcasting"><div className="callouts">
       {spellNumbers(c, show).map(x => <Callout key={x.name} {...x} />)}</div>
     {s.length > 0 && <h3>Spell slots</h3>}
     {s.length > 0 && <div className="slots">{s.map(x => <div key={x.lv}><span>Level {x.lv}</span><b aria-label={`${x.n} slots`}>{'●'.repeat(x.n)}</b></div>)}</div>}</Section>}
-    {lv.map(n => <Section key={n} title={n ? `Level ${n}` : 'Cantrips'} help={n ? undefined : 'Cast these as often as you like.'}><ul className="cards">{l.filter(r => SPELL.get(r.id)!.lv === n).map(r => <SpellRow key={r.id} c={c} id={r.id} ab={r.ab} free={free(r.free, r.from)} open={open(r.id, r.from, r.ab)} />)}</ul></Section>)}
-    {book.length > 0 && <Section title="In your book, not prepared" help="Swap these in after a long rest, under Choices."><ul className="cards">{book.map(x => <SpellRow key={x.id} c={c} id={x.id} open={open(x.id)} />)}</ul></Section>}</>
+    {lv.map(n => <Section key={n} title={n ? `Level ${n}` : 'Cantrips'} help={n ? undefined : 'Cast these as often as you like.'}><ul className="cards">{l.filter(r => SPELL.get(r.id)!.lv === n).map(r => <SpellRow key={r.id} c={c} id={r.id} ab={r.ab} free={free(r.free, r.from)} open={open(r.id, r.from, r.ab)} />)}</ul></Section>)}</>
 }
 /** The choices that make the character who they are. From level 2 they are locked, so nobody changes one by accident. */
 const ROOTS = [['class', 'Class'], ['background', 'Background'], ['species', 'Species'], ['abilities', 'Ability scores']]

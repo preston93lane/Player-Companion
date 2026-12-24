@@ -7,6 +7,7 @@ A D&D 5.5e (2024 rules) app for one group at the table. The DM runs fights, item
 - `npm install`, then `npm run dev`. It starts a practice table in memory and prints its DM code, so nothing you try touches a real campaign.
 - `npm test` runs the rules tests and the live table tests. `npm run build` makes the hosted app in `dist/`. `npm run build:preview` makes the character builder alone as one self-contained page in `dist-preview/index.html`.
 - `src/rules` holds the rules and has no screens in it. `choices.ts` lists every question a character has to answer at every level, and `engine.ts` works out every number along with the reasons for it.
+- House rules of this table, always on: a level gives the full hit die plus Constitution, and nobody prepares spells. A wizard's whole book is ready, and everyone else's chosen spells are.
 - `src/ui` holds the screens. `theme.css` is the shared look (colors, type, framed `Section` panels) and `styles.css` is layout for the character screens.
 - `src/live` holds the table: `Root.tsx` (joining), `Player.tsx` and what it shows, `Dm.tsx` and its five screens, `api.ts` (staying in step), and `live.css`. `scripts/build_live_data.py` makes its item and monster lists.
 - `src/live/scribe.ts` and `DmScribe.tsx` take new items from Session Scribe, a separate page. They arrive packed after `#scribe=` in a link, wait in the DM's browser, and join the library only when the DM adds them. A player's device drops them.
