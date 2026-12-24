@@ -24,7 +24,7 @@ export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>
   const heard = useRef(s.log[0]?.id ?? 0)
   useEffect(() => {
     const fresh = s.log.filter(l => l.id > heard.current && !['self', 'roll'].includes(l.kind)); heard.current = Math.max(heard.current, s.log[0]?.id ?? 0)
-    if (fresh.length) { say({ text: fresh.slice(0, 2).reverse().map(l => l.text.replace(new RegExp(`^${me.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( took| regained| received| spent| is|,)`), (_, v) => v === ',' ? 'Now,' : 'You' + (v === ' is' ? ' are' : v))).join(' ').replace(/^Now, it is your turn/, 'It is your turn') }); try { navigator.vibrate?.(fresh.some(l => l.kind === 'turn' || l.kind === 'hp') ? [80, 60, 80] : 40) } catch { /* not on this phone */ } }
+    if (fresh.length) { say({ text: fresh.slice(0, 2).reverse().map(l => l.text.replace(new RegExp(`^${me.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( took| regained| received| spent| has| is|,)`), (_, v) => v === ',' ? 'Now,' : 'You' + (v === ' is' ? ' are' : v === ' has' ? ' have' : v))).join(' ').replace(/^Now, it is your turn/, 'It is your turn') }); try { navigator.vibrate?.(fresh.some(l => l.kind === 'turn' || l.kind === 'hp') ? [80, 60, 80] : 40) } catch { /* not on this phone */ } }
   }, [s.log, me.name, say])
   const go = (t: string) => { setTab(t); scrollTo(0, 0) }, mine = s.turn && s.foes.find(f => f.id === s.turn)?.player_id === me.id, open = s.shops.length
   return <div className="sheet table-app">

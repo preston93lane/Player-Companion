@@ -17,6 +17,8 @@ export function Toast({ note, close }: { note: Note; close: () => void }) {
 }
 export function useSheet() { const [s, show] = useState<Sheet>(null); return { show, close: () => show(null), pop: <Pop sheet={s} close={() => show(null)} /> } }
 export const Section = ({ title, side, children, className = '' }: { title: string; side?: ReactNode; children: ReactNode; className?: string }) => <section className={'panel ' + className}><h2>{title}{side && <span className="side">{side}</span>}</h2><div className="panel-body">{children}</div></section>
+/** Heroic Inspiration, lit while you have it. */
+export const Star = ({ on, flip, className = '', name = '' }: { on: boolean; flip: () => void; className?: string; name?: string }) => <button className={('star ' + className).trim()} aria-pressed={on} aria-label={`${name}Heroic Inspiration: ${on ? 'ready. Tap once it is used' : 'none. Tap to add it'}`} onClick={flip}><span aria-hidden>{on ? '★' : '☆'}</span> Inspiration</button>
 export function Bar({ hp, max, temp = 0 }: { hp: number; max: number; temp?: number }) {
   const p = max ? Math.min(100, hp / max * 100) : 0
   return <div className={'hpbar' + (p <= 25 ? ' low' : p <= 50 ? ' half' : '')} aria-hidden><i style={{ width: `${p}%` }} />{temp > 0 && <u style={{ width: `${Math.min(100, temp / max * 100)}%` }} />}</div>

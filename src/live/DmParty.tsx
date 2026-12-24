@@ -8,10 +8,10 @@ import { canWear, coins, copyOf, realName, rowsOf, sellsFor } from './items'
 import { useOpened } from './DmFight'
 import { Quick } from './Mine'
 import { Numbers, PcSheet, Traits, numbers } from './PcSheet'
-import { Bar, Guard, ItemFacts, Money, condName } from './parts'
+import { Bar, Guard, ItemFacts, Money, Star, condName } from './parts'
 import { HpPad } from './Play'
 import { dressed } from './Player'
-import type { Held, Player } from './types'
+import type { Act, Held, Player } from './types'
 
 export const joinLink = (code: string) => `${location.origin}${location.pathname}#join=${code}`
 export function DmParty(p: DmProps) {
@@ -24,6 +24,8 @@ export function DmParty(p: DmProps) {
     <div className="party">{s.players.map(x => <Guard key={x.id} name={x.name}><Card x={x} opened={opened} {...p} /></Guard>)}</div>
   </>
 }
+/** Gives Heroic Inspiration and tells that player, or takes it back. */
+export const inspire = async (act: Act, x: Player) => { const on = !x.used?.insp; if (await act('used', { player: x.id, set: { insp: on || null } }) && on) await act('say', { player: x.id, text: x.name + ' has Heroic Inspiration. Spend it to reroll a die.' }) }
 /** The character, or nothing if what the player saved cannot be worked out. One bad sheet must never blank this screen. */
 export function sound(x: Player, bag: Held[]) { try { const c = x.sheet ? dressed(x.sheet, bag) : null; if (c) { slots(c); resources(c) } return c } catch { return null } }
 /** The DM Screen hands its backup over as copied text or as a file, so both work. */
@@ -41,7 +43,7 @@ function Card({ x, opened, ...p }: DmProps & { x: Player; opened: ReturnType<typ
     <dl className="trio"><div><dt>AC</dt><dd>{x.ac}</dd></div><div><dt>Passive</dt><dd>{x.pp}</dd></div><div><dt>Money</dt><dd>{coins(x.cp ?? 0)}</dd></div></dl>
     <Numbers x={x} c={c} /><Traits x={x} {...p} />
     {left.length > 0 && <p className="left">{left.map(([n, m, u]) => <span key={n}>{n} <b>{Math.max(0, m - u)}/{m}</b></span>)}</p>}
-    <div className="filters"><button className="filter" onClick={() => show(conditionSheet(`${x.name}: conditions`, x.conditions, list => void act('conditions', { ...target, list })))}>{x.conditions.map(condName).join(', ') || 'Conditions'}</button>
+    <div className="filters"><Star className="filter" name={`${x.name}: `} on={!!used.insp} flip={() => void inspire(act, x)} /><button className="filter" onClick={() => show(conditionSheet(`${x.name}: conditions`, x.conditions, list => void act('conditions', { ...target, list })))}>{x.conditions.map(condName).join(', ') || 'Conditions'}</button>
       <button className="filter" onClick={() => show({ title: `${x.name}’s money`, body: <><p>Has {coins(x.cp ?? 0)}.</p><h3>Give</h3><Money label="Amount to give" verb="Give" go={by => { void act('money', { ...target, by }); close() }} /><h3>Take</h3><Money label="Amount to take" verb="Take" go={n => { void act('money', { ...target, by: -n }); close() }} /></> })}>Money</button>
       <button className="filter" onClick={() => show({ title: `Give ${x.name} an item`, body: <AddItem all={[...rowsOf(s.library), ...(srd ?? [])]} add={(d, qty) => { void act('add', d.id?.startsWith('own:') ? { ...target, item: d.id.slice(4), qty } : { ...target, data: copyOf(d), qty }); close() }} /> })}>Give an item</button>
       <button className="filter" aria-expanded={opened.has('p' + x.id)} onClick={() => opened.flip('p' + x.id)}>{opened.has('p' + x.id) ? 'Hide' : 'Show'} character sheet</button>

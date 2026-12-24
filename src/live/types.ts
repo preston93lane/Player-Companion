@@ -21,7 +21,8 @@ export type Find = { v: LootTier; t: string; n: string; keep: boolean; used: boo
 export type LootScene = { name: string; scene: string; kind: string; tier: string; items: Find[] }
 /** atk counts the attacks made with this turn's action. */
 export type Turn = { action?: boolean; bonus?: boolean; reaction?: boolean; move?: number; atk?: number }
-export type Used = Record<string, unknown> & { turn?: Turn; own?: Counter[] }
+/** insp is Heroic Inspiration: either you have it or you don't. */
+export type Used = Record<string, unknown> & { turn?: Turn; own?: Counter[]; insp?: boolean }
 /** Other players only arrive with the first few fields. */
 export type Player = {
   id: string; name: string; line: string; hp: number; max_hp: number; temp: number; conditions: string[]
