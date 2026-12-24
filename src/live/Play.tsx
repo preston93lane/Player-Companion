@@ -8,7 +8,8 @@ import { MASTERY_LINE, abName } from '../rules/meta'
 import { MANEUVER, superiority } from '../rules/battle-master'
 import { ManeuverSave, maneuverUse, spellNumbers } from '../ui/SheetView'
 import { Gear } from './Bag'
-import { Bar, Conditions, Pips, Section, condName } from './parts'
+import { CheckPad } from './Check'
+import { Bar, Conditions, Pips, Section, Star, condName } from './parts'
 import { Paper } from './Paper'
 import { Roller, type Extra } from './Roller'
 import { attacked, attacksLeft, attacksPer, spent } from './turn'
@@ -20,26 +21,28 @@ export function Play(p: Props) {
   const { s, me, c, act, show, close } = p, used = me.used ?? {}, turn = used.turn ?? {}, foe = s.foes.find(f => f.player_id === me.id), mine = !!foe && s.turn === foe.id
   const use = (set: object) => act('used', { set }), spend = (k: keyof Turn, v: unknown = true) => use({ turn: k === 'move' ? { ...turn, move: v } : k === 'atk' ? turn : spent(turn, k, !!v) })
   const tell = (text: string) => void act('roll', { text })
+  const insp = used.insp ? () => { void use({ insp: null }); tell('uses Heroic Inspiration.') } : undefined
   return <>
-    <Health me={me} act={act} show={show} close={close} />
+    <Health me={me} act={act} show={show} close={close} roll={() => show({ title: 'Roll', body: <CheckPad me={me} c={c} tell={tell} close={close} insp={insp} /> })} />
     {s.fighting && foe && <Fight {...p} foe={foe} mine={mine} turn={turn} spend={spend} />}
     {s.fighting && !foe && <p className="help">A fight is on, but you are not in it.</p>}
-    {c && <Doing {...p} c={c} used={used} use={use} tell={tell} off={s.fighting && !!s.turn && !mine} />}
+    {c && <Doing {...p} c={c} used={used} use={use} tell={tell} insp={insp} off={s.fighting && !!s.turn && !mine} />}
     <Own own={used.own ?? []} set={own => use({ own })} />
     {!c && <NoSheet {...p} />}
     <Rest me={me} c={c} act={act} show={show} close={close} />
   </>
 }
 
-function Health({ me, act, show, close }: Pick<Props, 'me' | 'act' | 'show' | 'close'>) {
+function Health({ me, act, show, close, roll }: Pick<Props, 'me' | 'act' | 'show' | 'close'> & { roll: () => void }) {
+  const lit = !!me.used?.insp, star = (on: boolean) => ({ set: { insp: on || null } })
   const pad = () => show({ title: 'Hit points', body: <HpPad me={me} go={(a, x) => { void act(a, x); close() }} /> }), dying = me.hp === 0, d = me.deaths ?? { ok: 0, bad: 0 }
   return <section className="hero">
-    <div className="who"><h1>{me.name}</h1><p>{me.line}</p></div>
+    <div className="who starred"><div><h1>{me.name}</h1><p>{me.line}</p></div><Star on={lit} flip={() => void act('used', star(!lit), { text: lit ? 'Heroic Inspiration used.' : 'You have Heroic Inspiration.', act: 'used', a: star(lit) })} /></div>
     <button className="hp" onClick={pad} aria-label={`${me.hp} of ${me.max_hp} hit points. Tap to change.`}><span><b>{me.hp}</b> / {me.max_hp}{me.temp > 0 && <em>+{me.temp} temporary</em>}</span><small>Tap for damage or healing</small><Bar hp={me.hp} max={me.max_hp} temp={me.temp} /></button>
     <dl className="trio"><div><dt>Armor Class</dt><dd>{me.ac}</dd></div><div><dt>Initiative</dt><dd>{sign(me.init_bonus ?? 0)}</dd></div><div><dt>Speed</dt><dd>{me.speed}</dd></div><div><dt>Passive Perception</dt><dd>{me.pp}</dd></div></dl>
     {dying && <div className="dying"><p><b>You are down.</b> At the start of your turn, roll a d20: 10 or higher is a success. Three successes and you are stable. Three failures and you die.</p>
       <div className="saves"><span>Successes</span><Pips label="success" max={3} used={3 - d.ok} set={n => act('deaths', { ...d, ok: 3 - n })} /><span>Failures</span><Pips label="failure" max={3} used={3 - d.bad} set={n => act('deaths', { ...d, bad: 3 - n })} /></div></div>}
-    <div className="filters">{me.conditions.map(x => <button key={x} className="filter" aria-pressed="true" onClick={() => show({ title: 'Conditions', body: <Conditions list={me.conditions} set={list => void act('conditions', { list })} /> })}>{condName(x)}</button>)}
+    <div className="filters"><button className="filter roll" onClick={roll}>Roll</button>{me.conditions.map(x => <button key={x} className="filter" aria-pressed="true" onClick={() => show({ title: 'Conditions', body: <Conditions list={me.conditions} set={list => void act('conditions', { list })} /> })}>{condName(x)}</button>)}
       <button className="filter" onClick={() => show({ title: 'Conditions', body: <Conditions list={me.conditions} set={list => void act('conditions', { list })} /> })}>{me.conditions.length ? 'Change' : 'Add a condition'}</button></div>
   </section>
 }
@@ -87,7 +90,7 @@ function strikes(c: Character, left: number): Extra[] {
 /** Riposte and Lunging Attack only work with a melee attack. */
 const fits = (id: string, a: Attack) => !(WEAPON.get(a.id)?.ranged && ['riposte', 'lunging-attack'].includes(id))
 const isFree = (b: string) => /^bonus/i.test(b) ? 'bonus' as const : /^reaction/i.test(b) ? 'reaction' as const : 'action' as const
-function Doing({ s, me, c, bag, act, show, close, used, use: save, tell, off, toBag }: Props & { c: Character; used: Used; use: (set: object) => Promise<boolean>; tell: (t: string) => void; off: boolean }) {
+function Doing({ s, me, c, bag, act, show, close, used, use: save, tell, off, insp, toBag }: Props & { insp?: () => void; c: Character; used: Used; use: (set: object) => Promise<boolean>; tell: (t: string) => void; off: boolean }) {
   const list = attacks(c), res = resources(c), f = features(c), sp = readySpells(c), sl = slots(c), k = casting(c), [find, setFind] = useState(''), q = find.trim().toLowerCase()
   // Whatever this turn has used up folds away, so what is left stands out. A tap opens it again, until the next thing is used or the turn moves on.
   const [opened, setOpened] = useState<string[]>([]), use = (set: Record<string, unknown>) => { if (set.turn) setOpened([]); return save(set) }
@@ -97,7 +100,7 @@ function Doing({ s, me, c, bag, act, show, close, used, use: save, tell, off, to
   const gone = (w: When) => fight && w !== 'always' && turnNow[w] ? { action: 'Action used', bonus: 'Bonus action used', reaction: 'Reaction used' }[w] : ''
   const noAttack = !fight ? '' : off && turnNow.reaction ? 'Reaction used' : !more ? gone('action') : ''
   const weapon = (a: Attack) => !!a.hit && !SPELL.has(a.id), precise = (e: Extra) => e.label === MANEUVER.get('precision-attack')!.name
-  const swing = (a: Attack, start?: string) => show({ title: a.name, body: <><Roller key={a.key + (start ?? '')} ask={{ title: a.name, start, adv: start === MANEUVER.get('feinting-attack')!.name ? 1 : 0, hit: a.hit?.value, dc: a.dc, dmg: a.dmg, low: a.low, crit: subclassId(c) === 'champion' ? (c.level >= 15 ? 18 : 19) : 20, note: [a.range !== '5 ft' && `Range ${a.range}.`, a.mastery && `${a.mastery}: ${MASTERY_LINE[a.mastery] ?? ''}.`, a.note && a.note + '.'].filter(Boolean).join(' '), extras: [...(a.turn ? [{ label: a.turn.label, dice: String(a.turn.n), on: start !== MANEUVER.get('riposte')!.name }] : []), ...extrasFor(c, a, held(a)), ...(weapon(a) ? strikes(c, diceLeft).filter(e => !precise(e) && fits(maneuvers(c).find(m => m.name === e.label)!.id, a)) : [])], hitExtras: weapon(a) ? strikes(c, diceLeft).filter(precise) : [] }} tell={tell} done={used => { close(); const set: Record<string, unknown> = {}; if (dice && diceLeft && used.some(e => e.maneuver)) set['res:' + dice.name] = n('res:' + dice.name) + 1; if (fight) { const m = maneuvers(c).find(x => used.some(e => e.label === x.name)); set.turn = attacked(turnNow, per, { off, with: m?.use, spell: SPELL.has(a.id) }) } if (Object.keys(set).length) void use(set) }} />{held(a)?.data.text && <Rules text={held(a)!.data.text!} />}</> })
+  const swing = (a: Attack, start?: string) => show({ title: a.name, body: <><Roller key={a.key + (start ?? '')} ask={{ title: a.name, start, adv: start === MANEUVER.get('feinting-attack')!.name ? 1 : 0, hit: a.hit?.value, dc: a.dc, dmg: a.dmg, low: a.low, crit: subclassId(c) === 'champion' ? (c.level >= 15 ? 18 : 19) : 20, note: [a.range !== '5 ft' && `Range ${a.range}.`, a.mastery && `${a.mastery}: ${MASTERY_LINE[a.mastery] ?? ''}.`, a.note && a.note + '.'].filter(Boolean).join(' '), extras: [...(a.turn ? [{ label: a.turn.label, dice: String(a.turn.n), on: start !== MANEUVER.get('riposte')!.name }] : []), ...extrasFor(c, a, held(a)), ...(weapon(a) ? strikes(c, diceLeft).filter(e => !precise(e) && fits(maneuvers(c).find(m => m.name === e.label)!.id, a)) : [])], hitExtras: weapon(a) ? strikes(c, diceLeft).filter(precise) : [] }} tell={tell} done={used => { close(); const set: Record<string, unknown> = {}; if (dice && diceLeft && used.some(e => e.maneuver)) set['res:' + dice.name] = n('res:' + dice.name) + 1; if (fight) { const m = maneuvers(c).find(x => used.some(e => e.label === x.name)); set.turn = attacked(turnNow, per, { off, with: m?.use, spell: SPELL.has(a.id) }) } if (Object.keys(set).length) void use(set) }} insp={insp} />{held(a)?.data.text && <Rules text={held(a)!.data.text!} />}</> })
   const cast = (id: string, from: string, ab: typeof sp[0]['ab'], free?: number | 'will') => {
     const x = SPELL.get(id)!, w = casting(c, ab), key = `res:Free ${x.name}`, hasFree = typeof free === 'number' && n(key) < free
     const pay = (lv: number, viaFree = false) => { const when = isFree(x.time), set: Record<string, unknown> = {}; if (viaFree) set[key] = n(key) + 1; else if (lv) set[`slot:${lv}`] = n(`slot:${lv}`) + 1; if (fight) set.turn = spent(turnNow, when)
@@ -108,7 +111,7 @@ function Doing({ s, me, c, bag, act, show, close, used, use: save, tell, off, to
         {!done ? <div className="stack">{(!x.lv || free === 'will') && <button className="main" onClick={() => { pay(0); setDone(true) }}>Cast it</button>}{hasFree && <button className="main" onClick={() => { pay(0, true); setDone(true) }}>Cast free ({(free as number) - n(key)} left)</button>}
           {x.lv > 0 && free !== 'will' && open.map((y, i) => <button key={y.lv} className={i || hasFree ? 'quiet' : 'main'} onClick={() => { pay(y.lv); setDone(true) }}>Cast with a level {y.lv} slot ({y.n - n(`slot:${y.lv}`)} left)</button>)}{x.lv > 0 && free !== 'will' && !hasFree && !open.length && <p className="reason">No slots left for this. They come back after a {c.classId === 'warlock' ? 'short or ' : ''}long rest.</p>}</div>
           : <p className="cast" role="status">Cast. {w && x.save ? `They make a ${abName(x.save)} save against ${w.dc.value}.` : ''}</p>}
-        {done && w && (x.atk || x.dice) && <Roller ask={{ title: x.name, hit: x.atk ? w.hit.value : undefined, dc: x.save ? `${abName(x.save)} save, DC ${w.dc.value}` : undefined, dmg: x.dice ? `${spellDice(x, w)} ${(x.dtype[0] ?? 'healing').toLowerCase()}` : undefined, extras: [], low: adept(c, x)?.low, note: x.up ? `${x.lv ? 'With a higher slot' : 'As you level up'}: ${x.up}` : undefined }} tell={tell} done={close} />}
+        {done && w && (x.atk || x.dice) && <Roller ask={{ title: x.name, hit: x.atk ? w.hit.value : undefined, dc: x.save ? `${abName(x.save)} save, DC ${w.dc.value}` : undefined, dmg: x.dice ? `${spellDice(x, w)} ${(x.dtype[0] ?? 'healing').toLowerCase()}` : undefined, extras: [], low: adept(c, x)?.low, note: x.up ? `${x.lv ? 'With a higher slot' : 'As you level up'}: ${x.up}` : undefined }} tell={tell} insp={insp} done={close} />}
         <SpellCard c={c} id={id} from={from} ab={ab} /></> }
     show({ title: x.name, body: <Cast /> })
   }
@@ -161,7 +164,8 @@ function Own({ own, set }: { own: Counter[]; set: (o: Counter[]) => void }) {
 }
 /** What is still spent after a rest. */
 export function afterRest(used: Used, c: Character | null, long: boolean): Used {
-  if (long) return used.own ? { own: used.own.map(o => ({ ...o, u: 0 })) } : {}
+  // Heroic Inspiration stays until it is spent, and a human wakes up with it.
+  if (long) return { ...(used.own ? { own: used.own.map(o => ({ ...o, u: 0 })) } : {}), ...(used.insp || c?.species === 'human' ? { insp: true } : {}) }
   const out: Used = { ...used }; delete out.turn
   if (out.own) out.own = out.own.map(o => o.rest === 'short' ? { ...o, u: 0 } : o)
   if (c) { for (const r of resources(c)) { const k = 'res:' + r.name; if (/^Short/.test(r.back)) delete out[k]; else if (/^One back/.test(r.back) && Number(out[k])) { if (Number(out[k]) > 1) out[k] = Number(out[k]) - 1; else delete out[k] } } if (c.classId === 'warlock') for (const k of Object.keys(out)) if (k.startsWith('slot:')) delete out[k] }
@@ -170,5 +174,5 @@ export function afterRest(used: Used, c: Character | null, long: boolean): Used 
 function Rest({ me, c, act, show, close }: Pick<Props, 'me' | 'c' | 'act' | 'show' | 'close'>) {
   const go = (long: boolean) => { close(); void act('rest', { long, used: afterRest(me.used ?? {}, c, long) }) }
   return <Section title="Rest"><div className="pair"><button className="quiet" onClick={() => show({ title: 'Short rest', body: <><p>One hour. Short-rest powers come back. You can also spend Hit Dice to heal: roll {c ? `your d${D.classes[c.classId].die}s` : 'them'}, then add the healing at the top of this screen.</p><button className="main wide" onClick={() => go(false)}>Take a short rest</button></> })}>Short rest</button>
-    <button className="quiet" onClick={() => show({ title: 'Long rest', body: <><p>Eight hours. You go back to {me.max_hp} hit points, and every slot and limited use comes back.</p><button className="main wide" onClick={() => go(true)}>Take a long rest</button></> })}>Long rest</button></div></Section>
+    <button className="quiet" onClick={() => show({ title: 'Long rest', body: <><p>Eight hours. You go back to {me.max_hp} hit points, and every slot and limited use comes back.{c?.species === 'human' && ' You also gain Heroic Inspiration.'}</p><button className="main wide" onClick={() => go(true)}>Take a long rest</button></> })}>Long rest</button></div></Section>
 }

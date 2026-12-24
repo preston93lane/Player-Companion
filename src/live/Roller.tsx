@@ -3,7 +3,7 @@ import { sign } from '../rules/engine'
 
 /** `low` is the least each of the main damage dice can count for. `maneuver` extras spend a superiority die, only one goes on each attack, and `effect` is the save it asks for. */
 export type Extra = { label: string; dice: string; maneuver?: boolean; effect?: string; tip?: string; on?: boolean }
-export type RollAsk = { title: string; hit?: number; hitWhy?: string; dc?: string; dmg?: string; note?: string; extras: Extra[]; hitExtras?: Extra[]; start?: string; adv?: number; crit?: number; low?: number; apply?: (n: number) => void }
+export type RollAsk = { title: string; hit?: number; hitWhy?: string; dc?: string; dmg?: string; note?: string; extras: Extra[]; hitExtras?: Extra[]; start?: string; adv?: number; crit?: number; low?: number; floor?: number; apply?: (n: number) => void }
 const d = (n: number) => 1 + Math.floor(Math.random() * n)
 type Die = { of: number; v: number; from: string }
 /** "2d6 + 3 slashing" into its dice and its flat part. */
@@ -15,14 +15,16 @@ export function readDice(t: string) {
 }
 /**
  * One roll from start to finish: to hit, then damage. The app can throw the dice, or you can throw your own and type the number.
- * Bonuses are already in. Extras are one tap, and tapping a die throws it again.
+ * insp is there while you hold Heroic Inspiration, and spends it. Bonuses are already in. Extras are one tap, and tapping a die throws it again.
  */
-export function Roller({ ask, tell, done }: { ask: RollAsk; tell: (text: string) => void; done: (used: Extra[]) => void }) {
+export function Roller({ ask, tell, done, insp }: { ask: RollAsk; insp?: () => void; tell: (text: string) => void; done: (used: Extra[]) => void }) {
   const [adv, setAdv] = useState(ask.adv ?? 0), [d20, setD20] = useState<number[]>([]), [typed, setTyped] = useState(''), [plus, setPlus] = useState<Extra[]>([])
   const [dmg, setDmg] = useState<Die[] | null>(null), [ownDmg, setOwnDmg] = useState(''), [on, setOn] = useState<Extra[]>(() => ask.extras.filter(e => e.on || e.label === ask.start)), [half, setHalf] = useState(false)
   const nat = typed ? +typed : d20.length ? (adv > 0 ? Math.max(...d20.slice(0, 2)) : adv < 0 ? Math.min(...d20.slice(0, 2)) : d20[0]) : undefined
   const [bonusDice, setBonusDice] = useState<Record<string, number>>({}), extraHit = plus.reduce((s, x) => s + (bonusDice[x.label] ?? 0), 0)
-  const total = nat === undefined ? undefined : nat + (ask.hit ?? 0) + extraHit, crit = nat !== undefined && nat >= (ask.crit ?? 20), base = readDice(ask.dmg ?? '')
+  const [lucky, setLucky] = useState(!!insp), counts = nat === undefined ? undefined : Math.max(nat, ask.floor ?? 1)
+  const inspire = () => { insp?.(); setLucky(false); if (typed) return setTyped(''); const shown = d20.slice(0, adv ? 2 : 1), i = shown.indexOf(Math.min(...shown)); setD20(d20.map((x, j) => j === i ? d(20) : x)) }
+  const total = nat === undefined ? undefined : counts! + (ask.hit ?? 0) + extraHit, crit = nat !== undefined && nat >= (ask.crit ?? 20), base = readDice(ask.dmg ?? '')
   const roll = (a = adv) => { setTyped(''); setD20([d(20), ...(a ? [d(20)] : [])]); setDmg(null); setOwnDmg('') }
   const lean = (a: number) => { setAdv(a); if (d20.length === 1 && a) setD20([d20[0], d(20)]) }
   const pool = (x = on): [number, string][] => [...base.dice.map(f => [f, ''] as [number, string]), ...x.flatMap(e => readDice(e.dice).dice.map(f => [f, e.label] as [number, string]))].flatMap(p => crit ? [p, p] : [p])
@@ -42,7 +44,8 @@ export function Roller({ ask, tell, done }: { ask: RollAsk; tell: (text: string)
       {d20.length > 0 && <div className="dice">{d20.slice(0, adv ? 2 : 1).map((v, i) => <button key={i} className={'die d20' + (v === nat ? '' : ' out')} aria-label={`d20 shows ${v}. Tap to reroll it.`} onClick={() => setD20(d20.map((x, j) => j === i ? d(20) : x))}>{v}</button>)}</div>}
       <div className="filters">{[4, 6, 8, 10, 12].map(f => { const l = `+d${f}`; const is = plus.some(p => p.label === l); return <button key={f} className="filter" aria-pressed={is} onClick={() => { setPlus(is ? plus.filter(p => p.label !== l) : [...plus, { label: l, dice: `1d${f}` }]); setBonusDice({ ...bonusDice, [l]: d(f) }) }}>{l}{is ? `: ${bonusDice[l]}` : ''}</button> })}
         {ask.hitExtras?.map(e => { const is = plus.some(p => p.label === e.label); return <button key={e.label} className="filter" aria-pressed={is} onClick={() => { setPlus(is ? plus.filter(p => p.label !== e.label) : [...plus, e]); setBonusDice({ ...bonusDice, [e.label]: d(readDice(e.dice).dice[0]) }); if (!is && on.some(x => x.maneuver)) { const gone = on.filter(x => x.maneuver).map(x => x.label); setOn(on.filter(x => !x.maneuver)); setDmg(dmg && dmg.filter(x => !gone.includes(x.from))) } }}>{e.label} <small>{is ? `+${bonusDice[e.label]}` : `+${e.dice}`}</small></button> })}</div>
-      {total !== undefined && nat! > 0 && <p className="result" role="status"><b>{total}</b><span>{nat} {sign(ask.hit)}{extraHit ? ` + ${extraHit}` : ''}{ask.dmg && crit ? '. Critical hit! Damage dice are doubled.' : ask.dmg && nat === 1 ? '. A natural 1 always misses.' : ''}</span></p>}
+      {total !== undefined && nat! > 0 && <p className="result" role="status"><b>{total}</b><span>{counts} {sign(ask.hit)}{extraHit ? ` + ${extraHit}` : ''}{ask.dmg && crit ? '. Critical hit! Damage dice are doubled.' : ask.dmg && nat === 1 ? '. A natural 1 always misses.' : counts !== nat ? `. Your ${nat} counts as ${counts}.` : ''}</span></p>}
+      {lucky && total !== undefined && nat! > 0 && <button className="filter" onClick={inspire}>★ Use Heroic Inspiration to reroll</button>}
     </section>}
     {ask.dmg && <section className="part"><h3>{/heal/i.test(ask.dmg) ? 'Healing' : 'Damage'} <small>{diceText()}{flat ? ` ${sign(flat)}` : ''} {base.type}</small></h3>
       {ask.extras.length > 0 && <div className="filters">{ask.extras.map(e => <button key={e.label} className="filter" aria-pressed={on.some(x => x.label === e.label)} onClick={() => flipExtra(e)}>{e.label} <small>+{e.dice}</small></button>)}</div>}

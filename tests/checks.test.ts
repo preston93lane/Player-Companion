@@ -1,0 +1,30 @@
+import { expect, test } from 'vitest'
+import { blank, type Character } from '../src/rules/character'
+import { autofill } from '../src/rules/choices'
+import { save, skill } from '../src/rules/engine'
+import { checks } from '../src/live/checks'
+import { afterRest } from '../src/live/Play'
+import { arrayFor } from './helpers'
+
+const make = (classId: string, level: number, species = 'orc') => autofill({ ...blank(), id: 't', name: 'Test', classId, level, species, background: 'soldier', base: arrayFor(classId) })
+const get = (c: Character | null, id: string, conditions: string[] = [], sc?: Record<string, number>) => checks(c, { conditions, extra: sc && { sc } }).find(x => x.id === id)!
+test('every skill, save and check is there with the sheet’s own bonus', () => {
+  const c = make('fighter', 5), l = checks(c, { conditions: [] }); expect(l).toHaveLength(18 + 6 + 6)
+  for (const x of l.filter(x => x.kind === 'skill')) expect(x.hit).toBe(skill(c, x.id.slice(6)).value)
+  for (const a of ['str', 'dex', 'wis'] as const) expect(get(c, 'save:' + a).hit).toBe(save(c, a).value)
+})
+test('advantage and disadvantage start in the right place', () => {
+  const b = make('barbarian', 5); expect(get(b, 'save:dex').adv).toBe(1); expect(get(b, 'save:dex', ['restrained']).adv).toBe(0); expect(get(b, 'skill:perception', ['poisoned']).adv).toBe(-1)
+  expect(get(b, 'save:con', ['poisoned']).adv).toBe(0); expect(get(b, 'save:str', ['stunned']).note).toMatch(/fail this save/)
+})
+test('class features that change checks', () => {
+  const r = checks(make('rogue', 7), { conditions: [] }); expect(r.filter(x => x.floor).every(x => x.trained && x.kind === 'skill')).toBe(true); expect(r.some(x => x.floor === 10)).toBe(true)
+  const bard = make('bard', 5), fighter = { ...bard, classId: 'fighter' }; expect(get(bard, 'check:int').hit - get(fighter, 'check:int').hit).toBe(1)
+})
+test('a paper sheet only knows the ability scores', () => {
+  expect(get(null, 'skill:stealth', [], { dex: 16 }).hit).toBe(3); expect(get(null, 'skill:stealth').hit).toBe(0); expect(get(null, 'save:dex', [], { dex: 16 }).note).toMatch(/proficiency/)
+})
+test('Heroic Inspiration outlasts a rest, and humans wake up with it', () => {
+  expect(afterRest({ insp: true, 'slot:1': 1 }, null, true)).toEqual({ insp: true }); expect(afterRest({ insp: true }, null, false).insp).toBe(true)
+  expect(afterRest({}, make('fighter', 1, 'human'), true).insp).toBe(true); expect(afterRest({}, make('fighter', 1), true).insp).toBeUndefined()
+})

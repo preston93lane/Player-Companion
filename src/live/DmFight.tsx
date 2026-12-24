@@ -3,10 +3,11 @@ import { ask, int } from './Ask'
 import type { DmProps } from './Dm'
 import { srdMonsters } from './items'
 import { bigList, crText, homebrew, rollHp } from './monsters'
-import { CONDITIONS, Edit, condName, useLoad } from './parts'
+import { CONDITIONS, Edit, Star, condName, useLoad } from './parts'
 import { PcSheet, Traits, slotSum } from './PcSheet'
 import { dressed } from './Player'
 import { StatBlock } from './StatBlock'
+import { inspire } from './DmParty'
 import type { Foe, Monster, Player, Saved, State } from './types'
 
 /** The ten the DM Screen has, in its order. Others a player sets on their phone show up after them. */
@@ -82,7 +83,7 @@ function Card({ f, m, opened, ...p }: DmProps & { f: Foe; m?: Monster; opened: O
       {!x && <button aria-label={f.hidden ? `Show ${f.name} to players` : `Hide ${f.name} from players`} title={f.hidden ? 'Hidden from players. Tap to show.' : 'Players can see this. Tap to hide.'} aria-pressed={!f.hidden} onClick={() => set({ hidden: !f.hidden })}>{f.hidden ? '🚫' : '👁'}</button>}{!x && <button aria-label={`Duplicate ${f.name}`} title="Duplicate" onClick={() => void act('dupfoe', { id: f.id })}>⧉</button>}<button className="danger" aria-label={`Remove ${f.name}`} title={x ? 'Take off the board' : 'Remove'} onClick={() => void act('delfoe', { id: f.id })}>✕</button></div>
     {!lair && <div className={'hpbar' + (pct <= 25 ? ' low' : pct <= 50 ? ' half' : '')} aria-hidden><i style={{ width: `${pct}%` }} /></div>}
     {x && <Traits x={x} {...p} />}
-    <div className="r2"><div className="cons">{TEN.map(([id, icon]) => <button key={id} aria-pressed={conds.includes(id)} aria-label={condName(id)} title={condName(id)} onClick={() => flip(id)}>{icon}</button>)}{conds.filter(id => !TEN.some(t => t[0] === id)).map(id => <button key={id} aria-pressed title="Tap to end it" onClick={() => flip(id)}>{condName(id)}</button>)}</div>
+    <div className="r2"><div className="cons">{TEN.map(([id, icon]) => <button key={id} aria-pressed={conds.includes(id)} aria-label={condName(id)} title={condName(id)} onClick={() => flip(id)}>{icon}</button>)}{conds.filter(id => !TEN.some(t => t[0] === id)).map(id => <button key={id} aria-pressed title="Tap to end it" onClick={() => flip(id)}>{condName(id)}</button>)}{x && <Star name={`${f.name}: `} on={!!x.used?.insp} flip={() => void inspire(act, x)} />}</div>
       <NoteBox name={f.name} value={f.notes ?? ''} save={notes => set({ notes })} />
       <div className="r3">{(m || x) && <button aria-expanded={open} onClick={() => opened.flip(f.id)}>{open ? 'Hide' : 'Show'} {x ? 'character sheet' : 'stat block'}</button>}{x && <small>Spell slots: {slotSum(x, c)}</small>}{x && hp === 0 && <small className="reason">Death saves: {x.deaths?.ok ?? 0} passed, {x.deaths?.bad ?? 0} failed</small>}{f.kind === 'monster' && <button className="link" onClick={() => ask({ show, close: p.close }, `What players see instead of “${f.name}”`, [{ k: 'a', label: 'Name on their phones (blank for the real one)', value: f.alias ?? '' }], 'Save', d => set({ alias: d.a.trim() }))}>Name players see</button>}</div></div>
     <details className="cref" open={opened.has('c' + f.id)} onToggle={e => opened.flip('c' + f.id, e.currentTarget.open)}><summary>Condition rules</summary>{opened.has('c' + f.id) && [...TEN, ...conds.filter(id => CONDITIONS[id] && !TEN.some(t => t[0] === id)).map((id): [string, string] => [id, ''])].map(([id, icon]) => <p key={id} className={conds.includes(id) ? 'on' : ''}><b>{icon} {condName(id)}.</b> {CONDITIONS[id][1]}</p>)}</details>
