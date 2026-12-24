@@ -9,6 +9,8 @@ import { numbers, PcSheet } from './PcSheet'
 import type { Held, Item, Player } from './types'
 
 const RARITIES = ['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'], tint = (i: Item) => ' r-' + (i.rarity ?? 'common').replace(' ', '-')
+/** Long words get smaller letters, so a square never splits Quarterstaff in two. */
+const snug = (name: string) => { const n = Math.max(...name.split(/[\s-]+/).map(w => w.length)); return n > 10 ? ' snugger' : n > 8 ? ' snug' : '' }
 /** What the mouse is carrying: something from a bag, or a fresh one from the item list. */
 type Load = { h: Held } | { i: Item }
 /** A place to drop things. zone names it, so only the one under the mouse lights up. */
@@ -65,7 +67,7 @@ function Lane({ who, dim, hand, sheet, setSheet, ...p }: DmProps & { who?: Playe
     const { h } = l; if ((h.player ?? undefined) !== who?.id) { const give = (qty: number) => { void act('give', { inv: h.id, qty, to: who?.id ?? null }); close() }; return h.qty > 1 ? show({ title: `Move ${called(h)} to ${name}`, body: <HowMany max={h.qty} verb="Move" go={give} /> }) : give(1) }
     if (!who || h.worn === equip) return
     if (equip && !canWear(h.data)) return say(`${called(h)} can’t be equipped.`); void wear(bag, h, act, null, who.id) }
-  const tile = (h: Held) => <li key={h.id} className={'sq' + tint(h.data) + (dim(h) ? ' dim' : '')}><Press aria-label={`${called(h)}${h.qty > 1 ? `, ${h.qty}` : ''}`} title={[called(h), realName(s.library, h.item) && `Players see: ${h.data.name}`, itemLine(h.data)].filter(Boolean).join('\n')} {...hand.lift({ h })} go={() => show({ title: called(h), body: <Thing h={h} {...p} /> })}><b>{called(h)}</b><span>{h.attuned && <i>Attuned</i>}{realName(s.library, h.item) && <i className="as">Disguised</i>}</span>{h.qty > 1 && <em>×{h.qty}</em>}</Press>
+  const tile = (h: Held) => <li key={h.id} className={'sq' + tint(h.data) + (dim(h) ? ' dim' : '') + snug(called(h))}><Press aria-label={`${called(h)}${h.qty > 1 ? `, ${h.qty}` : ''}`} title={[called(h), realName(s.library, h.item) && `Players see: ${h.data.name}`, itemLine(h.data)].filter(Boolean).join('\n')} {...hand.lift({ h })} go={() => show({ title: called(h), body: <Thing h={h} {...p} /> })}><b>{called(h)}</b><span>{h.attuned && <i>Attuned</i>}{realName(s.library, h.item) && <i className="as">Disguised</i>}</span>{h.qty > 1 && <em>×{h.qty}</em>}</Press>
     {!canWear(h.data) && !/\(\d+\)$/.test(h.data.name) && <button className="use" aria-label={`Use one ${called(h)}`} onClick={() => void act('drop', { inv: h.id, qty: 1, why: 'used' }, { text: `One ${h.data.name} used.`, act: 'add', a: { ...target, qty: 1, ...same(h) } })}>Use 1</button>}</li>
   return <section className="panel lane" aria-label={who ? `${name}’s bag` : name}><h2>{name}</h2>
     <div className="lane-top">{who ? <><small>{who.line || 'No class yet'}</small><span className="filters"><button className="filter gold" title="Give or take money" onClick={() => show({ title: `${name}’s money`, body: <><p>Has {coins(who.cp ?? 0)}.</p><h3>Give</h3><Money label="Amount to give" verb="Give" go={by => { void act('money', { ...target, by }); close() }} /><h3>Take</h3><Money label="Amount to take" verb="Take" go={n => { void act('money', { ...target, by: -n }); close() }} /></> })}>{coins(who.cp ?? 0)}</button><button className="filter" aria-expanded={sheet} onClick={() => { setSheet?.(sheet ? '' : who.id); scrollTo(0, 0) }}>Sheet</button></span></> : <small>What’s in the Bag of Holding. Any player can take from it.</small>}</div>
