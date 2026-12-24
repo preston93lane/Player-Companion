@@ -263,6 +263,12 @@ export function casting(c: Character, ab = CLASS[c.classId]?.cast): { ab: Ab; mo
   const m = { label: abName(ab), n: mod(abilities(c)[ab].value) }, p = { label: 'Proficiency', n: prof(c.level) }
   return { ab, mod: m.n, dc: sum([{ label: 'Everyone starts at', n: 8 }, m, p]), hit: sum([m, p]) }
 }
+/** How Elemental Adept changes a spell. `low` is the least each damage die can count for, when every die deals that element. */
+export function adept(c: Character, s: Spell): { line: string; low?: number } | undefined {
+  const types = s.dtype.map(t => t.toLowerCase()), mine = featList(c).filter(f => f.id === 'elemental-adept').flatMap(f => got(c, f.key + ':type')).filter(t => types.includes(t))
+  if (!mine.length) return undefined
+  return { line: `Elemental Adept: ${mine.join(' or ')} damage from this spell ignores resistance, and each 1 on those dice counts as a 2.`, low: types.length === 1 ? 2 : undefined }
+}
 /** A spell as this character casts it. Telekinetic makes Mage Hand reach farther and need nothing. */
 export function spellFor(c: Character, id: string): Spell {
   const s = SPELL.get(id)!; if (id !== 'mage-hand' || !hasFeat(c, 'telekinetic')) return s
@@ -274,7 +280,7 @@ export function spellDice(s: Spell, k: { mod: number } | undefined) {
 }
 export const slots = (c: Character) => row(c).slots.map((n, i) => ({ lv: i + 1, n })).filter(s => s.n)
 
-export type Attack = { id: string; key: string; name: string; hit?: Scored; dc?: string; dmg: string; range: string; mastery?: string; note?: string; turn?: { label: string; n: number } }   // `turn` is flat damage that only counts when you take the Attack action
+export type Attack = { id: string; key: string; name: string; hit?: Scored; dc?: string; dmg: string; range: string; mastery?: string; note?: string; low?: number; turn?: { label: string; n: number } }   // `turn` is flat damage that only counts when you take the Attack action
 export function attacks(c: Character): Attack[] {
   const ab = abilities(c), p = prof(c.level), out: Attack[] = [], M = (a: Ab) => mod(ab[a].value), inv = invocations(c)
   const mastered = new Set(Object.keys(c.picks).filter(k => k.startsWith('mastery:')).flatMap(k => c.picks[k])), die = c.classId === 'monk' ? row(c).res.martial_arts_die : 0
@@ -311,7 +317,7 @@ export function attacks(c: Character): Attack[] {
     let add = 0; const mine = r.from === D.classes[c.classId].name
     if (inv.includes('agonizing-blast') && got(c, 'inv:agonizing-blast')[0] === s.id) add += M('cha')
     if (mine && got(c, 'strikes')[0] === 'cantrip') add += M('wis')
-    out.push({ id: s.id, key: s.id, name: s.name, hit: s.atk ? k.hit : undefined, dc: s.save ? `${abName(s.save)} save, DC ${k.dc.value}` : undefined, dmg: `${beams ? s.dice : s.dice.replace(/^1/, String(step))}${plus(add)} ${(s.dtype[0] ?? '').toLowerCase()}`.trim(), range: s.range, note: beams ? `${step} beams, roll to hit for each` : undefined })
+    out.push({ id: s.id, key: s.id, name: s.name, hit: s.atk ? k.hit : undefined, dc: s.save ? `${abName(s.save)} save, DC ${k.dc.value}` : undefined, dmg: `${beams ? s.dice : s.dice.replace(/^1/, String(step))}${plus(add)} ${(s.dtype[0] ?? '').toLowerCase()}`.trim(), range: s.range, note: [beams && `${step} beams, roll to hit for each`, adept(c, s)?.line.replace(/\.$/, '')].filter(Boolean).join('. ') || undefined, low: adept(c, s)?.low })
   }
   return out
 }

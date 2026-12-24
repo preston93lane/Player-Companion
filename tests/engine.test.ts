@@ -5,7 +5,7 @@ import { blank, type Character } from '../src/rules/character'
 import { autofill, choices, prune, status } from '../src/rules/choices'
 import { ALL_BACKGROUNDS, ALL_SPECIES, arrayFor } from './helpers'
 import { D, SPELL } from '../src/rules/data'
-import { abilities, armorClass, attacks, casting, equipped, features, freeHands, gains, hitPoints, initiative, readySpells, resources, save, skill, slots, speed, swapGear } from '../src/rules/engine'
+import { abilities, adept, armorClass, attacks, casting, equipped, features, freeHands, gains, hitPoints, initiative, readySpells, resources, save, skill, slots, speed, swapGear } from '../src/rules/engine'
 import { breakUp } from '../src/ui/bits'
 import { CLASS, GIST } from '../src/rules/meta'
 
@@ -283,4 +283,11 @@ it('matches a DM’s short maneuver notes to the full names, and only those', ()
   const names = MANEUVERS.map(m => m.name), hits = (n: string) => names.filter(m => isManeuver(n, m))
   expect(['Riposte', 'Menace', 'Push', 'Precision', 'commander’s strike', 'Trip attack'].map(hits)).toEqual([['Riposte'], ['Menacing Attack'], ['Pushing Attack'], ['Precision Attack'], ['Commander’s Strike'], ['Trip Attack']].map(l => l.map(n => names.find(m => m.replace(/[’']/g, '') === n.replace(/[’']/g, ''))!)))
   expect(hits('Second Wind')).toEqual([])
+})
+
+it('Elemental Adept lifts low dice for its own element only', () => {
+  const c = make('wizard', 4, { background: 'sage', picks: { boost: ['int', 'int', 'con'], 'asi:4': ['elemental-adept'], 'asi:4:ab': ['int'], 'asi:4:type': ['cold'], 'cantrip:1': ['ray-of-frost', 'fire-bolt', 'mage-hand'] } })
+  expect(open(c)).toEqual([]); expect(prune(c).picks['asi:4:type']).toEqual(['cold']); expect(abilities(c).int.value).toBe(18)
+  expect(['ray-of-frost', 'fire-bolt', 'ice-knife', 'chromatic-orb'].map(i => { const x = adept(c, SPELL.get(i)!); return x && (x.low ?? 'mixed') })).toEqual([2, undefined, 'mixed', 'mixed'])
+  expect(attacks(c).filter(a => a.low).map(a => a.id)).toEqual(['ray-of-frost'])
 })

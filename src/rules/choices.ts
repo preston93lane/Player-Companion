@@ -80,10 +80,10 @@ export function choices(c: Character): Choice[] {
     const have = featList(c, key), ab = abilities(c, key, lv)
     return D.feats.filter(f => types.includes(f.type)).map(f => {
       let off: string | undefined
-      if (have.some(h => h.id === f.id) && !['ability-score-improvement', 'skilled', 'magic-initiate'].includes(f.id)) off = 'You already have this'
+      if (have.some(h => h.id === f.id) && !['ability-score-improvement', 'skilled', 'magic-initiate', 'elemental-adept'].includes(f.id)) off = 'You already have this'
       if (f.id === 'grappler' && Math.max(ab.str.value, ab.dex.value) < 13) off = 'Needs Strength or Dexterity 13'
       if (f.id === 'great-weapon-master' && ab.str.value < 13) off = 'Needs Strength 13'
-      if (f.id === 'boon-of-spell-recall' && !meta.cast) off = 'Needs spellcasting'
+      if (['boon-of-spell-recall', 'elemental-adept'].includes(f.id) && !meta.cast) off = 'Needs spellcasting'
       return { id: f.id, name: f.name, line: FEAT_LINE[f.id], text: f.text, off }
     }).concat([{ id: 'custom', name: 'A feat from your own book', line: 'Type in its name and what it does.', text: '', off: undefined }])
   }
@@ -93,6 +93,12 @@ export function choices(c: Character): Choice[] {
     if (id === 'ability-score-improvement') bump(key + ':ab', lv, 'Raise your abilities', 'Two points. Put both in one ability, or split them. Even numbers are what count.', 2, all, 2, 20)
     if (id === 'grappler') bump(key + ':ab', lv, 'Grappler: raise an ability', 'One point.', 1, ['str', 'dex'], 1, 20)
     if (id === 'great-weapon-master') bump(key + ':ab', lv, 'Great Weapon Master: raise Strength', 'One point.', 1, ['str'], 1, 20)
+    if (id === 'elemental-adept') {
+      bump(key + ':ab', lv, 'Elemental Adept: raise an ability', 'One point.', 1, ['int', 'wis', 'cha'], 1, 20)
+      const taken = featList(c, key).filter(f => f.id === id).flatMap(f => got(c, f.key + ':type'))
+      add({ key: key + ':type', lv, title: 'Elemental Adept: which element?', help: 'Pick the damage your spells deal most often.', rec: ['fire', 'cold', 'lightning', 'acid', 'thunder'].filter(t => !taken.includes(t)),
+        opts: ['acid', 'cold', 'fire', 'lightning', 'thunder'].map(t => ({ id: t, name: t[0].toUpperCase() + t.slice(1), off: taken.includes(t) ? 'Already taken' : undefined })) })
+    }
     if (id === 'telekinetic') bump(key + ':ab', lv, 'Telekinetic: raise an ability', 'One point. It also sets how hard your shove is to resist.', 1, ['int', 'wis', 'cha'], 1, 20)
     if (id.startsWith('boon-')) bump(key + ':ab', lv, 'Epic Boon: raise an ability', 'One point, and it can go past 20.', 1, all, 1, 30)
     if (id === 'skilled') skills(key + ':skills', lv, 'Skilled: three skills', 'Pick any three.', 3, Object.keys(SKILLS), ['perception', 'stealth', 'insight', 'persuasion'])

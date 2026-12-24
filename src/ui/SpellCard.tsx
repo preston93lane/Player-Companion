@@ -1,6 +1,6 @@
 import type { Character } from '../rules/character'
 import type { Spell } from '../rules/data'
-import { attacks, casting, sign, spellDice, spellFor } from '../rules/engine'
+import { adept, attacks, casting, sign, spellDice, spellFor } from '../rules/engine'
 import { abName, type Ab } from '../rules/meta'
 import { Callout, Rules } from './bits'
 
@@ -18,7 +18,7 @@ export function SpellRow({ c, id, ab, free, open }: { c: Character; id: string; 
 }
 function diceOf(c: Character, s: Spell, ab?: Ab) { const a = !s.lv && attacks(c).find(a => a.id === s.id); return a ? a.dmg.replace(/ [a-z]+$/, '') : spellDice(s, casting(c, ab)) }
 export function SpellCard({ c, id, from, ab }: { c: Character; id: string; from?: string; ab?: Ab }) {
-  const s = spellFor(c, id), k = casting(c, ab), dice = diceOf(c, s, ab), added = dice !== s.dice && dice.startsWith(s.dice + ' '), beams = !s.lv && attacks(c).find(a => a.id === id)?.note
+  const s = spellFor(c, id), k = casting(c, ab), dice = diceOf(c, s, ab), added = dice !== s.dice && dice.startsWith(s.dice + ' '), beams = !s.lv && attacks(c).find(a => a.id === id)?.note?.match(/^\d+ beams[^.]*/)?.[0], element = adept(c, s)
   const facts: [string, string, string?][] = [['Casting time', time(s), s.react.replace(/^which you take /, '')], ['Range', s.range], ['Lasts', up(s.dur)], ['You need', s.comp.split('').map(x => NEEDS[x]).join(', ') || 'Nothing', s.mat]]
   return <div className="spell">
     <p className="spell-kind">{s.lv ? `Level ${s.lv}` : 'Cantrip'}, {s.school}{from && `. From ${from}`}</p>
@@ -29,6 +29,7 @@ export function SpellCard({ c, id, from, ab }: { c: Character; id: string; from?
       {k && !added && /spellcasting ability modifier/.test(s.text) && <Callout value={sign(k.mod)} name="Spellcasting modifier" help="Use this where the spell says your spellcasting ability modifier." />}
     </div>
     <dl className="spell-facts">{facts.map(([n, v, more]) => <div key={n}><dt>{n}</dt><dd>{v}{more && <small>{up(more)}</small>}</dd></div>)}</dl>
+    {element && <p className="spell-note">{element.line}</p>}
     {s.conc && <p className="spell-note"><b>Concentration.</b> It ends early if you cast another concentration spell, or fail a Constitution save after taking damage.</p>}
     {s.rit && <p className="spell-note"><b>Ritual.</b> Take 10 extra minutes to cast it without a spell slot.</p>}
     <h3>What it does</h3><Rules text={s.text} />
