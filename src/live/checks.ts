@@ -1,5 +1,5 @@
 import type { Character } from '../rules/character'
-import { abilities, mod, prof, save, sign, skill } from '../rules/engine'
+import { abilities, mod, save, skill } from '../rules/engine'
 import { ABILITIES, SKILLS, abName } from '../rules/meta'
 import type { Player } from './types'
 
@@ -24,10 +24,9 @@ export function checks(c: Character | null, me: Pick<Player, 'extra' | 'conditio
     const b = burden(kind, a, me.conditions), good = /\bAdvantage\b/.test(own), bad = b.bad || /\bDisadvantage\b/.test(own)
     return { id: `${kind}:${id}`, kind, name, title, hit, trained, adv: +good - +bad, note: [own, ...b.out, paper].filter(Boolean).join(' '), floor }
   }
-  const jack = c?.classId === 'bard' && c.level >= 2 ? Math.floor(prof(c.level) / 2) : 0
   return [
     ...Object.entries(SKILLS).map(([id, [name, a]]) => { const x = c && skill(c, id); return make('skill', id, a, name, name, x ? x.value : of(a), !!x?.trained, x?.note, x?.trained && c!.classId === 'rogue' && c!.level >= 7 ? 10 : undefined) }),
     ...ABILITIES.map(({ id }) => { const x = c && save(c, id); return make('save', id, id, abName(id), `${abName(id)} save`, x ? x.value : of(id), !!x?.trained, x?.note) }),
-    ...ABILITIES.map(({ id }) => make('check', id, id, abName(id), `${abName(id)} check`, of(id) + jack, false, jack ? `Jack of All Trades adds ${sign(jack)}.` : '')),
+    ...ABILITIES.map(({ id }) => make('check', id, id, abName(id), `${abName(id)} check`, of(id))),
   ]
 }

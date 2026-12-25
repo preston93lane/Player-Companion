@@ -162,8 +162,9 @@ begin
         deaths = case when n > 0 then '{"ok":0,"bad":0}'::jsonb else deaths end where id = pid returning * into p;
       msg := case when n < 0 then ' took ' || -n || ' damage' || case when soak > 0 then ' (' || soak || ' from temporary HP)' else '' end || case when p.hp = 0 and old > 0 then ' and is down at 0 HP.' else '.' end
         else ' regained ' || (p.hp - old) || ' HP.' end;
-      if n < 0 and p.hp > 0 and p.conditions ? 'concentrating' then msg := msg || ' Concentration save, DC ' || least(30, greatest(10, -n / 2)) || '.'; end if;
-      if p.hp = 0 and p.conditions ? 'concentrating' then update dnd.player set conditions = conditions - 'concentrating' where id = pid; msg := msg || ' Concentration ends.'; end if;
+      if n < 0 and p.hp > 0 and p.conditions ? 'concentrating' then msg := msg || ' Concentration save, DC ' || least(30, greatest(10, -n / 2)) || '.';
+        update dnd.player set used = used || jsonb_build_object('conc', left(concat_ws(',', used->>'conc', least(30, greatest(10, -n / 2))), 60)) where id = pid; end if; -- their app asks them to roll it
+      if p.hp = 0 and p.conditions ? 'concentrating' then update dnd.player set conditions = conditions - 'concentrating', used = used - 'conc' where id = pid; msg := msg || ' Concentration ends.'; end if;
       insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, case when dm then 'hp' else 'self' end, p.name || msg);
     end if;
   when 'sethp' then -- also how the DM undoes a hit
@@ -496,7 +497,7 @@ grant execute on function public.dnd_buff(text, jsonb, bigint) to anon, authenti
 create function public.dnd_hit(code text, a jsonb, lib bigint default 0) returns jsonb language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
 declare g dnd.campaign; me dnd.player; giver dnd.player; q dnd.player; f dnd.foe; dm boolean; x jsonb; v text;
-  n int; soak int; old int; mark text := a->>'mark'; tag text; heal boolean := coalesce((a->>'heal')::boolean, false); what text; shown text; msg text;
+  n int; soak int; old int; mark text := a->>'mark'; tag text; heal boolean := coalesce((a->>'heal')::boolean, false); buffer boolean := coalesce((a->>'temp')::boolean, false); what text; shown text; msg text;
 begin
   select * into g from dnd.campaign where dm_hash = dnd.hash(code); dm := found;
   if not dm then
@@ -520,7 +521,11 @@ begin
   for x in select * from jsonb_array_elements(coalesce(a->'hits', '[]')) loop
     n := (x->>'by')::int; if n is null or n < 1 or n > 1000 then raise exception 'Enter an amount from 1 to 1000.'; end if;
     select * into q from dnd.player where id = (x->>'id')::uuid and campaign_id = g.id;
-    if found then
+    if buffer then -- temporary hit points, such as Mantle of Inspiration, only ever go to players and do not stack
+      if q.id is null then raise exception 'Only players can be given temporary HP.'; end if;
+      update dnd.player set temp = greatest(temp, n) where id = q.id;
+      insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, case when q.id = giver.id then 'self' else 'hp' end, q.name || ' received ' || n || ' temporary HP from ' || giver.name || what || '.');
+    elsif q.id is not null then
       old := q.hp;
       if heal then
         update dnd.player set hp = least(max_hp, hp + n), deaths = '{"ok":0,"bad":0}' where id = q.id returning * into q;
@@ -529,8 +534,9 @@ begin
         soak := least(q.temp, n);
         update dnd.player set temp = temp - soak, hp = greatest(0, hp - n + soak) where id = q.id returning * into q;
         msg := q.name || ' took ' || n || ' damage from ' || giver.name || case when q.hp = 0 and old > 0 then ' and is down at 0 HP.' else '.' end;
-        if q.hp > 0 and q.conditions ? 'concentrating' then msg := msg || ' Concentration save, DC ' || least(30, greatest(10, n / 2)) || '.'; end if;
-        if q.hp = 0 and q.conditions ? 'concentrating' then update dnd.player set conditions = conditions - 'concentrating' where id = q.id; msg := msg || ' Concentration ends.'; end if;
+        if q.hp > 0 and q.conditions ? 'concentrating' then msg := msg || ' Concentration save, DC ' || least(30, greatest(10, n / 2)) || '.';
+          update dnd.player set used = used || jsonb_build_object('conc', left(concat_ws(',', used->>'conc', least(30, greatest(10, n / 2))), 60)) where id = q.id; end if;
+        if q.hp = 0 and q.conditions ? 'concentrating' then update dnd.player set conditions = conditions - 'concentrating', used = used - 'conc' where id = q.id; msg := msg || ' Concentration ends.'; end if;
       end if;
       insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, case when q.id = giver.id then 'self' else 'hp' end, msg);
     else

@@ -141,3 +141,6 @@ body:has(.ghost) .live-toast { opacity: .2; pointer-events: none }
 .targets .ally[aria-pressed=false] { border-color: var(--sky) } .targets > .help { align-self: center; margin: 0 }
 .amounts { display: grid; gap: 8px; margin: 12px 0 } .amounts li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px } .amounts li > span { flex: 1 1 90px } .amounts input { width: 72px; min-height: 44px; text-align: center }
 .after > button { margin-top: 8px } button.main small { display: block; color: inherit; opacity: .8 }
+/* A button under a tracker takes its own line. */
+.rows .res:has(> .wide) { flex-wrap: wrap }
+.res > button.wide { flex-basis: 100% }

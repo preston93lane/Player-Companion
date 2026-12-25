@@ -20,13 +20,18 @@ export function boons(me: Pick<Player, 'id' | 'used' | 'conditions'>, players: P
   })
 }
 export type RollKind = 'attack' | 'save' | 'check'
-export type Boost = { adv: boolean; why: string[]; auto: Extra[]; offer: Extra[] }
+export type Boost = { adv: boolean; dis: boolean; why: string[]; auto: Extra[]; offer: Extra[] }
 /** What the boosts and the state of this character do to one roll. */
 export function boost(list: Boon[], kind: RollKind, me: { conditions: string[]; turn?: Turn; ability?: string }): Boost {
-  const out: Boost = { adv: false, why: [], auto: [], offer: [] }, has = (k: BoonKind) => list.find(b => b.kind === k), done = (id: string) => !!me.turn?.on?.some(x => x.startsWith(id + ':'))
+  const out: Boost = { adv: false, dis: false, why: [], auto: [], offer: [] }, has = (k: BoonKind) => list.find(b => b.kind === k), done = (id: string) => !!me.turn?.on?.some(x => x.startsWith(id + ':'))
   const from = (b: Boon) => b.fromName
   const help = kind !== 'save' && has('help'); if (help) { out.adv = true; out.why.push(`Advantage, because ${from(help)} is helping you.`) }
   if (kind === 'attack' && me.conditions.includes('invisible')) { out.adv = true; out.why.push('Advantage, because you are Invisible.') }
+  if (kind === 'attack') {
+    for (const [id, name] of [['poisoned', 'Poisoned'], ['prone', 'Prone'], ['restrained', 'Restrained'], ['blinded', 'Blinded']]) if (me.conditions.includes(id)) { out.dis = true; out.why.push(`Disadvantage, because you are ${name}.`) }
+    if (me.conditions.includes('frightened')) { out.dis = true; out.why.push('Disadvantage while you can see what frightens you. If you can’t, pick Normal.') }
+    if (me.conditions.includes('exhausted')) out.why.push('Take 2 off for each level of exhaustion.')
+  }
   if (kind === 'attack' && done('hide')) out.why.push('If your Hide worked and you are still hidden, pick Advantage.')
   if (kind === 'save' && me.ability === 'dex' && done('dodge')) { out.adv = true; out.why.push('Advantage, because you are Dodging.') }
   const bless = kind !== 'check' && has('bless'), guide = kind === 'check' && has('guidance'), bard = has('bardic')
@@ -35,6 +40,8 @@ export function boost(list: Boon[], kind: RollKind, me: { conditions: string[]; 
   if (bard) out.offer.push({ label: 'Bardic Inspiration', dice: '1' + bard.die })
   return out
 }
+/** Where the Advantage switch starts: one of each cancels out. */
+export const startAt = (b: Boost, also = false) => +(b.adv || also) - +b.dis
 /** What is gone once a roll is made. used lists the extra dice that went on it. */
 export function spendBoons(list: Boon[], kind: RollKind, used: { label: string }[]): Used {
   const out: Used = {}
