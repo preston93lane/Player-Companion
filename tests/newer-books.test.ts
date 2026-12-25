@@ -2,8 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import { blank, type Character } from '../src/rules/character'
 import { autofill, choices, prune, status } from '../src/rules/choices'
-import { BACKGROUND, D, FEAT, SPELL } from '../src/rules/data'
-import { abilities, armorClass, features, languages, readySpells, resources, skill, speed } from '../src/rules/engine'
+import { BACKGROUND, D, FEAT, SPELL, TRAIT } from '../src/rules/data'
+import { NATURAL_AC, LATER, NATURAL, OLDER_SPECIES, SAVE_HELP, TRAIT_USES } from '../src/rules/books/older-species'
+import { abilities, armorClass, attacks, features, initiative, languages, readySpells, resources, save, skill, speed } from '../src/rules/engine'
 import { BG_LINE, BG_PACKS, CLASS, FEAT_LINE, SKILLS, SPECIES_LINE } from '../src/rules/meta'
 import { ARMOR, WEAPON } from '../src/rules/data'
 import { BOOK_FEATS, BOOK_FEAT_ASK, FEAT_KIT, MARKS } from '../src/rules/books/feats'
@@ -54,4 +55,19 @@ it('Heroes of Faerûn spells look like the others', () => {
   expect(FAERUN_SPELLS.length).toBe(19); expect(new Set(D.spells.map(s => s.id)).size).toBe(D.spells.length)
   for (const s of FAERUN_SPELLS) { expect(times.has(s.time), s.id).toBe(true); expect(durs.has(s.dur), s.dur).toBe(true); expect(schools.size).toBe(8); expect(s.cls.every(x => CLASS[x])).toBe(true); expect(/[\u2014\u2192]/.test(s.text + s.up)).toBe(false) }
   expect(new Set(D.backgrounds.map(b => b.id)).size).toBe(BACKGROUND.size); expect(new Set(D.feats.map(b => b.id)).size).toBe(FEAT.size)
+})
+it('the older species change the numbers', () => {
+  const plain = make('fighter', 5), of = (species: string, picks: Record<string, string[]> = {}, cls = 'fighter') => make(cls, 5, { species, picks })
+  for (const s of OLDER_SPECIES) { const all = [...s.traits, ...s.lineages.flatMap(l => l.traits), ...(LATER[s.id]?.opts ?? [])]; for (const x of all) { expect(x.text.length, x.id).toBeLessThan(800); expect(/[\u2014\u2192]/.test(x.text), x.id).toBe(false) } }
+  for (const id of [...Object.keys(NATURAL_AC), ...Object.keys(NATURAL), ...Object.keys(TRAIT_USES), ...Object.keys(SAVE_HELP)]) expect(TRAIT.has(id) || LATER['simic-hybrid'].opts.some(t => t.id === id), id).toBe(true)
+  expect(armorClass(of('tortle', {}, 'wizard')).value).toBe(17)
+  expect(armorClass(of('lizardfolk', {}, 'wizard')).why[0]).toEqual({ label: 'Scales', n: 13 })
+  expect(attacks(of('tabaxi')).find(a => a.id === 'unarmed')).toMatchObject({ name: 'Claws', dmg: expect.stringContaining('1d6') })
+  expect(speed(of('genasi', { lineage: ['genasi-air'] }, 'wizard')).value).toBe(35); expect(speed(of('centaur', {}, 'wizard')).value).toBe(40)
+  expect(initiative(of('harengon')).why.some(w => w.label === 'Hare-Trigger' && w.n === 3)).toBe(true)
+  expect(skill(of('tabaxi'), 'stealth').trained).toBe(true); expect(save(of('satyr'), 'wis').note).toMatch(/spells/)
+  expect(choices(make('fighter', 1, { species: 'bugbear', background: 'criminal' })).some(q => q.key === 'sp:again:skills')).toBe(true)
+  expect(resources(of('gem-dragonborn')).map(r => r.name)).toEqual(expect.arrayContaining(['Breath Weapon', 'Gem Flight']))
+  const simic = of('simic-hybrid'); expect(armorClass(simic).value).toBe(armorClass(simic).why.reduce((n, w) => n + w.n, 0)); expect(choices(simic).some(q => q.key === 'sp:later')).toBe(true); expect(choices(plain).some(q => q.key === 'sp:later')).toBe(false)
+  expect(choices(make('ranger', 1, { species: 'kobold', picks: { lineage: ['kobold-sorcery'] } })).some(q => q.key === 'sp:cantrips')).toBe(true)
 })

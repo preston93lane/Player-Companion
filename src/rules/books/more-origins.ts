@@ -1,4 +1,5 @@
 // Backgrounds and species from the newer books, as our own short summaries. Do not paste book text into this file.
+import { OLDER_KIT, OLDER_SPECIES, OLDER_SPECIES_LINE } from './older-species'
 import type { Species } from '../data'
 import { AB, EB, FR, LW } from './feats'
 /** Same shape as the backgrounds in origins.ts, with the book first. An empty tool asks the player to pick a craft or an instrument. */
@@ -60,8 +61,11 @@ const dark = (n: number) => t(`darkvision-${n}`, `Darkvision (${n} ft.)`, `You h
 const fey = t('fey-ancestry', 'Fey Ancestry', 'You have Advantage on saving throws you make to avoid or end the Charmed condition.')
 const spell = (id: string, name: string, level = 1, note = '') => t(`lineage-spell-${id}`, name, `${level > 1 ? `You always have ${name} ready. You can cast it once per long rest without a spell slot, or use your spell slots.` : `You know the ${name} cantrip.`}${note}`, level)
 /** What a species asks the player to pick. */
-export type SpeciesKit = { skills?: { count: number; from?: string[]; title: string; help: string; rec: string[] }; magic?: boolean; cantrip?: boolean; tool?: boolean; lineage?: [title: string, rec: string] }
+export type SpeciesKit = { skills?: { count: number; from?: string[]; title: string; help: string; rec: string[] }; knows?: string[]; magic?: boolean; cantrip?: true | { title: string; help: string; cls?: string[]; ids?: string[]; rec: string[] }; tool?: true | [title: string, help: string, count?: number | 'instrument']; lineage?: [title: string, rec: string] }
+/** Its own questions, plus any that come with the kind the player picked. */
+export const speciesKit = (species: string, lineage = ''): SpeciesKit | undefined => SPECIES_KIT[species] && { ...SPECIES_KIT[species], ...SPECIES_KIT[lineage] }
 export const SPECIES_KIT: Record<string, SpeciesKit> = {
+  ...OLDER_KIT,
   changeling: { skills: { count: 2, title: 'Changeling Instincts', help: 'Two skills for blending in.', from: ['deception', 'insight', 'intimidation', 'performance', 'persuasion'], rec: ['deception', 'persuasion', 'insight'] } },
   kalashtar: { skills: { count: 1, title: 'A skill from your dream spirit', help: 'You can change it after a long rest.', rec: ['perception', 'insight', 'persuasion'] } },
   khoravar: { skills: { count: 1, title: 'Skill Versatility', help: 'You can change it after a long rest.', rec: ['perception', 'persuasion', 'stealth'] }, magic: true, cantrip: true },
@@ -70,7 +74,7 @@ export const SPECIES_KIT: Record<string, SpeciesKit> = {
   faerie: { magic: true, lineage: ['Which kind of faerie?', 'faerie-lorwyn'] }, flamekin: { magic: true }, rimekin: { magic: true },
   'lorwyn-changeling': { skills: { count: 1, title: 'Delightful Imitator', help: 'One skill for playing a part.', from: ['deception', 'performance'], rec: ['deception'] } },
 }
-export const BOOK_SPECIES: Species[] = [
+export const BOOK_SPECIES: Species[] = [ ...OLDER_SPECIES,
   { id: 'changeling', name: 'Changeling', speed: 30, book: EB, lineages: [], traits: [
     t('changeling-instincts', 'Changeling Instincts', 'You are trained in two of these: Deception, Insight, Intimidation, Performance or Persuasion.'),
     t('shape-shifter', 'Shape-Shifter', 'As an action, change your looks and voice, your height and weight, and even switch between Medium and Small. While changed, you have Advantage on Charisma checks. It lasts until you use an action to change back.') ] },
@@ -118,6 +122,7 @@ export const BOOK_SPECIES: Species[] = [
     t('vampiric-bite', 'Vampiric Bite', 'When you hit with an Unarmed Strike, you can bite. It deals 1d4 plus your Constitution modifier Piercing damage instead. If the target isn’t a Construct or Undead, pick one: regain Hit Points equal to the damage, or add the damage to your next ability check or attack roll within 1 minute. You can do that a number of times equal to your Proficiency Bonus per long rest.') ] },
 ]
 export const BOOK_SPECIES_LINE: Record<string, string> = {
+  ...OLDER_SPECIES_LINE,
   changeling: 'Change your face and voice whenever you like.', kalashtar: 'Bound to a dream spirit. Speaks by thought and resists mind magic.',
   khoravar: 'Half-elf. Hard to charm, with a cantrip and a skill you can swap each day.', shifter: 'Part beast. Shifts to get tougher, faster or fiercer.',
   warforged: 'A living machine. +1 Armor Class, never sleeps, and resists poison.', boggart: 'A small trickster goblin. Hits bigger foes harder and slips away.',

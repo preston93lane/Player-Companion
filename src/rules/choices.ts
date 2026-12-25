@@ -4,7 +4,8 @@ import type { Character } from './character'
 import { GOOD_MANEUVERS, MANEUVERS, NEW_MANEUVERS, USE_LINE } from './battle-master'
 import { FEAT_ASK } from './more-feats'
 import { FEAT_KIT, MARKS } from './books/feats'
-import { SPECIES_KIT } from './books/more-origins'
+import { speciesKit } from './books/more-origins'
+import { LATER } from './books/older-species'
 import { BG_MAGIC } from './origins'
 import { SUB_BOOK, BOOK, SAVANT, borrowed, borrows } from './books'
 import { GOOD_PLANS, PLANS } from './books/artificer'
@@ -181,7 +182,7 @@ export function choices(c: Character): Choice[] {
     if (bg && !bg.tool) { const plays = ['entertainer', 'house-thuranni-heir'].includes(bg.id), l = plays ? INSTRUMENTS : ARTISAN; add({ key: 'bg:tools', lv: 1, title: plays ? 'Your instrument' : 'Your craft', help: `From being ${/^[AEIOU]/.test(bg.name) ? 'an' : 'a'} ${bg.name.toLowerCase()}.`, rec: [l.find(n => /^(Lute|Smith)/.test(n))!], opts: l.map(n => ({ id: n, name: n })) }) }
     bump('boost', 1, 'Background boost', `Three points from being ${bg ? /^[AEIOU]/.test(bg.name) ? 'an ' + bg.name.toLowerCase() : 'a ' + bg.name.toLowerCase() : 'who you were'}: 2 and 1, or 1 to each of three.`, 3, from, 2, 20)
   }
-  const kin = SPECIES_KIT[c.species]
+  const kin = speciesKit(c.species, got(c, 'lineage')[0])
   if (sp?.lineages.length) add({ key: 'lineage', lv: 1, title: { elf: 'Which elven lineage?', gnome: 'Forest or rock gnome?', goliath: "Which giant's gift?", tiefling: 'Which legacy?', dragonborn: 'Which dragon?' }[sp.id] ?? kin?.lineage?.[0] ?? 'Which kind?', help: 'This sets a few of your species traits.',
     rec: [{ elf: 'elven-lineage-wood-elf', gnome: 'gnomish-lineage-forest-gnome', goliath: 'giant-ancestry-stones-endurance', tiefling: 'fiendish-legacy-infernal', dragonborn: 'draconic-ancestor-red' }[sp.id] ?? kin!.lineage![1]],
     opts: sp.lineages.map(l => ({ id: l.id, name: l.name, line: l.line ?? (sp.id === 'dragonborn' ? l.traits.map(t => t.name).find(n => /resist/i.test(n)) : l.traits.map(t => t.name.replace(/^.*: /, '') + (t.level > 1 ? ` (level ${t.level})` : '')).join(', ')), text: l.traits.map(t => `**${t.name}.** ${t.text}`).join('\n\n') })) })
@@ -191,8 +192,12 @@ export function choices(c: Character): Choice[] {
   if (traits.has('keen-senses')) skills('sp:skill', 1, 'Keen Senses', 'One skill from your sharp senses.', 1, ['insight', 'perception', 'survival'], ['perception', 'insight', 'survival'])
   if (traits.has('skillful')) skills('sp:skill2', 1, 'One more skill', 'Humans pick up an extra skill.', 1, Object.keys(SKILLS), ['perception', 'stealth', 'insight'])
   if (kin?.skills) skills('sp:skills', 1, kin.skills.title, kin.skills.help, kin.skills.count, kin.skills.from ?? Object.keys(SKILLS), kin.skills.rec)
-  if (kin?.tool) { const l = [...ARTISAN, 'Disguise Kit', 'Forgery Kit', 'Herbalism Kit', 'Navigator’s Tools', 'Poisoner’s Kit', 'Thieves’ Tools']; add({ key: 'sp:tools', lv: 1, title: 'A tool you were built for', help: 'You are trained with it.', rec: ["Smith's tools"], opts: l.map(n => ({ id: n, name: n })) }) }
-  if (kin?.cantrip) spells('sp:cantrips', 1, 'Fey Gift: one cantrip', 'Friends, or one from the cleric, druid or wizard list. You can swap it after a long rest.', 1, list(['cleric', 'druid', 'wizard'], s => !s.lv), ['friends', 'guidance', 'mage-hand'])
+  const twice = (kin?.knows ?? []).filter(s => bg?.skills.includes(s))      // the background already taught it, so pick something else
+  if (twice.length) skills('sp:again:skills', 1, twice.length > 1 ? 'Skills in place of two' : 'A skill in place of one', `Your background and your species both teach ${twice.map(s => SKILLS[s][0]).join(' and ')}, so pick something else.`, twice.length, Object.keys(SKILLS), ['perception', 'stealth', 'athletics', 'insight'])
+  if (kin?.tool) { const [title, help, n] = kin.tool === true ? ['A tool you were built for', 'You are trained with it.'] : kin.tool, l = n === 'instrument' ? INSTRUMENTS : [...ARTISAN, 'Disguise Kit', 'Forgery Kit', 'Herbalism Kit', 'Navigator’s Tools', 'Poisoner’s Kit', 'Thieves’ Tools']; add({ key: 'sp:tools', lv: 1, title, help, count: n === 2 ? 2 : 1, rec: n === 'instrument' ? ['Lute'] : ["Smith's tools", 'Thieves’ Tools'], opts: l.map(n => ({ id: n, name: n })) }) }
+  const later = LATER[c.species]; if (later && c.level >= later.lv) add({ key: 'sp:later', lv: later.lv, title: later.title, help: later.help, rec: later.rec, opts: later.opts.map(t => ({ id: t.id, name: t.name, line: t.text.split('. ')[0].replace(/\.$/, '') + '.', text: t.text, off: sp!.lineages.find(l => l.id === got(c, 'lineage')[0])?.traits.some(x => x.id === t.id) ? 'You already have it' : undefined })) })
+  if (kin?.cantrip && kin.cantrip !== true) { const q = kin.cantrip; spells('sp:cantrips', 1, q.title, q.help, 1, D.spells.filter(s => !s.lv && (q.ids ? q.ids.includes(s.id) : s.cls.some(x => q.cls!.includes(x)))), q.rec) }
+  else if (kin?.cantrip) spells('sp:cantrips', 1, 'Fey Gift: one cantrip', 'Friends, or one from the cleric, druid or wizard list. You can swap it after a long rest.', 1, list(['cleric', 'druid', 'wizard'], s => !s.lv), ['friends', 'guidance', 'mage-hand'])
   if (traits.has('versatile')) feat('sp:feat', 1, 'Your extra feat', 'Humans start with one more feat.', ['origin'], ['skilled', 'alert'].filter(f => !featList(c, 'sp:feat').some(x => x.id === f) || f === 'skilled'))
 
   // ---- class choices, level by level

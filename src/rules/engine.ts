@@ -5,6 +5,8 @@ import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, METAMAGIC, SPECIES, SPELL, TRAI
 import type { Character, Worn } from './character'
 import { MANEUVER, superiority } from './battle-master'
 import { GLAMOUR_SPELLS } from './glamour'
+import { LATER, NATURAL_AC, NATURAL, SAVE_HELP, TRAIT_USES } from './books/older-species'
+import { speciesKit } from './books/more-origins'
 import { BG_MAGIC } from './origins'
 import { BOOK, POWER, borrowed, borrows } from './books'
 import { PLAN } from './books/artificer'
@@ -55,7 +57,7 @@ export function traitList(c: Character): Trait[] {
   const sp = SPECIES.get(c.species)
   if (!sp) return c.species === 'custom' ? c.own.traits.map(t => TRAIT.get(t)!).filter(Boolean) : []
   const line = sp.lineages.find(l => l.id === got(c, 'lineage')[0])
-  const own = [...sp.traits, ...(line?.traits ?? [])].filter(t => t.level <= c.level || got(c, 'dm:allow').includes(t.id))
+  const own = [...sp.traits, ...(line?.traits ?? []), ...(LATER[c.species]?.opts.filter(t => c.level >= LATER[c.species].lv && got(c, 'sp:later').includes(t.id)) ?? [])].filter(t => t.level <= c.level || got(c, 'dm:allow').includes(t.id))
   // A better darkvision replaces the basic one.
   return own.some(t => t.id === 'darkvision-120') ? own.filter(t => t.id !== 'darkvision-60') : own
 }
@@ -80,6 +82,7 @@ export function skillSet(c: Character, except = ''): Set<string> {
   for (const k of Object.keys(c.picks)) if (k !== except && k.endsWith(':lore')) got(c, k).forEach(x => s.add(x))
   if (subclassId(c) === 'warrior-of-mercy' && (!except || /^asi/.test(except))) ['insight', 'medicine'].forEach(x => s.add(x))      // left out of the level 1 questions, whose answers came first
   if (!except || /^asi/.test(except)) [...book(c)?.knows ?? [], ...book(c)?.masters ?? []].forEach(x => s.add(x))
+  speciesKit(c.species)?.knows?.forEach(x => s.add(x))
   if (hasFeat(c, 'boon-of-terror')) s.add('intimidation')
   if (hasFeat(c, 'boon-of-skill')) Object.keys(SKILLS).forEach(x => s.add(x))
   return s
@@ -216,6 +219,7 @@ export const gearIds = (c: Character) => [...new Set([...packs(c).flatMap(p => p
 export const TRAINS: Record<string, string[]> = { 'lightly-armored': ['light', 'shield'], 'moderately-armored': ['medium'], 'heavily-armored': ['heavy'], 'martial-weapon-training': ['martial'] }
 export function canUseArmor(c: Character, kind: string, except = '') {
   const o = got(c, 'order')[0]
+  if (kind !== 'shield' && traitList(c).some(t => NATURAL_AC[t.id]?.noArmor)) return false
   return featList(c, except).some(f => TRAINS[f.id]?.includes(kind)) || CLASS[c.classId].armor.includes(kind) || (o === 'protector' && kind === 'heavy') || (o === 'warden' && kind === 'medium') || !!book(c)?.trains?.includes(kind as Train)
 }
 const teaches = (c: Character, w: Weapon) => !!book(c)?.trains?.some(t => t === 'martial' || (t === 'martial-ranged' && w.ranged) || (t === 'blade' && !w.ranged && !w.props.includes('two-handed') && !w.props.includes('heavy')))
@@ -233,8 +237,10 @@ function bareWays(c: Character): Way[] {
   const own = book(c)?.bare
   if (own) ways.push({ noShield: !own.shield, why: [{ label: own.label, n: 10 }, dex, { label: abName(own.ab), n: mod(ab[own.ab].value) }] })
   if (subclassId(c) === 'draconic-sorcery') ways.push({ why: [{ label: 'Draconic Resilience', n: 10 }, dex, { label: 'Charisma', n: mod(ab.cha.value) }] })
+  ways.push(...hideWays(c))
   return ways
 }
+const hideWays = (c: Character): Way[] => traitList(c).flatMap(t => { const h = NATURAL_AC[t.id]; return h ? [{ why: [{ label: h.label, n: h.n }, ...(h.ab ? [{ label: abName(h.ab), n: mod(abilities(c)[h.ab].value) }] : [])] }] : [] })
 export function armorClass(c: Character): Scored & { wearing?: Armor; shield: boolean } {
   const dex = mod(abilities(c).dex.value), on = equipped(c), guard = on.find(w => isShield(w.id)), held = !!guard, shield = held && canUseArmor(c, 'shield'), suit = on.find(w => isSuit(w.id)), a = ARMOR.get(suit?.id ?? '')
   let ways = bareWays(c).filter(w => !(w.noShield && held))
@@ -246,11 +252,12 @@ export function armorClass(c: Character): Scored & { wearing?: Armor; shield: bo
     if (a.kind === 'medium') why.push({ label: dex > most ? `Dexterity (${most} at most in medium armor)` : 'Dexterity', n: Math.min(dex, most) })
     if (hasFeat(c, 'defense')) why.push({ label: 'Defense', n: 1 })
     const plate = book(c)?.plate; if (plate && a.kind === 'heavy' && c.level >= plate.lv) why.push(plate)
-    ways = [{ why, wearing: a }]
+    ways = [{ why, wearing: a }, ...hideWays(c).map(w => ({ ...w, wearing: a }))]
   }
   const more: Why[] = shield ? [{ label: 'Shield', n: 2 }] : []
   if (shield && guard!.bonus) more.push({ label: guard!.name ?? 'Magic shield', n: guard!.bonus })
   if (traitList(c).some(t => t.id === 'integrated-protection')) more.push({ label: 'Integrated Protection', n: 1 })
+  if (a?.kind !== 'heavy' && traitList(c).some(t => t.id === 'carapace')) more.push({ label: 'Carapace', n: 1 })
   for (const w of on) if (w.ac) more.push({ label: w.name ?? 'Magic item', n: w.ac })
   const best = ways.map(w => ({ ...sum([...w.why, ...more]), wearing: w.wearing, shield: held })).reduce((x, y) => y.value > x.value ? y : x)
   const mage = 13 + dex + more.reduce((n, w) => n + w.n, 0), notes: string[] = []
@@ -279,6 +286,7 @@ export function hitPoints(c: Character): Scored {
 export function speed(c: Character): Scored {
   const sp = SPECIES.get(c.species), ac = armorClass(c), why = [{ label: sp?.name ?? (c.own.species || 'Species'), n: sp?.speed ?? c.own.speed }]
   if (got(c, 'lineage')[0] === 'elven-lineage-wood-elf' || c.own.traits.includes('wood-elf-speed-increase') && c.species === 'custom' && c.own.speed < 35) why.push({ label: 'Wood elf', n: 5 })
+  if (traitList(c).some(t => t.id === 'air-genasi-speed')) why.push({ label: 'Swift as Wind', n: 5 })
   const heavy = ac.wearing?.kind === 'heavy'
   if (c.classId === 'barbarian' && c.level >= 5 && !heavy) why.push({ label: 'Fast Movement', n: 10 })
   if (c.classId === 'ranger' && c.level >= 6 && !heavy) why.push({ label: 'Roving', n: 10 })
@@ -294,6 +302,7 @@ export function speed(c: Character): Scored {
 export function initiative(c: Character): Scored {
   const why = [{ label: 'Dexterity', n: mod(abilities(c).dex.value) }]
   if (hasFeat(c, 'alert')) why.push({ label: 'Alert', n: prof(c.level) })
+  if (traitList(c).some(t => t.id === 'hare-trigger')) why.push({ label: 'Hare-Trigger', n: prof(c.level) })
   if (subclassId(c) === 'gloom-stalker') why.push({ label: 'Dread Ambusher', n: mod(abilities(c).wis.value) })
   const own = book(c)?.init; if (own && c.level >= (own.lv ?? 3)) why.push({ label: own.label, n: own.prof ? prof(c.level) : mod(abilities(c)[own.ab!].value) })
   const adv = (c.classId === 'barbarian' && c.level >= 7 && 'Feral Instinct') || (subclassId(c) === 'champion' && 'Remarkable Athlete') || (subclassId(c) === 'assassin' && 'Assassinate') || (subclassId(c) === 'scout' && c.level >= 13 && 'Ambush Master')
@@ -308,6 +317,7 @@ export function save(c: Character, a: Ab, except = ''): Scored & { trained: bool
   const t = new Set(traitList(c).map(t => t.id)), notes: string[] = []
   if (c.classId === 'barbarian' && c.level >= 2 && a === 'dex') notes.push('Advantage, from Danger Sense.')
   if (t.has('gnomish-cunning') && ['int', 'wis', 'cha'].includes(a)) notes.push('Advantage, from Gnomish Cunning.')
+  for (const id of t) { const h = SAVE_HELP[id]; if (h && (!h.ab || h.ab.includes(a))) notes.push(h.note) }
   if (a === 'con' && hasFeat(c, 'war-caster')) notes.push('Advantage to keep Concentration, from War Caster.')
   return { ...sum(why, notes.join(' ') || undefined), trained }
 }
@@ -394,9 +404,9 @@ export function attacks(c: Character): Attack[] {
     if (x.plus) why.push({ label: book(c)!.name, n: x.plus })
     out.push({ id: x.id, key: x.id, name: w.name, hit: sum(why), dmg: `${x.dice}${plus(M(x.ab) + (x.plus ?? 0))} ${w.type.toLowerCase()}`, range: w.range === '5' ? (w.props.includes('reach') ? '10 ft' : '5 ft') : `${w.range} ft`, mastery: x.mastery, note: x.note })
   }
-  const brawl = hasFeat(c, 'unarmed-fighting') ? (freeHands(c) === 2 ? 8 : 6) : hasFeat(c, 'tavern-brawler') ? 4 : 0, ac = armorClass(c), dance = subclassId(c) === 'college-of-dance' && !ac.wearing && !ac.shield ? row(c).res.bardic_inspiration_die : 0, punch = Math.max(die, brawl, dance)
+  const brawl = hasFeat(c, 'unarmed-fighting') ? (freeHands(c) === 2 ? 8 : 6) : hasFeat(c, 'tavern-brawler') ? 4 : 0, ac = armorClass(c), dance = subclassId(c) === 'college-of-dance' && !ac.wearing && !ac.shield ? row(c).res.bardic_inspiration_die : 0, claw = traitList(c).map(t => NATURAL[t.id]).filter(Boolean).sort((x, y) => y.die - x.die)[0], punch = Math.max(die, brawl, dance, claw?.die ?? 0), clawed = claw?.die === punch
   const fist: Ab = (die || dance) && M('dex') > M('str') ? 'dex' : 'str'
-  out.push({ id: 'unarmed', key: 'unarmed', name: 'Unarmed strike', hit: sum([{ label: abName(fist), n: M(fist) }, { label: 'Proficiency', n: p }]), dmg: punch ? `1d${punch}${plus(M(fist))} bludgeoning` : `${Math.max(0, 1 + M(fist))} bludgeoning`, range: '5 ft', note: 'Or grapple or shove instead of damage' })
+  out.push({ id: 'unarmed', key: 'unarmed', name: clawed ? claw.name : 'Unarmed strike', hit: sum([{ label: abName(fist), n: M(fist) }, { label: 'Proficiency', n: p }]), dmg: punch ? `1d${punch}${plus(M(fist))} ${clawed ? claw.type : 'bludgeoning'}` : `${Math.max(0, 1 + M(fist))} bludgeoning`, range: '5 ft', note: clawed ? 'An Unarmed Strike. Or grapple or shove instead of damage' : 'Or grapple or shove instead of damage' })
   const step = c.level >= 17 ? 4 : c.level >= 11 ? 3 : c.level >= 5 ? 2 : 1
   for (const r of readySpells(c)) {
     const s = SPELL.get(r.id)!
@@ -462,6 +472,7 @@ export function resources(c: Character): Resource[] {
   if (f.has('potent-dragonmark')) add(`Dragonmark slot (level ${markSlot(L)})`, 1, SHORT, 'A spell slot that only casts the spells of your dragonmark.')
   if (t.has('shifting')) add('Shifting', p, LONG, `Bonus action: shift for 1 minute and gain ${2 * p} temporary hit points.`)
   if (t.has('fury-of-the-small')) add('Fury of the Small', p, LONG, `Deal ${p} more damage to someone bigger than you, once a turn.`)
+  for (const id of t) { const u = TRAIT_USES[id]; if (u) add(u[0], u[1] === 'prof' ? p : u[1] === 'con' ? M('con') : u[1], u[2] === 'short' ? SHORT : LONG, u[3]) }
   if (t.has('vampiric-bite')) add('Vampiric Bite', p, LONG, 'After a bite: heal by the damage, or add it to your next check or attack.')
   if (t.has('lethargy-resilience')) add('Lethargy Resilience', 1, LONG, 'Turn a failed save against falling Unconscious into a success. It takes 1d4 long rests to come back.')
   const casts = new Map<string, { n: number; from: string[]; short: boolean }>()
