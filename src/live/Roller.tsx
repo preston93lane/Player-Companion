@@ -6,7 +6,13 @@ import { areaName, useArea, type Aim } from './aim'
 export type Extra = { label: string; dice: string; maneuver?: boolean; effect?: string; tip?: string; on?: boolean }
 export type RollAsk = { title: string; hit?: number; hitWhy?: string; dc?: string; dmg?: string; note?: string; extras: Extra[]; hitExtras?: Extra[]; start?: string; adv?: number; crit?: number; low?: number; floor?: number; apply?: (n: number) => void
   auto?: Extra[]; offer?: Extra[]   /* dice others have given you: auto ones are on already, offered ones are one tap */
-  aim?: Aim }
+  aim?: Aim
+  savage?: boolean                                            /* Savage Attacker is unspent: the weapon dice are thrown twice */
+  miss?: { why: string; amount: (dealt?: number) => number | null }   /* what still happens on a miss */
+  asks?: boolean                                              /* something depends on whether it hit, so ask even with no target */
+}
+/** How the roll ended. at is who it was aimed at. */
+export type Rolled = { landed: boolean; crit: boolean; savage: boolean; rolled: boolean; at: { id: string; name: string }[]; dealt?: number }
 const d = (n: number) => 1 + Math.floor(Math.random() * n)
 type Die = { of: number; v: number; from: string }
 /** "2d6 + 3 slashing" into its dice and its flat part. */
@@ -20,7 +26,7 @@ export function readDice(t: string) {
  * One roll from start to finish: to hit, then damage. The app can throw the dice, or you can throw your own and type the number.
  * insp is there while you hold Heroic Inspiration, and spends it. Bonuses are already in. Extras are one tap, and tapping a die throws it again.
  */
-export function Roller({ ask, tell, done, insp }: { ask: RollAsk; insp?: () => void; tell: (text: string) => void; done: (used: Extra[]) => void }) {
+export function Roller({ ask, tell, done, insp }: { ask: RollAsk; insp?: () => void; tell: (text: string) => void; done: (used: Extra[], result: Rolled) => void }) {
   const [adv, setAdv] = useState(ask.adv ?? 0), [d20, setD20] = useState<number[]>([]), [typed, setTyped] = useState(''), [plus, setPlus] = useState<Extra[]>(() => ask.auto ?? [])
   const [dmg, setDmg] = useState<Die[] | null>(null), [ownDmg, setOwnDmg] = useState(''), [on, setOn] = useState<Extra[]>(() => ask.extras.filter(e => e.on || e.label === ask.start)), [half, setHalf] = useState(false)
   const nat = typed ? +typed : d20.length ? (adv > 0 ? Math.max(...d20.slice(0, 2)) : adv < 0 ? Math.min(...d20.slice(0, 2)) : d20[0]) : undefined
@@ -36,23 +42,27 @@ export function Roller({ ask, tell, done, insp }: { ask: RollAsk; insp?: () => v
   useEffect(() => { if (area && !touched) setAt(caught) }, [area?.id, inIt, touched])   // eslint-disable-line react-hooks/exhaustive-deps
   const chosen = aim?.targets.filter(t => at.includes(t.id)) ?? [], amount = (id: string) => own[id] ?? String(dealt ?? '')
   const pick = (id: string) => { setTouched(true); const next = at.includes(id) ? at.filter(x => x !== id) : aim!.many ? [...at, id] : [id]; setAt(next)
-    if (!aim!.heal && ask.hit !== undefined && aim!.targets.some(t => next.includes(t.id) && t.adv.length)) lean(1) }
+    if (!aim!.heal && ask.hit !== undefined) lean(aim!.targets.some(t => next.includes(t.id) && t.adv.length) ? 1 : ask.adv ?? 0) }
+  const [savage, setSavage] = useState(!!ask.savage), [other, setOther] = useState<number | null>(null)
   const roll = (a = adv) => { setBonusDice(b => ({ ...b, ...fresh() })); setTyped(''); setD20([d(20), ...(a ? [d(20)] : [])]); setDmg(null); setOwnDmg('') }
   const lean = (a: number) => { setAdv(a); if (d20.length === 1 && a) setD20([d20[0], d(20)]) }
   const pool = (x = on): [number, string][] => [...base.dice.map(f => [f, ''] as [number, string]), ...x.flatMap(e => readDice(e.dice).dice.map(f => [f, e.label] as [number, string]))].flatMap(p => crit ? [p, p] : [p])
   const throwOne = (of: number, from: string) => from ? d(of) : Math.max(ask.low ?? 1, d(of))
-  const throwDmg = () => { setOwnDmg(''); setDmg(pool().map(([of, from]) => ({ of, from, v: throwOne(of, from) }))) }
+  const throwDmg = () => { setOwnDmg(''); const once = () => pool().map(([of, from]) => ({ of, from, v: throwOne(of, from) })), weapon = (l: Die[]) => l.reduce((s, x) => s + (x.from ? 0 : x.v), 0), a = once()
+    if (!savage) { setOther(null); return setDmg(a) }
+    const b = once(), best = weapon(b) > weapon(a) ? b : a; setOther(weapon(best === a ? b : a)); setDmg(a.map((x, i) => x.from ? x : best[i])) }
   const flipExtra = (e: Extra) => { const has = on.some(x => x.label === e.label), out = (l: string) => l === e.label || !!e.maneuver && on.some(x => x.maneuver && x.label === l), n = [...on.filter(x => !out(x.label)), ...(has ? [] : [e])], kept = dmg?.filter(x => !out(x.from)); setOn(n); if (e.maneuver) setPlus(plus.filter(x => !x.maneuver)); if (kept) setDmg(has ? kept : [...kept, ...readDice(e.dice).dice.flatMap(of => crit ? [of, of] : [of]).map(of => ({ of, from: e.label, v: d(of) }))]) }
   const flat = base.flat + on.reduce((s, e) => s + readDice(e.dice).flat, 0), sum = ownDmg ? +ownDmg + flat : dmg ? dmg.reduce((s, x) => s + x.v, 0) + flat : undefined
   const dealt = sum === undefined ? undefined : half ? Math.floor(Math.max(0, sum) / 2) : Math.max(0, sum)
   const diceText = () => { const m = new Map<number, number>(); pool().forEach(([f]) => m.set(f, (m.get(f) ?? 0) + 1)); return [...m].map(([f, n]) => `${n}d${f}`).join(' + ') }
-  const finish = (landed = true) => { const to = chosen.map(t => t.name === 'Yourself' ? 'themselves' : t.name).join(', '); tell([ask.hit !== undefined && total !== undefined ? `${ask.dmg ? 'attacks with' : 'rolls'} ${ask.title}: ${total}${crit && ask.dmg ? ' (critical hit)' : nat === 1 ? ' (natural 1)' : ''}` : `uses ${ask.title}${ask.dc ? ` (${ask.dc})` : ''}`, dealt !== undefined && `${dealt} ${base.type || 'damage'}${/heal/i.test(base.type) || !base.type ? '' : ' damage'}`].filter(Boolean).join(', ') + (to ? ` ${aim!.heal ? 'for' : landed ? 'on' : 'at'} ${to}${landed ? '' : ' and misses'}` : '') + '.' + [...plus, ...on].filter(e => e.maneuver).map(e => ` ${e.label}${e.effect ? `: ${e.effect}` : ''}.`).join('')); if (dealt !== undefined && !aim) ask.apply?.(dealt); if (aim && at.length) aim.send(landed ? chosen.map(t => ({ id: t.id, by: Math.min(1000, +amount(t.id) || 0) })).filter(h => h.by > 0) : [], landed ? at : []); done([...plus, ...on]) }
+  const grazes = ask.miss?.amount(dealt) ?? null
+  const finish = (landed = true) => { const to = chosen.map(t => t.name === 'Yourself' ? 'themselves' : t.name).join(', '), missed = !landed && grazes ? ` ${ask.miss!.why} still deals ${grazes}.` : ''; tell([ask.hit !== undefined && total !== undefined ? `${ask.dmg ? 'attacks with' : 'rolls'} ${ask.title}: ${total}${crit && ask.dmg ? ' (critical hit)' : nat === 1 ? ' (natural 1)' : ''}` : `uses ${ask.title}${ask.dc ? ` (${ask.dc})` : ''}`, dealt !== undefined && `${dealt} ${base.type || 'damage'}${/heal/i.test(base.type) || !base.type ? '' : ' damage'}`].filter(Boolean).join(', ') + (to ? ` ${aim!.heal ? 'for' : landed ? 'on' : 'at'} ${to}${landed ? '' : ' and misses'}` : landed ? '' : ', and misses') + '.' + [...plus, ...on].filter(e => e.maneuver).map(e => ` ${e.label}${e.effect ? `: ${e.effect}` : ''}.`).join('') + missed); if (dealt !== undefined && !aim) ask.apply?.(dealt); if (aim && at.length) aim.send(chosen.map(t => ({ id: t.id, by: Math.min(1000, landed ? +amount(t.id) || 0 : grazes ?? 0) })).filter(h => h.by > 0), landed ? at : []); done([...plus, ...on], { landed, crit, savage: savage && dmg !== null, rolled: total !== undefined, at: chosen, dealt }) }
   const num = (v: string, max: number) => v.replace(/\D/g, '').slice(0, 3) && String(Math.min(max, +v.replace(/\D/g, '')))
   return <div className="roller">
     {aim && aim.targets.length > 0 && <section className="part"><h3>{aim.heal ? 'Who is it for?' : 'Who is it at?'} <small>{aim.many ? 'Tap all that apply' : 'Tap one'}</small></h3>
       {area && (touched && [...at].sort().join(' ') !== [...caught].sort().join(' ') ? <p className="help"><button className="link" onClick={() => setTouched(false)}>Use everyone in the {areaName(area)} on the map</button></p> : <p className="help" role="status">{caught.length ? `Picked from the ${areaName(area)} on the map. Tap a name to change it.` : `Nobody you can see is in the ${areaName(area)} on the map.`}</p>)}
       {[false, true].map(ally => { const l = aim.targets.filter(t => t.ally === ally); return l.length > 0 && <div key={+ally} className="filters targets">{!aim.heal && ally && <span className="help">Friends:</span>}{l.map(t => <button key={t.id} className={'filter' + (ally ? ' ally' : '')} aria-pressed={at.includes(t.id)} onClick={() => pick(t.id)}>{t.name}{!aim.heal && t.adv.length > 0 && <small> ★ Advantage</small>}</button>)}</div> })}
-      {!aim.heal && ask.hit !== undefined && chosen.map(t => <p key={t.id} className="spell-note">{t.adv.length > 0 && <b>Advantage on {t.name}: {t.adv.join(', ')}. </b>}{t.note.join(' ')}</p>)}</section>}
+      {!aim.heal && ask.hit !== undefined && chosen.filter(t => t.adv.length || t.note.length).map(t => <p key={t.id} className="spell-note">{t.adv.length > 0 && <b>Advantage on {t.name}: {t.adv.join(', ')}. </b>}{t.note.join(' ')}</p>)}</section>}
     {ask.note && <p className="help">{ask.note}</p>}{ask.dc && <p>No attack roll. They make a <b>{ask.dc}</b>.</p>}
     {ask.hit !== undefined && <section className="part"><h3>{ask.dmg ? 'To hit' : 'Your roll'} <small>d20 {sign(ask.hit)}</small></h3>
       <div className="seg" role="group" aria-label="Advantage">{([[-1, 'Disadvantage'], [0, 'Normal'], [1, 'Advantage']] as const).map(([a, n]) => <button key={a} aria-pressed={adv === a} onClick={() => lean(a)}>{n}</button>)}</div>
@@ -67,12 +77,14 @@ export function Roller({ ask, tell, done, insp }: { ask: RollAsk; insp?: () => v
     {ask.dmg && <section className="part"><h3>{/heal/i.test(ask.dmg) ? 'Healing' : 'Damage'} <small>{diceText()}{flat ? ` ${sign(flat)}` : ''} {base.type}</small></h3>
       {ask.extras.length > 0 && <div className="filters">{ask.extras.map(e => <button key={e.label} className="filter" aria-pressed={on.some(x => x.label === e.label)} onClick={() => flipExtra(e)}>{e.label} <small>+{e.dice}</small></button>)}</div>}
       {on.filter(e => e.maneuver).map(e => <p key={e.label} className="spell-note">{e.tip} {e.effect && <b>{e.effect}.</b>}</p>)}
+      {ask.savage && <div className="filters"><button className="filter boon" aria-pressed={savage} onClick={() => setSavage(!savage)}>Savage Attacker: roll twice, keep the higher</button></div>}
+      {savage && other !== null && dmg && <p className="help">The other roll of the weapon dice was {other}.</p>}
       <div className="throw"><button className={ask.hit === undefined || total !== undefined ? 'main' : 'quiet'} onClick={throwDmg}>{dmg ? 'Reroll' : 'Roll for me'}</button><label>or type your dice<input inputMode="numeric" value={ownDmg} placeholder="Dice total" onChange={e => { setOwnDmg(num(e.target.value, 999)); setDmg(null) }} /></label></div>
       {dmg && <div className="dice">{dmg.map((x, i) => <button key={i} className="die" aria-label={`d${x.of} shows ${x.v}. Tap to reroll it.`} onClick={() => setDmg(dmg.map((y, j) => j === i ? { ...y, v: throwOne(y.of, y.from) } : y))}>{x.v}<small>d{x.of}</small></button>)}</div>}
       {dealt !== undefined && <><p className="result" role="status"><b>{dealt}</b><span>{base.type}{flat ? `, with ${sign(flat)} already added` : ''}</span></p>{ask.dc && !chosen.length && <button className="filter" aria-pressed={half} onClick={() => setHalf(!half)}>They saved: half</button>}</>}
     </section>}
     {chosen.length > 0 && dealt !== undefined && (aim!.many && chosen.length > 1 || ask.dc) && <ul className="amounts">{chosen.map(t => <li key={t.id}><span>{t.name}</span><input inputMode="numeric" aria-label={`Amount for ${t.name}`} value={amount(t.id)} onChange={e => setOwn({ ...own, [t.id]: num(e.target.value, 999) })} />{ask.dc && <><button className="filter" onClick={() => setOwn({ ...own, [t.id]: String(Math.floor(dealt / 2)) })}>Half</button><button className="filter" onClick={() => setOwn({ ...own, [t.id]: '0' })}>None</button></>}</li>)}</ul>}
-    <button className="main wide" disabled={ask.hit !== undefined && total === undefined || chosen.length > 0 && !!ask.dmg && dealt === undefined} onClick={() => finish()}>{chosen.length && dealt !== undefined ? aim!.heal ? 'Heal them' : ask.hit !== undefined ? 'It hit: apply the damage' : 'Apply the damage' : 'Done, tell the DM'}</button>
-    {chosen.length > 0 && !aim!.heal && ask.hit !== undefined && total !== undefined && <button className="quiet wide" onClick={() => finish(false)}>It missed</button>}
+    <button className="main wide" disabled={ask.hit !== undefined && total === undefined || chosen.length > 0 && !!ask.dmg && dealt === undefined} onClick={() => finish()}>{chosen.length && dealt !== undefined ? aim!.heal ? 'Heal them' : ask.hit !== undefined ? 'It hit: apply the damage' : 'Apply the damage' : ask.asks ? 'It hit' : 'Done, tell the DM'}</button>
+    {(chosen.length > 0 && !aim!.heal || ask.asks) && ask.hit !== undefined && total !== undefined && <button className="quiet wide" onClick={() => finish(false)}>{ask.miss && grazes !== 0 ? `It missed: ${ask.miss.why} still deals ${grazes ?? 'half'}` : 'It missed'}</button>}
   </div>
 }
