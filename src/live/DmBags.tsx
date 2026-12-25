@@ -5,13 +5,11 @@ import { EditButton } from './DmItems'
 import { sound, Thing } from './DmParty'
 import { useOpened } from './DmFight'
 import { canWear, coins, copyOf, KINDS, realName, rowsOf, type Row } from './items'
-import { itemLine, ItemFacts, Money, useFind } from './parts'
+import { itemLine, ItemFacts, Money, snug, tint, useFind } from './parts'
 import { numbers, PcSheet } from './PcSheet'
 import type { Held, Item, Player } from './types'
 
-const RARITIES = ['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact'], tint = (i: Item) => ' r-' + (i.rarity ?? 'common').replace(' ', '-')
-/** Long words get smaller letters, so a square never splits Quarterstaff in two. */
-const snug = (name: string) => { const n = Math.max(...name.split(/[\s-]+/).map(w => w.length)); return n > 10 ? ' snugger' : n > 8 ? ' snug' : '' }
+const RARITIES = ['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact']
 /** What the mouse is carrying: something from a bag, or a fresh one from the item list. */
 type Load = { h: Held } | { i: Item }
 /** A place to drop things. zone names it, so only the one under the mouse lights up. */

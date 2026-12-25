@@ -4,7 +4,7 @@ import type { Character } from '../rules/character'
 import { WEAPON } from '../rules/data'
 import { armorClass } from '../rules/engine'
 import { canWear, coins, copyOf, isArmor, isService, isShield, isWeapon, KINDS, sellsFor, srdItems, startingGear, swapsOut } from './items'
-import { ItemChips, ItemFacts, Money, Section, itemLine, useFind, useLoad } from './parts'
+import { ItemChips, ItemFacts, Money, Section, itemLine, snug, tint, useFind, useLoad } from './parts'
 import { Roller } from './Roller'
 import { dressed } from './Player'
 import type { Act, Held, Item, Player, Shop, State, Stock } from './types'
@@ -25,22 +25,24 @@ export function Bag(p: Props) {
   const { s, me, c, bag, act, show, close, tab, setTab } = p, stash = s.inv.filter(i => !i.player), all = useLoad(srdItems), [q, setQ] = useState(''), [dress, setDress] = useState(false)
   // A fresh kit goes on by itself: armor, shield, and the first weapon that leaves a hand for the shield.
   useEffect(() => { if (!dress || !bag.length) return; setDress(false); const armor = bag.find(h => isArmor(h.data)), shield = bag.find(h => isShield(h.data)), arms = bag.filter(h => isWeapon(h.data)), two = (h: Held) => !!WEAPON.get(h.data.base ?? '')?.props.includes('two-handed'), arm = (shield && arms.find(h => !two(h))) || arms[0]; const on = [armor, arm, !arm || !two(arm) ? shield : undefined].flatMap(h => h ? [h.id] : []); if (on.length) void act('wear', { on, off: [] }) }, [dress, bag, act])
-  const shown = bag.filter(h => !q.trim() || h.data.name.toLowerCase().includes(q.trim().toLowerCase())), kinds = Object.keys(KINDS).filter(k => shown.some(h => h.data.kind === k)), other = shown.filter(h => !(h.data.kind in KINDS))
+  // Things of one kind sit together, so there is no need for a heading over each.
+  const order = Object.keys(KINDS), at = (h: Held) => { const i = order.indexOf(h.data.kind); return i < 0 ? order.length : i }, sorted = (l: Held[]) => [...l].sort((a, b) => at(a) - at(b) || a.data.name.localeCompare(b.data.name))
+  const words = q.trim().toLowerCase(), found = (h: Held) => h.data.name.toLowerCase().includes(words), on = sorted(bag.filter(h => h.worn)), rest = sorted(bag.filter(h => !h.worn && found(h)))
   const open = (h: Held) => show({ title: h.data.name, body: <One h={h} {...p} /> })
-  const Row = ({ h }: { h: Held }) => <li><button className="card" onClick={() => open(h)}><b className="card-name">{h.data.name}{count(h)}</b><ItemChips i={h.data} more={[h.worn && 'Equipped', h.attuned && 'Attuned']} />{h.note && <small>{h.note}</small>}</button></li>
+  const squares = (l: Held[]) => <ul className="squares">{l.map(h => { const low = h.data.att && h.worn && !h.attuned; return <li key={h.id} className={'sq' + tint(h.data) + snug(h.data.name)}><button aria-label={[h.data.name, h.qty > 1 && h.qty, h.attuned && 'attuned', low && 'not attuned'].filter(Boolean).join(', ')} onClick={() => open(h)}><b>{h.data.name}</b><span>{h.attuned ? <i>Attuned</i> : low ? <i className="low">Not attuned</i> : h.note ? <i>Note</i> : null}</span>{h.qty > 1 && <em>×{h.qty}</em>}</button></li> })}</ul>
   const tabs = [['mine', 'My things'], ['stash', `Party loot${stash.length ? ` (${stash.length})` : ''}`], ...(s.shops.length || tab === 'shops' ? [['shops', s.shops.length > 1 ? 'Shops' : 'Shop']] : [])]
   const kit = s.selfServe && c && !bag.length && all ? startingGear(c, all) : null
   return <>
-    <section className="hero purse"><div className="who"><h1>{coins(me.cp ?? 0)}</h1><p>{me.name}’s money</p></div><div className="filters"><button className="filter" onClick={() => show({ title: 'Your money', body: <Purse {...p} /> })}>{s.selfServe ? 'Add, spend or give money' : 'Spend or give money'}</button></div></section>
+    <section className="hero purse"><div className="who"><h1>{coins(me.cp ?? 0)}</h1><p>{me.name}’s money</p></div><div className="filters"><button className="filter" onClick={() => show({ title: 'Your money', body: <Purse {...p} /> })}>{s.selfServe ? 'Add or spend' : 'Spend or give'}</button></div></section>
     <div className={'seg' + (tabs.length === 2 ? ' two' : '')}>{tabs.map(([id, n]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{n}</button>)}</div>
     {tab === 'mine' ? <>
-      {bag.some(h => canWear(h.data)) && <Section title="Equipped" side={<span>AC {me.ac}</span>}><p className="help">Tap to swap. {c ? 'Your Armor Class and attacks change with it.' : 'Add your character and your Armor Class and attacks change with it.'}</p><Gear bag={bag} act={act} c={c} /></Section>}
+      {bag.some(h => canWear(h.data)) && <Section title="Equipped" side={<span>AC {me.ac}</span>}>{on.length ? squares(on) : <p className="help">Nothing yet. Tap a weapon or armor below to equip it.</p>}</Section>}
       <Section title="In your bag" side={s.selfServe && <button onClick={() => show({ title: 'Add an item', body: <AddItem all={all} add={(data, qty) => { void act('add', { data: copyOf(data), qty }); close() }} /> })}>Add an item</button>}>
         {kit && kit.items.length > 0 && <><p>Your bag is empty. Want to start with your class and background kit?</p><button className="main wide" onClick={async () => { for (const i of kit.items) if (!await act('add', { data: copyOf(i.data), qty: i.qty })) return; setDress(true); if (!me.cp && kit.cp) await act('money', { by: kit.cp, why: 'starting gold' }) }}>Add my starting kit{!me.cp && kit.cp ? ` and ${coins(kit.cp)}` : ''}</button></>}
         {!bag.length && !kit && <p className="help">Nothing yet. {s.selfServe ? 'Your DM can hand you things, and you can add what is on your paper sheet.' : 'Your DM hands you things, and they show up here.'}</p>}
-        {bag.length > 8 && <input type="search" aria-label="Search your bag" placeholder="Search your bag" value={q} onChange={e => setQ(e.target.value)} />}
-        {kinds.map(k => <div key={k}><h3>{KINDS[k]}</h3><ul className="cards">{shown.filter(h => h.data.kind === k).map(h => <Row key={h.id} h={h} />)}</ul></div>)}{other.length > 0 && <div><h3>Other things</h3><ul className="cards">{other.map(h => <Row key={h.id} h={h} />)}</ul></div>}</Section></>
-    : tab === 'stash' ? <Section title="Party loot"><p className="help">What’s in the Bag of Holding. Anyone in the party can take from it.</p>{stash.length ? <ul className="cards">{stash.map(h => <Row key={h.id} h={h} />)}</ul> : <p>It is empty. Open one of your things to put it here.</p>}</Section>
+        {bag.length > 16 && <input type="search" aria-label="Search your bag" placeholder="Search your bag" value={q} onChange={e => setQ(e.target.value)} />}
+        {rest.length ? squares(rest) : bag.length > 0 && <p className="help">{words ? 'Nothing here has that name.' : 'Everything you own is equipped.'}</p>}</Section></>
+    : tab === 'stash' ? <Section title="Party loot"><p className="help">What’s in the Bag of Holding. Anyone in the party can take from it.</p>{stash.length ? squares(sorted(stash)) : <p>It is empty. Open one of your things to put it here.</p>}</Section>
     : <Shops {...p} />}
   </>
 }
