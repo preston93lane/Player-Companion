@@ -81,6 +81,9 @@ export function useFind(list: Item[] | null, kind = '', rarity = '') {
 export function useLoad<T>(get: () => Promise<T>): T | null { const [v, set] = useState<T | null>(null); useEffect(() => { let on = true; get().then(x => on && set(x), () => undefined); return () => { on = false } }, []); return v }   // eslint-disable-line react-hooks/exhaustive-deps
 
 export const CONDITIONS: Record<string, [string, string]> = {
+  'faerie-fire': ['Faerie Fire', 'Outlined in light: attacks against you have Advantage, and you can’t benefit from being Invisible.'],
+  'guiding-bolt': ['Guiding Bolt', 'The next attack against you has Advantage.'],
+  bane: ['Bane', 'Take a d4 off your attack rolls and saving throws.'],
   concentrating: ['Concentrating', 'Holding a spell. Taking damage means a Constitution save: DC 10, or half the damage if that is higher. Being Incapacitated ends it.'],
   blinded: ['Blinded', 'You can’t see. Your attacks have Disadvantage, and attacks against you have Advantage.'],
   charmed: ['Charmed', 'You can’t attack or harm the charmer, who has Advantage on social checks with you.'],
@@ -98,7 +101,7 @@ export const CONDITIONS: Record<string, [string, string]> = {
   stunned: ['Stunned', 'Incapacitated. You fail Strength and Dexterity saves, and attacks against you have Advantage.'],
   unconscious: ['Unconscious', 'Incapacitated and Prone, and you drop what you hold. Attacks against you have Advantage, and hits from within 5 feet are critical.'],
 }
-export const condName = (c: string) => CONDITIONS[c]?.[0] ?? c
+export const condName = (c: string) => CONDITIONS[c.split(':')[0]]?.[0] ?? c
 export function Conditions({ list, set }: { list: string[]; set: (l: string[]) => void }) {
   const [now, setNow] = useState(list), flip = (c: string) => { const n = now.includes(c) ? now.filter(x => x !== c) : [...now, c]; setNow(n); set(n) }
   return <ul className="opts">{Object.entries(CONDITIONS).map(([id, [n, t]]) => <li key={id} className={'opt' + (now.includes(id) ? ' on' : '')}><button className="opt-main" aria-pressed={now.includes(id)} onClick={() => flip(id)}><span className="box" /><span className="opt-text"><span className="opt-name">{n}</span><span>{t}</span></span></button></li>)}</ul>

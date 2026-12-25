@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Rules } from '../ui/bits'
 import { SPELL, WEAPON } from '../rules/data'
 import { abilities, mod, prof, sign, type Attack, type Held as Feature } from '../rules/engine'
+import { friends as allies } from './aim'
 import { BASICS, type Basic } from './basics'
 import { boost, spendBoons, type Boon } from './boons'
 import { checks } from './checks'
@@ -68,7 +69,7 @@ function One({ at, k, m, me, c, s, turn, mine, use, set, tell, insp, given, clos
     return <><h3>{at.grab}</h3><p>The enemy makes a <b>Strength or Dexterity save, DC {dc}</b>. They pick which.</p><Rules text={hold ? 'If they fail, they are Grappled: their Speed is 0, and their attacks on anyone but you have Disadvantage. You need a free hand, and they can be at most one size bigger than you. You can drag them, at half speed.' : 'If they fail, push them 5 feet away or knock them Prone. Friends next to a Prone enemy attack it with Advantage. They can be at most one size bigger than you.'} />
       <button className="main wide" onClick={() => { tell(`tries to ${at.grab.toLowerCase()} (Strength or Dexterity save, DC ${dc}).`); set(attacked(turn, m!.per, { off: !mine })) }}>{at.grab}{m!.per > 1 ? ', in place of one attack' : ''}</button></>
   }
-  if ('drink' in at) return <><h3>{at.drink.data.name}</h3><Roller ask={{ title: at.drink.data.name, dmg: `${healing(at.drink)} healing`, extras: [], note: 'Drinking it, or giving it to someone next to you, takes a bonus action. This heals you.', apply: n => void act('hp', { by: n }) }} tell={tell} done={() => { void act('drop', { inv: at.drink.id, qty: 1, why: 'used' }); set(spent(turn, 'bonus')) }} /></>
+  if ('drink' in at) return <><h3>{at.drink.data.name}</h3><Roller ask={{ title: at.drink.data.name, dmg: `${healing(at.drink)} healing`, extras: [], note: 'Drinking it, or giving it to someone next to you, takes a bonus action.', aim: { heal: true, many: false, targets: allies(s, me.id), pre: [me.id], send: hits => { if (hits.length) void act('hit', { hits, heal: true, what: at.drink.data.name }) } } }} tell={tell} done={() => { void act('drop', { inv: at.drink.id, qty: 1, why: 'used' }); set(spent(turn, 'bonus')) }} /></>
   const b = at.basic, list = checks(c, me).filter(x => b.checks?.includes(x.id)), now = list.find(x => x.id === roll), go = () => { const t = did(turn, k, ['dodge', 'disengage', 'dash', 'hide', 'ready'].includes(b.id) ? b.id : undefined); set(b.id === 'ready' ? { ...t, ready: plan.trim().slice(0, 140) } : t) }
   if (now) { const x = boost(given, 'check', { conditions: me.conditions }); return <><h3>{b.name}: {now.title}</h3><Roller key={now.id} ask={{ title: now.title, hit: now.hit, adv: Math.min(1, now.adv + +x.adv), floor: now.floor, note: [b.id === 'hide' && '15 or higher hides you.', now.note, ...x.why].filter(Boolean).join(' '), extras: [], auto: x.auto, offer: x.offer }} insp={insp} tell={tell} done={used => { const gone = spendBoons(given, 'check', used); if (Object.keys(gone).length) void use(gone); go() }} /></> }
   const friends = s.players.filter(p => p.id !== me.id)

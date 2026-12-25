@@ -138,3 +138,5 @@ body:has(.ghost) .live-toast { opacity: .2; pointer-events: none }
 .hitdice h3 small { margin-left: 8px } .hd { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px } .hd i { width: 18px; height: 18px; transform: rotate(45deg) scale(.8); border: 2px solid var(--gilt); border-radius: 3px } .hd i.left { background: var(--act) }
 .count { display: flex; align-items: center; gap: 12px; margin: 10px 0 } .count span { flex: 1 } .count button { width: 48px; height: 48px } .count output { font: 700 26px/1 var(--num); min-width: 2ch; text-align: center }
 .cb > .bars { margin-top: 9px } .cb > .bars .hpbar { height: 7px; margin-top: 0 } .cb > .bars .tmp { margin-top: 3px; height: 5px } .cb.dead > .bars { opacity: .5 }
+.targets .ally[aria-pressed=false] { border-color: var(--sky) } .targets > .help { align-self: center; margin: 0 }
+.amounts { display: grid; gap: 8px; margin: 12px 0 } .amounts li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px } .amounts li > span { flex: 1 1 90px } .amounts input { width: 72px; min-height: 44px; text-align: center }
