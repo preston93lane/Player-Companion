@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Pop } from '../ui/bits'
 import type { Character } from '../rules/character'
 import { armorClass, className, hitPoints, initiative, skill, speciesName, speed, subName } from '../rules/engine'
 import { useTable } from './api'
 import { setArea } from './aim'
 import { equipped } from './items'
 import { Play } from './Play'
+import { ConSave, conSaves, shieldAC } from './powers'
 import { Bag } from './Bag'
 import { Mine } from './Mine'
 import { Toast, useSheet } from './parts'
@@ -12,15 +14,19 @@ import type { Held, Player } from './types'
 
 /** The character as they are right now: what they chose, wearing what is equipped in their bag. */
 export const dressed = (c: Character, bag: Held[]): Character => ({ ...c, gear: { ...c.gear, equipped: equipped(bag) } })
-export const statsOf = (c: Character) => ({ name: c.name, line: `Level ${c.level} ${speciesName(c)} ${className(c).toLowerCase()}${subName(c) ? `, ${subName(c)}` : ''}`.slice(0, 90), ac: armorClass(c).value, max_hp: hitPoints(c).value, init_bonus: initiative(c).value, pp: 10 + skill(c, 'perception').value, speed: speed(c).value })
+export const statsOf = (c: Character, plusAC = 0) => ({ name: c.name, line: `Level ${c.level} ${speciesName(c)} ${className(c).toLowerCase()}${subName(c) ? `, ${subName(c)}` : ''}`.slice(0, 90), ac: armorClass(c).value + plusAC, max_hp: hitPoints(c).value, init_bonus: initiative(c).value, pp: 10 + skill(c, 'perception').value, speed: speed(c).value })
 
 export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>; leave: () => void }) {
   const { state, act, note, say, away } = table, s = state!, me = s.players.find(p => p.id === s.me)!, bag = useMemo(() => s.inv.filter(i => i.player === me.id), [s.inv, me.id])
   const [tab, setTab] = useState('play'), sheet = useSheet(), [bagTab, setBagTab] = useState('mine')
   const c = useMemo(() => me.sheet ? dressed(me.sheet, bag) : null, [me.sheet, bag])
   // The DM's screen shows numbers the sheet works out, so send them whenever they move.
-  const now = c && JSON.stringify(statsOf(c)), sent = useRef('')
+  const plus = shieldAC(me.used, s.fighting), now = c && JSON.stringify(statsOf(c, plus)), sent = useRef('')
   useEffect(() => { if (!now || sent.current === now) return; const t = JSON.parse(now); if ((Object.keys(t) as (keyof Player)[]).some(k => me[k] !== t[k])) { sent.current = now; void act('stats', t) } }, [now, me, act])
+  // A hit while concentrating leaves a save to roll, and it comes up by itself.
+  const due = conSaves(me), [later, setLater] = useState('')
+  useEffect(() => { if (!me.used?.conc) setLater(''); else if (!me.conditions.includes('concentrating')) void act('used', { set: { conc: null } }) }, [me.used?.conc, me.conditions, act])
+  const conc = due.length > 0 && later !== due.join() ? { title: 'Keep concentrating?', body: <ConSave key={due.join()} me={me} c={c} players={s.players} dc={due[0]} more={due.slice(1)} act={act} /> } : null
   useEffect(() => { setArea(s.area ?? null); return () => setArea(null) }, [s.area])
   // Tell the player about things that happened to them: damage, loot, their turn, a shop opening.
   const heard = useRef(s.log[0]?.id ?? 0)
@@ -31,7 +37,7 @@ export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>
   const go = (t: string) => { setTab(t); scrollTo(0, 0) }, mine = s.turn && s.foes.find(f => f.id === s.turn)?.player_id === me.id, open = s.shops.length
   return <div className="sheet table-app">
     {away && <p className="notkept" role="status">Reconnecting to the table…</p>}
-    <main>{tab === 'play' ? <Play s={s} me={me} c={c} bag={bag} act={act} show={sheet.show} close={sheet.close} toBag={() => go('bag')} toSheet={() => go('sheet')} />
+    <main>{due.length > 0 && later === due.join() && <button className="main wide" onClick={() => setLater('')}>Roll to keep concentrating (DC {due[0]})</button>}{tab === 'play' ? <Play s={s} me={me} c={c} bag={bag} act={act} show={sheet.show} close={sheet.close} toBag={() => go('bag')} toSheet={() => go('sheet')} />
       : tab === 'bag' ? <Bag s={s} me={me} c={c} bag={bag} act={act} show={sheet.show} close={sheet.close} tab={bagTab} setTab={setBagTab} />
       : <Mine me={me} c={c} bag={bag} act={act} show={sheet.show} leave={leave} campaign={s.campaign} />}</main>
     <nav className="tabs" aria-label="Main">
@@ -39,6 +45,6 @@ export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>
       <button aria-current={tab === 'bag' && bagTab !== 'shops' ? 'page' : undefined} onClick={() => { setBagTab('mine'); go('bag') }}>Bag</button>
       {open > 0 && <button aria-current={tab === 'bag' && bagTab === 'shops' ? 'page' : undefined} onClick={() => { setBagTab('shops'); go('bag') }}>{open > 1 ? 'Shops' : 'Shop'}</button>}
       <button aria-current={tab === 'sheet' ? 'page' : undefined} onClick={() => go('sheet')}>Character</button></nav>
-    {sheet.pop}<Toast note={note} close={() => say(null)} />
+    {sheet.pop}<Pop sheet={conc} close={() => setLater(due.join())} /><Toast note={note} close={() => say(null)} />
   </div>
 }

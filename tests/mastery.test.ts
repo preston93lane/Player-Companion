@@ -1,3 +1,4 @@
+import { boost, startAt } from '../src/live/boons'
 import { expect, it } from 'vitest'
 import { autofill } from '../src/rules/choices'
 import { blank } from '../src/rules/character'
@@ -24,4 +25,11 @@ it('without Nick it takes the bonus action', () => {
 })
 it('Vex lasts to the end of the next turn', () => {
   expect(vexed('2|g|Goblin', true, 3)?.name).toBe('Goblin'); expect(vexed('2|g|Goblin', true, 4)).toBeUndefined(); expect(vexed('2|g|Goblin', false, 1)).toBeUndefined()
+})
+
+it('conditions give an attack Disadvantage, and it cancels against Advantage', () => {
+  expect(startAt(boost([], 'attack', { conditions: ['poisoned'] }))).toBe(-1)
+  expect(startAt(boost([], 'attack', { conditions: ['prone'] }), true)).toBe(0)
+  expect(startAt(boost([], 'attack', { conditions: ['invisible'] }))).toBe(1)
+  expect(boost([], 'check', { conditions: ['prone'] }).dis).toBe(false)
 })

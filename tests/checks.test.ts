@@ -19,7 +19,8 @@ test('advantage and disadvantage start in the right place', () => {
 })
 test('class features that change checks', () => {
   const r = checks(make('rogue', 7), { conditions: [] }); expect(r.filter(x => x.floor).every(x => x.trained && x.kind === 'skill')).toBe(true); expect(r.some(x => x.floor === 10)).toBe(true)
-  const bard = make('bard', 5), fighter = { ...bard, classId: 'fighter' }; expect(get(bard, 'check:int').hit - get(fighter, 'check:int').hit).toBe(1)
+  const bard = make('bard', 5), fighter = { ...bard, classId: 'fighter' }; expect(get(bard, 'check:int').hit).toBe(get(fighter, 'check:int').hit)   // Jack of All Trades is for skills only
+  const untrained = checks(bard, { conditions: [] }).filter(x => x.kind === 'skill' && !x.trained); expect(untrained.length).toBeGreaterThan(0); for (const x of untrained) expect(x.hit - get(fighter, x.id).hit).toBe(1)
 })
 test('a paper sheet only knows the ability scores', () => {
   expect(get(null, 'skill:stealth', [], { dex: 16 }).hit).toBe(3); expect(get(null, 'skill:stealth').hit).toBe(0); expect(get(null, 'save:dex', [], { dex: 16 }).note).toMatch(/proficiency/)

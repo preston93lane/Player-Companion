@@ -19,6 +19,7 @@ export const dashes = (t: Turn) => t.on?.filter(x => x.startsWith('dash:')).leng
 /** What is still going on because of something this turn, as a name and what it means. */
 export function lasting(t: Turn, mine: boolean): [string, string][] {
   const has = (id: string) => t.on?.some(x => x.startsWith(id + ':')), out: [string, string][] = []
+  if (has('shield')) out.push(['Shield', '+5 Armor Class until your next turn starts, and Magic Missile can’t hurt you.'])
   if (has('dodge')) out.push(['Dodging', 'Attacks against you have Disadvantage until your next turn.'])
   if (has('disengage') && mine) out.push(['Disengaged', 'Walk away freely this turn. Nobody gets an opportunity attack.'])
   if (has('hide')) out.push(['Hiding', 'If you got 15 or more, you’re hidden until you attack, make noise or get found.'])
