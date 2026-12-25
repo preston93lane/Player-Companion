@@ -425,7 +425,8 @@ export function attacks(c: Character): Attack[] {
     let add = 0; const mine = r.from === D.classes[c.classId].name
     if (inv.includes('agonizing-blast') && got(c, 'inv:agonizing-blast')[0] === s.id) add += M('cha')
     if (mine && got(c, 'strikes')[0] === 'cantrip') add += M('wis')
-    out.push({ id: s.id, key: s.id, name: s.name, hit: s.atk ? k.hit : undefined, dc: s.save ? `${abName(s.save)} save, DC ${k.dc.value}` : undefined, dmg: `${beams ? s.dice : s.dice.replace(/^1/, String(step))}${plus(add)} ${(s.dtype[0] ?? '').toLowerCase()}`.trim(), range: spellFor(c, s.id).range, note: [beams && `${step} beams, roll to hit for each`, adept(c, s)?.line.replace(/\.$/, '')].filter(Boolean).join('. ') || undefined, low: adept(c, s)?.low })
+    if (s.id === 'magic-stone') add += k.mod
+    out.push({ id: s.id, key: s.id, name: s.name, hit: s.atk ? k.hit : undefined, dc: s.save ? `${abName(s.save)} save, DC ${k.dc.value}` : undefined, dmg: `${beams || !s.up ? s.dice : s.dice.replace(/^1/, String(step))}${plus(add)} ${(s.dtype[0] ?? '').toLowerCase()}`.trim(), range: s.id === 'magic-stone' ? '60 feet' : spellFor(c, s.id).range, note: [beams && `${step} beams, roll to hit for each`, adept(c, s)?.line.replace(/\.$/, '')].filter(Boolean).join('. ') || undefined, low: adept(c, s)?.low })
   }
   return out
 }

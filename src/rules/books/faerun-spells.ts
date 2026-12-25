@@ -1,6 +1,6 @@
 // Spells from Forgotten Realms: Heroes of Faerûn, as our own short summaries. The group "circle" versions are left out. Do not paste book text into this file.
 import type { Spell } from '../data'
-const s = (id: string, name: string, lv: number, school: string, cls: string, range: string, dur: string, comp: string, text: string, more: Partial<Spell> = {}): Spell => ({ id, name, lv, school, cls: cls.split(' '), time: 'action', react: '', range, dur, conc: false, rit: false, comp, mat: '', atk: false, save: '', dice: '', dtype: [], text, up: '', ...more })
+const s = (id: string, name: string, lv: number, school: string, cls: string, range: string, dur: string, comp: string, text: string, more: Partial<Spell> = {}): Spell => ({ book: 'Heroes of Faerûn', id, name, lv, school, cls: cls.split(' '), time: 'action', react: '', range, dur, conc: false, rit: false, comp, mat: '', atk: false, save: '', dice: '', dtype: [], text, up: '', ...more })
 const C = { conc: true }
 export const FAERUN_SPELLS: Spell[] = [
   s('spellfire-flare', 'Spellfire Flare', 1, 'evocation', 'sorcerer wizard', '60 feet', 'instantaneous', 'VS', 'Make a ranged spell attack. Half and Three-Quarters Cover don’t protect the target. A hit deals 2d10 Radiant damage.', { atk: true, dice: '2d10', dtype: ['radiant'], up: 'You throw one more blast for each slot level above 1, at the same target or others. Roll each attack separately.' }),

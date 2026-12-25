@@ -32,7 +32,7 @@ export const spellLine = (s: Spell) => {
 /** Each spell's card never changes, so it is worked out once. */
 const CARD = new Map<Spell, Opt>()
 const spellOpt = (s: Spell): Opt => { if (!CARD.has(s)) CARD.set(s, card(s)); return { ...CARD.get(s)! } }
-const card = (s: Spell): Opt => ({ id: s.id, name: s.name, tag: s.lv ? `Level ${s.lv}` : 'Cantrip', line: spellLine(s), text: s.text + (s.up ? `\n\n**With a higher slot.** ${s.up}` : '') })
+const card = (s: Spell): Opt => ({ id: s.id, name: s.name, tag: s.lv ? `Level ${s.lv}` : 'Cantrip', line: spellLine(s), book: s.book, text: s.text + (s.up ? `\n\n**With a higher slot.** ${s.up}` : '') })
 
 export function choices(c: Character): Choice[] {
   const out: Choice[] = []

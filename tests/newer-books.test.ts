@@ -4,12 +4,13 @@ import { blank, type Character } from '../src/rules/character'
 import { autofill, choices, got, prune, status } from '../src/rules/choices'
 import { BACKGROUND, D, FEAT, SPELL, TRAIT } from '../src/rules/data'
 import { NATURAL_AC, LATER, NATURAL, OLDER_SPECIES, SAVE_HELP, TRAIT_USES } from '../src/rules/books/older-species'
-import { abilities, armorClass, attacks, features, initiative, languages, readySpells, resources, save, skill, speed } from '../src/rules/engine'
+import { abilities, armorClass, attacks, features, initiative, languages, mod, readySpells, resources, save, skill, speed } from '../src/rules/engine'
 import { BG_LINE, BG_PACKS, CLASS, FEAT_LINE, SKILLS, SPECIES_LINE } from '../src/rules/meta'
 import { ARMOR, WEAPON } from '../src/rules/data'
 import { BOOK_FEATS, BOOK_FEAT_ASK, FEAT_KIT, MARKS } from '../src/rules/books/feats'
 import { BG_EXTRA } from '../src/rules/books/older-pasts'
 import { FAERUN_SPELLS } from '../src/rules/books/faerun-spells'
+import { OLDER_SPELLS } from '../src/rules/books/older-spells'
 
 const make = (classId: string, level: number, over: Partial<Character> = {}): Character => autofill({ ...blank(), id: 't', name: 'T', classId, level, species: 'human', background: 'sage', ...over } as Character)
 const settled = (c: Character) => { expect(choices(c).filter(q => status(c, q) === 'todo').map(q => q.key)).toEqual([]); expect(prune(c).picks).toEqual(c.picks); expect(readySpells(c).every(s => s.ab && SPELL.has(s.id))).toBe(true); const r = resources(c).map(x => x.name); expect(new Set(r).size).toBe(r.length) }
@@ -51,6 +52,22 @@ it('dragonmarks', () => {
   expect(resources(c).some(r => r.name === 'Dragonmark slot (level 4)')).toBe(true)
   expect(choices(c).find(q => q.key === 'asi:8')!.opts.find(o => o.id === 'mark-of-storm')!.off).toBe('You already have a dragonmark')
   expect(choices(make('fighter', 4)).find(q => q.key === 'asi:4')!.opts.find(o => o.id === 'greater-mark-of-storm')!.off).toBe('Needs Mark of Storm')
+})
+it('spells from the older books look like the others', () => {
+  const rest = D.spells.filter(s => !OLDER_SPELLS.includes(s)), of = (k: 'time' | 'school') => new Set(rest.map(s => s[k])), dtypes = new Set(rest.flatMap(s => s.dtype)), saves = new Set(rest.map(s => s.save))
+  expect(OLDER_SPELLS.length).toBe(128)
+  for (const s of OLDER_SPELLS) {
+    expect(of('time').has(s.time), s.id).toBe(true); expect(of('school').has(s.school), s.id).toBe(true); expect(saves.has(s.save), s.id).toBe(true); expect(s.dtype.every(t => dtypes.has(t)), s.id).toBe(true); expect(s.cls.every(x => CLASS[x]), s.id).toBe(true)
+    expect(/^(instantaneous|special|until dispelled|\d+ (round|minute|hour|day)s?)$/.test(s.dur), `${s.id} ${s.dur}`).toBe(true); expect(/^(Self|Touch|Sight|[\d,]+ (feet|miles?))$/.test(s.range), `${s.id} ${s.range}`).toBe(true)
+    expect(/^V?S?M?$/.test(s.comp) && s.comp.includes('M') === !!s.mat, s.id).toBe(true); expect(s.time === 'reaction', s.id).toBe(!!s.react); expect(/[\u2014\u2192]/.test(s.text + s.up), s.id).toBe(false)
+    expect(s.book, s.id).toBeTruthy(); if (s.conc) expect(s.dur, s.id).not.toBe('instantaneous')
+  }
+})
+it('magic stones never grow, but other cantrips do', () => {
+  const c = make('druid', 5), key = choices(c).find(q => q.kind === 'spells' && q.opts.some(o => o.id === 'magic-stone'))!.key
+  c.picks[key] = ['magic-stone', 'primal-savagery', ...c.picks[key].slice(2)]
+  const by = (id: string) => attacks(c).find(a => a.id === id)!, wis = mod(abilities(c).wis.value)
+  expect(by('magic-stone')).toMatchObject({ dmg: `1d6 + ${wis} bludgeoning`, range: '60 feet' }); expect(by('primal-savagery').dmg).toBe('2d10 acid')
 })
 it('Heroes of Faerûn spells look like the others', () => {
   const times = new Set(D.spells.filter(s => !FAERUN_SPELLS.includes(s)).map(s => s.time)), schools = new Set(D.spells.map(s => s.school)), durs = new Set(D.spells.filter(s => !FAERUN_SPELLS.includes(s)).map(s => s.dur))
