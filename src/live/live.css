@@ -140,3 +140,4 @@ body:has(.ghost) .live-toast { opacity: .2; pointer-events: none }
 .cb > .bars { margin-top: 9px } .cb > .bars .hpbar { height: 7px; margin-top: 0 } .cb > .bars .tmp { margin-top: 3px; height: 5px } .cb.dead > .bars { opacity: .5 }
 .targets .ally[aria-pressed=false] { border-color: var(--sky) } .targets > .help { align-self: center; margin: 0 }
 .amounts { display: grid; gap: 8px; margin: 12px 0 } .amounts li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px } .amounts li > span { flex: 1 1 90px } .amounts input { width: 72px; min-height: 44px; text-align: center }
+.after > button { margin-top: 8px } button.main small { display: block; color: inherit; opacity: .8 }

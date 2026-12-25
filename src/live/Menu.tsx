@@ -3,6 +3,7 @@ import { Rules } from '../ui/bits'
 import { SPELL, WEAPON } from '../rules/data'
 import { abilities, hasFeat, mod, prof, sign, type Attack, type Held as Feature } from '../rules/engine'
 import { friends as allies } from './aim'
+import { owed } from './mastery'
 import { BASICS, type Basic } from './basics'
 import { boost, spendBoons, type Boon } from './boons'
 import { checks } from './checks'
@@ -38,7 +39,9 @@ export function Menu(p: P) {
   const powers = own.filter(has).map(y => { const left = m!.leftOf(y); return <Row key={y.id} name={y.name} tag={left !== undefined && `${left} left`} go={open(() => y.maneuver ? m!.maneuver(y) : m!.feature(y))} /> })
   const drinks = k === 'bonus' ? bag.filter(healing).map(h => <Row key={h.id} name={`Drink ${h.data.name}`} tag={h.qty > 1 && `${h.qty} left`} go={() => setAt({ drink: h })} />) : []
   const casts = m ? spells.filter(m.castable).map(r => { const x = SPELL.get(r.id)!; return <Row key={r.id} name={x.name} tag={!x.lv || r.free === 'will' || typeof r.free === 'number' && m.n(`res:Free ${x.name}`) < r.free ? 'Free' : `Lv ${x.lv}`} go={open(() => m.cast(r.id, r.from, r.ab, r.free))} /> }) : []
-  const second = k === 'bonus' && light.length > 1 ? light.map(a => attack(a, 'offhand')) : []
+  // With Nick the extra attack belongs to the action, so it is not offered as a bonus action.
+  const nick = arms.filter(isLight).length > 1 && arms.some(a => a.mastery === 'Nick'), owing = m && c && mine ? owed(c, m.list, turn) : []
+  const second = k === 'bonus' && light.length > 1 && !nick ? light.map(a => attack(a, 'offhand')) : []
   return <div className="menu">
     {stuck && <p className="reason">You can’t do any of this while {stuck}.</p>}
     {turn[k] ? <div className="state"><span>{more && k === 'action' ? <><b>{more} more {more === 1 ? 'attack' : 'attacks'}</b> with this action</> : k === 'reaction' ? 'Used until your next turn' : 'Used this turn'}</span><button className="link" onClick={() => set(undo(turn, k))}>Take it back</button></div>
@@ -48,6 +51,8 @@ export function Menu(p: P) {
     {k === 'action' && <Group title="Attack">{m ? [...m.list.map(a => attack(a)), <Row key="g" name="Grapple" hint="Hold an enemy in place" go={() => setAt({ grab: 'Grapple' })} />, <Row key="s" name="Shove" hint="Push back or knock down" go={() => setAt({ grab: 'Shove' })} />] : [<Row key="a" name="Attack" hint="With a weapon or your fists" go={() => setAt('attack')} />]}</Group>}
     <Group title="Your abilities">{[...powers, ...(k === 'bonus' && cunning ? basics(QUICK.map(id => BASICS.find(b => b.id === id)!)) : [])]}</Group>
     <Group title="Second weapon">{second}</Group>
+    {k === 'action' && <Group title="Still to make with this action">{owing.filter(x => x.nick).map(x => attack(x.a))}</Group>}
+    {k === 'bonus' && nick && <p className="help">Because of Nick, your second weapon attack is part of your Attack action. Your bonus action is free for something else.</p>}
     {k === 'action' && <Group title="Anyone can do these">{basics(BASICS)}</Group>}
     <Group title="Spells">{casts}</Group><Group title="From your bag">{drinks}</Group>
     {k === 'bonus' && !powers.length && !cunning && !casts.length && !drinks.length && !second.length && <p>{NONE.bonus}</p>}
