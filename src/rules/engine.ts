@@ -4,6 +4,7 @@ import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, METAMAGIC, SPECIES, SPELL, TRAI
 import type { Character, Worn } from './character'
 import { MANEUVER, superiority } from './battle-master'
 import { GLAMOUR_SPELLS } from './glamour'
+import { BG_MAGIC } from './origins'
 
 export type Why = { label: string; n: number }
 export type Scored = { value: number; why: Why[]; note?: string }
@@ -51,7 +52,7 @@ export function traitList(c: Character): Trait[] {
 export type FeatHeld = { id: string; key: string; level: number; list?: string }
 export function featList(c: Character, except = ''): FeatHeld[] {
   const out: FeatHeld[] = [], bg = BACKGROUND.get(c.background)
-  if (bg) out.push({ id: bg.feat, key: 'bg:feat', level: 1, list: { acolyte: 'cleric', sage: 'wizard' }[bg.id] })
+  if (bg) out.push({ id: bg.feat, key: 'bg:feat', level: 1, list: BG_MAGIC[bg.id] })
   for (const k of Object.keys(c.picks)) if (/^(bg:feat|sp:feat|asi:\d+|style:\d+|inv:lessons)$/.test(k) && k !== except && got(c, k)[0]) out.push({ id: got(c, k)[0], key: k, level: +(k.match(/\d+/)?.[0] ?? 1), list: got(c, k + ':list')[0] })
   return out
 }
@@ -96,8 +97,8 @@ export function alwaysReady(c: Character): Ready[] {
   for (const id of got(c, 'discoveries')) out.push({ id, from: 'Magical Discoveries', ab: cast })
   const spAb = got(c, 'lineage:ab')[0] as Ab
   for (const t of traitList(c)) {
-    const id = t.id.startsWith('lineage-spell-') ? t.id.slice(14) : ({ 'high-elf-cantrip-versatility': 'prestidigitation', 'gnomish-lineage-forest-gnome': 'speak-with-animals', 'gnomish-lineage-rock-gnome': 'prestidigitation', 'otherworldly-presence': 'thaumaturgy' } as Record<string, string>)[t.id]
-    if (id && SPELL.has(id)) out.push({ id, from: SPECIES.get(c.species)?.name ?? (c.own.species || 'Species'), ab: spAb ?? cast ?? 'cha', free: SPELL.get(id)!.lv ? (t.id === 'gnomish-lineage-forest-gnome' ? prof(c.level) : 1) : undefined })
+    const id = t.id.startsWith('lineage-spell-') ? t.id.slice(14) : ({ 'high-elf-cantrip-versatility': 'prestidigitation', 'gnomish-lineage-forest-gnome': 'speak-with-animals', 'gnomish-lineage-rock-gnome': 'prestidigitation', 'otherworldly-presence': 'thaumaturgy', 'light-bearer': 'light' } as Record<string, string>)[t.id]
+    if (id && SPELL.has(id)) out.push({ id, from: SPECIES.get(c.species)?.name ?? (c.own.species || 'Species'), ab: t.id === 'light-bearer' ? 'cha' : spAb ?? cast ?? 'cha', free: SPELL.get(id)!.lv ? (t.id === 'gnomish-lineage-forest-gnome' ? prof(c.level) : 1) : undefined })
   }
   for (const f of featList(c).filter(f => f.id === 'magic-initiate')) {
     const ab = got(c, f.key + ':ab')[0] as Ab
@@ -381,6 +382,8 @@ export function resources(c: Character): Resource[] {
   if (t.has('draconic-flight') && L >= 5) add('Draconic Flight', 1, LONG, 'Bonus action: fly for 10 minutes.')
   for (const id of t) if (id.startsWith('giant-ancestry-')) add(TRAIT.get(id)!.name.replace(/^.*: /, ''), p, LONG, TRAIT.get(id)!.text)
   if (t.has('large-form') && L >= 5) add('Large Form', 1, LONG, 'Bonus action: become Large for 10 minutes.')
+  if (t.has('healing-hands')) add('Healing Hands', 1, LONG, `Action: touch someone to heal them ${p}d4.`)
+  if (t.has('celestial-revelation')) add('Celestial Revelation', 1, LONG, 'Bonus action: change for 1 minute, with wings, light or dread.')
   if (t.has('stonecunning')) add('Stonecunning', p, LONG, 'Bonus action: feel creatures through stone for 10 minutes.')
   if (t.has('adrenaline-rush')) add('Adrenaline Rush', p, SHORT, `Bonus action: Dash and gain ${p} temporary hit points.`)
   if (t.has('relentless-endurance')) add('Relentless Endurance', 1, LONG, 'Drop to 1 HP instead of 0.')

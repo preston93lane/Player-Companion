@@ -4,6 +4,7 @@ import { BATTLE_MASTER, BATTLE_MASTER_GIST } from './battle-master'
 import { GLAMOUR, GLAMOUR_GIST } from './glamour'
 import { MORE_SPELLS } from './more-spells'
 import { MORE_FEATS } from './more-feats'
+import { MORE_BACKGROUNDS, MORE_SPECIES } from './origins'
 export type Feature = { id: string; name: string; levels: number[]; text: string }
 export type Row = { cantrips: number; prepared: number; slots: number[]; res: Record<string, number> }
 export type ClassData = { name: string; die: number; saves: Ab[]; table: Row[]; features: Feature[]; subclass: { id: string; name: string; text: string; features: Feature[] } }
@@ -16,6 +17,9 @@ export type Weapon = { id: string; name: string; martial: boolean; ranged: boole
 export type Armor = { id: string; name: string; kind: string; base: number; str: number }
 export type Pick = { id: string; name: string; text: string; level?: number; needs?: string; pre?: string; cost?: string }
 export const D = raw as unknown as { classes: Record<string, ClassData>; invocations: Pick[]; metamagic: Pick[]; spells: Spell[]; species: Species[]; backgrounds: Background[]; feats: Feat[]; weapons: Weapon[]; armor: Armor[]; masteries: Record<string, string> }
+const sorted = <T extends { name: string }>(l: T[]) => l.sort((a, b) => a.name.localeCompare(b.name))
+D.backgrounds = sorted([...D.backgrounds, ...MORE_BACKGROUNDS])
+D.species = sorted([...D.species, ...MORE_SPECIES])
 D.feats = [...D.feats, ...MORE_FEATS]
 D.spells = [...D.spells, ...MORE_SPELLS].sort((a, b) => a.name.localeCompare(b.name))
 const index = <T extends { id: string }>(l: T[]) => new Map(l.map(x => [x.id, x]))

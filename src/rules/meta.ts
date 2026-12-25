@@ -1,4 +1,5 @@
 import { MORE_FEAT_LINE } from './more-feats'
+import { MORE_BG_LINE, MORE_BG_PACKS, MORE_SPECIES_LINE } from './origins'
 // What the SRD tables don't say in a usable form: training, starter gear, and our own advice.
 export type Ab = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
 export const ABILITIES: { id: Ab; name: string; use: string }[] = [
@@ -80,15 +81,18 @@ export const CLASS: Record<string, ClassMeta> = {
     packs: [{ name: 'Daggers, staff and spellbook', ids: w('dagger quarterstaff'), also: "2 daggers, robe, spellbook, scholar's pack", gp: 5 }, { name: 'Just the gold', ids: [], also: '', gp: 55 }] },
 }
 export const BG_PACKS: Record<string, Pack> = {
+  ...MORE_BG_PACKS,
   acolyte: { name: '', ids: [], also: "calligrapher's supplies, prayer book, holy symbol, parchment, robe", gp: 8 },
   criminal: { name: '', ids: ['dagger'], also: "2 daggers, thieves' tools, crowbar, 2 pouches, traveler's clothes", gp: 16 },
   sage: { name: '', ids: ['quarterstaff'], also: "calligrapher's supplies, history book, parchment, robe", gp: 8 },
   soldier: { name: '', ids: ['spear', 'shortbow'], also: "20 arrows, gaming set, healer's kit, quiver, traveler's clothes", gp: 14 },
 }
 export const BG_LINE: Record<string, string> = {
+  ...MORE_BG_LINE,
   acolyte: 'You served in a temple.', criminal: 'You made a living outside the law.', sage: 'You spent years among books.', soldier: 'You were trained for war.',
 }
 export const SPECIES_LINE: Record<string, string> = {
+  ...MORE_SPECIES_LINE,
   dragonborn: 'Breathe fire, lightning or worse, and later sprout wings.', dwarf: 'Extra hit points, resists poison, senses through stone.',
   elf: 'Hard to charm, sharp senses, and a few spells for free.', gnome: 'Shrugs off mental magic, with a little magic of its own.',
   goliath: "Fast and big, with a giant's gift to use in fights.", halfling: 'Rerolls every 1 on a d20, and slips past bigger folk.',

@@ -3,6 +3,7 @@ import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, SPECIES, SPELL, WEAPON, SUB_GIS
 import type { Character } from './character'
 import { GOOD_MANEUVERS, MANEUVERS, NEW_MANEUVERS, USE_LINE } from './battle-master'
 import { FEAT_ASK } from './more-feats'
+import { BG_MAGIC } from './origins'
 import { TRAINS, abilities, canUseArmor, canUseWeapon, expertSet, featList, knownSpells, prof, save, skillSet, spellbook, tidyGear, type Scored } from './engine'
 
 export type Opt = { id: string; name: string; line?: string; text?: string; off?: string; tag?: string }
@@ -157,7 +158,8 @@ export function choices(c: Character): Choice[] {
     if (!bg) {
       skills('bg:skills', 1, 'Skills from your background', 'Two skills your past taught you.', 2, Object.keys(SKILLS), ['perception', 'insight', 'stealth'])
       feat('bg:feat', 1, 'Feat from your background', 'Every background comes with one starting feat.', ['origin'], ['alert', 'skilled'])
-    } else featExtras('bg:feat', 1, bg.feat, bg.id === 'acolyte' ? 'cleric' : bg.id === 'sage' ? 'wizard' : undefined)
+    } else featExtras('bg:feat', 1, bg.feat, BG_MAGIC[bg.id])
+    if (bg && !bg.tool) { const plays = bg.id === 'entertainer', l = plays ? INSTRUMENTS : ARTISAN; add({ key: 'bg:tools', lv: 1, title: plays ? 'Your instrument' : 'Your craft', help: `From being ${/^[AEIOU]/.test(bg.name) ? 'an' : 'a'} ${bg.name.toLowerCase()}.`, rec: [l.find(n => /^(Lute|Smith)/.test(n))!], opts: l.map(n => ({ id: n, name: n })) }) }
     bump('boost', 1, 'Background boost', `Three points from being ${bg ? /^[AEIOU]/.test(bg.name) ? 'an ' + bg.name.toLowerCase() : 'a ' + bg.name.toLowerCase() : 'who you were'}: 2 and 1, or 1 to each of three.`, 3, from, 2, 20)
   }
   if (sp?.lineages.length) add({ key: 'lineage', lv: 1, title: { elf: 'Which elven lineage?', gnome: 'Forest or rock gnome?', goliath: "Which giant's gift?", tiefling: 'Which legacy?', dragonborn: 'Which dragon?' }[sp.id] ?? 'Which kind?', help: 'This sets a few of your species traits.',
