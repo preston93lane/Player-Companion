@@ -37,9 +37,11 @@ export type Foe = {
 }
 export type LogLine = { id: number; at: string; player: string | null; kind: string; text: string }
 export type Saved = { id: string; name: string; foes: Partial<Foe>[] }
+/** The area attack lying on the 3D map this turn. who holds player ids and creature ids. */
+export type Area = { id: string; shape: 'circle' | 'cone' | 'line' | 'square' | 'area'; feet: number; who: string[] }
 export type State = {
   role: 'dm' | 'player'; campaign: string; selfServe: boolean; newCode?: string; topic: string; rev: number; libRev: number; me: string | null; now: string; round: number; turn: string | null; fighting: boolean
-  players: Player[]; inv: Held[]; shops: Shop[]; foes: Foe[]; log: LogLine[]; saved?: Saved[]; loot?: Record<string, LootScene>; library?: LibItem[]
+  players: Player[]; inv: Held[]; shops: Shop[]; foes: Foe[]; log: LogLine[]; area?: Area | null; map?: { on: boolean; seen: string | null }; mapKey?: string; saved?: Saved[]; loot?: Record<string, LootScene>; library?: LibItem[]
 }
 export type Line = [name: string, text: string]
 export type Monster = {

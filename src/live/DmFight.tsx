@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { areaName } from './aim'
 import { ask, int } from './Ask'
 import type { DmProps } from './Dm'
 import { srdMonsters } from './items'
@@ -52,10 +53,21 @@ export function DmFight(p: DmProps) {
       <span className="group"><select aria-label="Saved encounters" value={fight?.id ?? ''} onChange={e => setPick(e.target.value)}><option value="">Saved encounters…</option>{saved.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select><button disabled={!fight} onClick={() => fight && load(fight)}>Load</button><button onClick={save}>💾 Save</button><button className="danger" aria-label="Delete the saved encounter" disabled={!fight} onClick={del}>🗑</button></span></div>
     {s.foes.length > 0 && <div className="live-line"><button aria-pressed={s.fighting} onClick={() => void act('showfight', { on: !s.fighting })}>📱 {s.fighting ? 'Players can see this fight' : 'Players can’t see this yet'}</button><span>{waiting.length ? `Waiting for ${waiting.map(f => f.name).join(', ')} to roll initiative.` : !s.fighting ? 'Init, Sort or Next turn shows it on their phones.' : ''}</span><span className="push" />{s.turn && <button onClick={() => void act('back')}>Back a turn</button>}
       <button onClick={() => show({ title: 'End the fight?', body: <><p>Players keep their hit points.</p><div className="stack"><button className="main" onClick={() => { close(); void act('end', { clear: true }) }}>End it and clear the board</button><button className="quiet" onClick={() => { close(); void act('end') }}>End it and keep the monsters</button></div></> })}>End fight</button></div>}
+    {s.area && s.area.who.length > 0 && <div className="live-line area-line"><span>🗺 In the {areaName(s.area)} on the map: <b>{caught(s).map(t => t.name + (t.hidden ? ' (hidden)' : '')).join(', ')}</b></span><span className="push" /><button onClick={() => show({ title: `Damage in the ${areaName(s.area!)}`, body: <AreaHit list={caught(s)} go={hits => { close(); void Promise.all(hits.map(h => act('hp', { ...h.to, by: -h.by }))).then(r => r.every(Boolean) && say(`Damage applied to ${hits.length}.`)) }} /> })}>Damage them</button></div>}
     <div className="board">{s.foes.map(f => <Card key={f.id} f={f} m={block(f)} opened={opened} {...p} />)}{!s.foes.length && <p className="help">Board is empty. Add a monster, a player, or load a saved encounter.</p>}</div>
   </>
 }
 const who = (s: State, f: Foe) => s.players.find(x => x.id === f.player_id)
+/** Everyone in the area on the 3D map, hidden creatures too. */
+type Caught = { id: string; name: string; hidden: boolean; to: { player: string } | { foe: string } }
+const caught = (s: State): Caught[] => (s.area?.who ?? []).flatMap((id): Caught[] => { const x = s.players.find(p => p.id === id), f = s.foes.find(y => y.id === id); return x ? [{ id, name: x.name, hidden: false, to: { player: id } }] : f ? [{ id, name: f.name, hidden: !!f.hidden, to: { foe: id } }] : [] })
+/** One amount for everyone, then full, half or none for each. Nothing happens until the last button. */
+function AreaHit({ list, go }: { list: Caught[]; go: (hits: { to: Caught['to']; by: number }[]) => void }) {
+  const [t, setT] = useState(''), [own, setOwn] = useState<Record<string, string>>({}), n = (v: string) => v.replace(/\D/g, '').slice(0, 3), by = (id: string) => own[id] ?? t, hits = list.map(x => ({ to: x.to, by: +by(x.id) || 0 })).filter(h => h.by > 0)
+  return <><label className="field">Full damage<input autoFocus inputMode="numeric" value={t} onChange={e => { setT(n(e.target.value)); setOwn({}) }} /></label>
+    <ul className="amounts">{list.map(x => <li key={x.id}><span>{x.name}{x.hidden && ' (hidden)'}</span><input inputMode="numeric" aria-label={`Amount for ${x.name}`} value={by(x.id)} onChange={e => setOwn({ ...own, [x.id]: n(e.target.value) })} /><button className="filter" disabled={!t} onClick={() => setOwn({ ...own, [x.id]: String(Math.floor(+t / 2)) })}>Half</button><button className="filter" onClick={() => setOwn({ ...own, [x.id]: '0' })}>None</button></li>)}</ul>
+    <button className="main wide" disabled={!hits.length} onClick={() => go(hits)}>Apply the damage</button></>
+}
 /** Search as you type, tap a name to choose it, then + Monster. Enter adds the best match. */
 function Picker({ list, busy, add, say }: { list: Monster[]; busy: boolean; add: (m: Monster) => void; say: (t: string) => void }) {
   const [q, setQ] = useState(''), [on, setOn] = useState(false), [pick, setPick] = useState<Monster | null>(null), box = useRef<HTMLDivElement>(null)
