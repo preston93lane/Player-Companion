@@ -9,7 +9,7 @@ import { MANEUVER, superiority } from '../rules/battle-master'
 import { ManeuverSave, maneuverUse, spellNumbers } from '../ui/SheetView'
 import { Gear } from './Bag'
 import { CheckPad } from './Check'
-import { Bar, Conditions, Pips, Section, Star, condName } from './parts'
+import { Bar, Conditions, Pips, Section, Star, condName, useMinimized } from './parts'
 import { Paper } from './Paper'
 import { readDice, Roller, type Extra } from './Roller'
 import { Menu, SLOT, type Slot } from './Menu'
@@ -67,7 +67,7 @@ function Fight({ s, me, act, show, close, foe, mine, turn, move, pick }: Props &
   if (foe.init === null) return <Section title="Roll initiative" className="now"><p>Roll a d20. The app adds your {sign(me.init_bonus ?? 0)}.</p><form className="throw" onSubmit={e => { e.preventDefault(); if (+t) void act('init', { total: +t + (me.init_bonus ?? 0) }) }}>
     <button type="button" className="main" onClick={() => void act('init', { total: 1 + Math.floor(Math.random() * 20) + (me.init_bonus ?? 0) })}>Roll for me</button><label>or type your d20<input inputMode="numeric" placeholder="1–20" value={t} onChange={e => setT(e.target.value.replace(/\D/g, '').slice(0, 2) && String(Math.min(20, +e.target.value.replace(/\D/g, '').slice(0, 2))))} /></label>{+t > 0 && <button className="main">Use {+t + (me.init_bonus ?? 0)}</button>}</form></Section>
   const Tile = ({ k, n }: { k: Slot; n: string }) => <button className={'eco' + (turn[k] ? ' spent' : '')} aria-haspopup="dialog" aria-label={`${SLOT[k]}: ${turn[k] ? 'used' : 'not used yet'}. See your choices.`} onClick={() => pick(k)}><b>{n}</b><small>{turn[k] ? 'Used' : 'Choose'}</small></button>
-  return <Section title={mine ? 'Your turn' : !s.turn ? 'Waiting to start' : wait === 1 ? 'You are next' : `${wait} turns until yours`} side={<span className="help">Round {s.round}</span>} className={mine ? 'now' : ''}>
+  return <Section title={mine ? 'Your turn' : !s.turn ? 'Waiting to start' : wait === 1 ? 'You are next' : `${wait} turns until yours`} side={<span className="help">Round {s.round}</span>} className={mine ? 'now' : ''} keep={mine ? undefined : 'fight'}>
     <ol className="order">{s.foes.map(f => <li key={f.id} className={(f.id === s.turn ? 'on' : '') + (f.state === 'down' ? ' down' : '')} aria-current={f.id === s.turn ? 'true' : undefined}><b>{f.player_id === me.id ? 'You' : f.name}</b>{(f.state && f.state !== 'fresh' || f.conditions.length > 0) && <small>{[f.state !== 'fresh' && HEALTH[f.state ?? ''], ...f.conditions.map(condName)].filter(Boolean).join(', ')}</small>}</li>)}</ol>
     <div className="economy"><Tile k="action" n="Action" /><Tile k="bonus" n="Bonus" /><Tile k="reaction" n="Reaction" />
       <div className={'eco move' + (left <= 0 ? ' spent' : '')}><b>{left} ft</b><small>Movement</small><span><button aria-label="Move 5 feet" disabled={left <= 0} onClick={() => move((turn.move ?? 0) + 5)}>−5</button><button aria-label="Take back 5 feet" disabled={!turn.move} onClick={() => move((turn.move ?? 0) - 5)}>+5</button></span></div></div>
@@ -141,25 +141,27 @@ function Doing({ s, c, bag, act, show, used, use, off, toBag, m, opened, flip }:
   const WHEN: [When, string][] = [['action', 'Actions'], ['bonus', 'Bonus actions'], ['reaction', 'Reactions'], ['always', 'Always on, or part of something else']]
   const spells = (w: When) => m.spells(w).filter(r => !q || SPELL.get(r.id)!.name.toLowerCase().includes(q))
   return <>
-    <Fold title="Attacks" why={noAttack} open={opened.includes('attacks')} flip={() => flip('attacks')} panel>{fight && off ? <p className="help">It isn’t your turn, so an attack now uses your reaction.</p> : more > 0 && <p className="next"><b>{more} more {more === 1 ? 'attack' : 'attacks'}</b> with this action</p>}<Gear bag={bag} act={act} c={c} /><ul className="cards">{list.map(a => <li key={a.key}><button className="card split" onClick={() => swing(a)}><b className="card-name">{a.name}</b><span className="chips"><span className="strong">{a.dmg}</span><span>{a.range}</span>{a.mastery && <span>{a.mastery}</span>}</span><strong className={a.hit ? '' : 'dc'}>{a.hit ? sign(a.hit.value) : a.dc!.replace(/^(\w{3})\w* save, /, '$1 ')}</strong></button></li>)}</ul>
+    <Fold title="Attacks" why={noAttack} open={opened.includes('attacks')} flip={() => flip('attacks')} keep="attacks" panel>{fight && off ? <p className="help">It isn’t your turn, so an attack now uses your reaction.</p> : more > 0 && <p className="next"><b>{more} more {more === 1 ? 'attack' : 'attacks'}</b> with this action</p>}<Gear bag={bag} act={act} c={c} /><ul className="cards">{list.map(a => <li key={a.key}><button className="card split" onClick={() => swing(a)}><b className="card-name">{a.name}</b><span className="chips"><span className="strong">{a.dmg}</span><span>{a.range}</span>{a.mastery && <span>{a.mastery}</span>}</span><strong className={a.hit ? '' : 'dc'}>{a.hit ? sign(a.hit.value) : a.dc!.replace(/^(\w{3})\w* save, /, '$1 ')}</strong></button></li>)}</ul>
       {!bag.some(h => WEAPON.has(h.data.base ?? '')) && <p className="help">Weapons in your bag show up here. <button className="link" onClick={toBag}>Open your bag</button></p>}</Fold>
-    {(sl.length > 0 || res.length > 0) && <Section title="What you have left"><ul className="rows">
+    {(sl.length > 0 || res.length > 0) && <Section title="What you have left" keep="left"><ul className="rows">
       {sl.map(x => <li key={x.lv} className="res"><span><b>Level {x.lv} slots</b></span><Pips label={`level ${x.lv} slot`} max={x.n} used={Math.min(x.n, n(`slot:${x.lv}`))} set={v => use({ [`slot:${x.lv}`]: v || null })} /></li>)}
       {res.map(r => <li key={r.name} className="res"><span><b>{r.name}</b><small>{r.what}</small></span><Pips label={r.name} max={r.max} used={Math.min(r.max, n('res:' + r.name))} set={v => use({ ['res:' + r.name]: v || null })} /></li>)}</ul></Section>}
-    {dice && maneuvers(c).length > 0 && <Section title="Maneuvers"><p className="help">Each one costs a superiority die. The ones that go on a hit are also one tap away when you attack.</p><div className="callouts"><ManeuverSave c={c} show={show} /></div>
+    {dice && maneuvers(c).length > 0 && <Section title="Maneuvers" keep="maneuvers"><p className="help">Each one costs a superiority die. The ones that go on a hit are also one tap away when you attack.</p><div className="callouts"><ManeuverSave c={c} show={show} /></div>
       <ul className="cards">{f.filter(y => y.maneuver).map(y => <li key={y.id}><button className={'card' + (gone(y.when) ? ' gone' : '')} onClick={() => maneuver(y)}><b className="card-name">{y.name}</b><small>{y.line}</small><span className="chips"><span>{gone(y.when) || maneuverUse(y.id)}</span></span></button></li>)}</ul></Section>}
-    <Section title="Everything you can do">{k && <div className="tiles three">{spellNumbers(c, show).map(x => <button key={x.name} className="tile" onClick={x.onClick}><b>{x.value}</b><span>{x.name}</span></button>)}</div>}
+    <Section title="Everything you can do" keep="all">{k && <div className="tiles three">{spellNumbers(c, show).map(x => <button key={x.name} className="tile" onClick={x.onClick}><b>{x.value}</b><span>{x.name}</span></button>)}</div>}
       <input type="search" aria-label="Search your powers and spells" placeholder="Search your powers and spells" value={find} onChange={e => setFind(e.target.value)} />
       {WHEN.map(([w, title]) => { const x = f.filter(y => y.when === w && !y.maneuver && (!q || (y.name + y.line).toLowerCase().includes(q))), y = w === 'always' ? [] : spells(w); if (!x.length && !y.length) return null
-        return <Fold key={w} title={title} why={q ? '' : gone(w)} open={opened.includes(w)} flip={() => flip(w)}><ul className="cards">{x.map(y => { const r = resOf(y.spends ?? y.name), left = r ? r.max - Math.min(r.max, n('res:' + r.name)) : 0; return <li key={y.id}><button className="card" onClick={() => feature(y)}><b className="card-name">{y.name}</b><small>{y.line}</small>{r && <span className="chips"><span className={left ? 'good' : ''}>{left} of {r.max} left</span></span>}</button></li> })}
+        return <Fold key={w} title={title} why={q ? '' : gone(w)} open={opened.includes(w)} flip={() => flip(w)} keep={q ? undefined : 'all:' + w}><ul className="cards">{x.map(y => { const r = resOf(y.spends ?? y.name), left = r ? r.max - Math.min(r.max, n('res:' + r.name)) : 0; return <li key={y.id}><button className="card" onClick={() => feature(y)}><b className="card-name">{y.name}</b><small>{y.line}</small>{r && <span className="chips"><span className={left ? 'good' : ''}>{left} of {r.max} left</span></span>}</button></li> })}
           {y.map(r => <SpellRow key={r.id} c={c} id={r.id} ab={r.ab} free={r.free === 'will' ? 'Free at will' : typeof r.free === 'number' && n(`res:Free ${SPELL.get(r.id)!.name}`) < r.free ? 'Free cast ready' : undefined} open={() => cast(r.id, r.from, r.ab, r.free)} />)}</ul></Fold> })}</Section>
   </>
 }
-/** A part of the turn that closes to one line once it is used up. why says what used it. */
-function Fold({ title, why, open, flip, panel, children }: { title: string; why: string; open: boolean; flip: () => void; panel?: boolean; children: ReactNode }) {
+/** A part of the turn that closes to one line once it is used up. why says what used it. Until then a player can minimize it, by the name in keep. */
+function Fold({ title, why, open, flip, panel, keep, children }: { title: string; why: string; open: boolean; flip: () => void; panel?: boolean; keep?: string; children: ReactNode }) {
+  const [shut, mini] = useMinimized(keep)
   if (why && !open) return <button className={'fold' + (panel ? ' alone' : '')} aria-expanded={false} onClick={flip}><b>{title}</b><span>{why}</span><em>Show</em></button>
   const hide = why && <button className={panel ? undefined : 'link'} aria-expanded={true} onClick={flip}>Hide</button>
-  return panel ? <Section title={title} side={hide || undefined}>{children}</Section> : <div><h3 className={hide ? 'shelf' : undefined}>{title}{hide}</h3>{children}</div>
+  if (panel) return <Section title={title} side={hide || undefined} keep={hide ? undefined : keep}>{children}</Section>
+  return hide || !keep ? <div><h3 className={hide ? 'shelf' : undefined}>{title}{hide}</h3>{children}</div> : <div><h3><button className="mini" aria-expanded={!shut} onClick={mini}>{title}</button></h3>{!shut && children}</div>
 }
 /** Spend a die on one maneuver, and see what it rolled and what the enemy has to beat. */
 function UseManeuver({ c, id, left, go }: { c: Character; id: string; left: number; go: (text: string) => void }) {
@@ -171,12 +173,12 @@ function UseManeuver({ c, id, left, go }: { c: Character; id: string; left: numb
 }
 function NoSheet({ me, bag, act, show, toSheet }: Props) {
   const w = bag.filter(h => h.worn && WEAPON.has(h.data.base ?? ''))
-  return <><Paper me={me} show={show} /><Section title="Attacks and powers"><Gear bag={bag} act={act} c={null} />{w.length > 0 && <ul className="rows">{w.map(h => { const x = WEAPON.get(h.data.base!)!; return <li key={h.id} className="res"><span><b>{h.data.name}</b><small>{x.dice}{h.data.bonus ? ` + ${h.data.bonus}` : ''} {x.type.toLowerCase()} plus your modifier</small></span></li> })}</ul>}
+  return <><Paper me={me} show={show} /><Section title="Attacks and powers" keep="attacks"><Gear bag={bag} act={act} c={null} />{w.length > 0 && <ul className="rows">{w.map(h => { const x = WEAPON.get(h.data.base!)!; return <li key={h.id} className="res"><span><b>{h.data.name}</b><small>{x.dice}{h.data.bonus ? ` + ${h.data.bonus}` : ''} {x.type.toLowerCase()} plus your modifier</small></span></li> })}</ul>}
     <p>Add your character and this screen lists every attack, spell and power with your bonuses already in.</p><button className="main wide" onClick={toSheet}>Add my character</button></Section></>
 }
 function Own({ own, set }: { own: Counter[]; set: (o: Counter[]) => void }) {
   const [add, setAdd] = useState(false), [n, setN] = useState(''), [max, setMax] = useState('3'), [rest, setRest] = useState<'short' | 'long'>('long')
-  return <Section title="Your own trackers" side={<button className="more" aria-expanded={add} onClick={() => setAdd(!add)}>{add ? 'Cancel' : 'Add'}</button>}>
+  return <Section title="Your own trackers" keep="own" side={<button className="more" aria-expanded={add} onClick={() => setAdd(!add)}>{add ? 'Cancel' : 'Add'}</button>}>
     {!own.length && !add && <p className="help">For anything with limited uses from your own books or your paper sheet, such as superiority dice.</p>}
     <ul className="rows">{own.map((o, i) => <li key={o.n + i} className="res"><span><b>{o.n}</b><small>Back on a {o.rest === 'short' ? 'short or long' : 'long'} rest <button className="link" onClick={() => set(own.filter((_, j) => j !== i))}>Remove</button></small></span><Pips label={o.n} max={o.max} used={o.u} set={u => set(own.map((x, j) => j === i ? { ...x, u } : x))} /></li>)}</ul>
     {add && <form className="newown" onSubmit={e => { e.preventDefault(); if (!n.trim()) return; set([...own, { n: n.trim(), max: Math.max(1, Math.min(99, +max || 1)), u: 0, rest }]); setN(''); setAdd(false) }}><label className="field">What is it?<input value={n} onChange={e => setN(e.target.value)} placeholder="Superiority dice (d8)" /></label><label className="field">How many?<input inputMode="numeric" value={max} onChange={e => setMax(e.target.value.replace(/\D/g, ''))} /></label>
@@ -194,6 +196,6 @@ export function afterRest(used: Used, c: Character | null, long: boolean): Used 
 }
 function Rest({ me, c, act, show, close }: Pick<Props, 'me' | 'c' | 'act' | 'show' | 'close'>) {
   const go = (long: boolean) => { close(); void act('rest', { long, used: afterRest(me.used ?? {}, c, long) }) }
-  return <Section title="Rest"><div className="pair"><button className="quiet" onClick={() => show({ title: 'Short rest', body: <><p>One hour. Short-rest powers come back. You can also spend Hit Dice to heal: roll {c ? `your d${D.classes[c.classId].die}s` : 'them'}, then add the healing at the top of this screen.</p><button className="main wide" onClick={() => go(false)}>Take a short rest</button></> })}>Short rest</button>
+  return <Section title="Rest" keep="rest"><div className="pair"><button className="quiet" onClick={() => show({ title: 'Short rest', body: <><p>One hour. Short-rest powers come back. You can also spend Hit Dice to heal: roll {c ? `your d${D.classes[c.classId].die}s` : 'them'}, then add the healing at the top of this screen.</p><button className="main wide" onClick={() => go(false)}>Take a short rest</button></> })}>Short rest</button>
     <button className="quiet" onClick={() => show({ title: 'Long rest', body: <><p>Eight hours. You go back to {me.max_hp} hit points, and every slot and limited use comes back.{c?.species === 'human' && ' You also gain Heroic Inspiration.'}</p><button className="main wide" onClick={() => go(true)}>Take a long rest</button></> })}>Long rest</button></div></Section>
 }
