@@ -3,18 +3,23 @@ import type { Sheet } from '../ui/bits'
 import type { Character } from '../rules/character'
 import { WEAPON } from '../rules/data'
 import { armorClass } from '../rules/engine'
-import { canWear, coins, copyOf, isArmor, isService, isShield, isWeapon, KINDS, sellsFor, srdItems, startingGear, swapsOut } from './items'
+import { canWear, coins, copyOf, isArmor, isService, isShield, isWeapon, KINDS, sellsFor, srdItems, startingGear, swapsOut, slotOf, SLOT_NAME, type Slot } from './items'
 import { ItemChips, ItemFacts, Money, Section, itemLine, snug, tint, useFind, useLoad } from './parts'
 import { Roller } from './Roller'
+import { Doll, fill, fitsPlace, Square, useDrag } from './Doll'
 import { dressed } from './Player'
 import type { Act, Held, Item, Player, Shop, State, Stock } from './types'
 
 type Props = { s: State; me: Player; c: Character | null; bag: Held[]; act: Act; show: (s: Sheet) => void; close: () => void; tab: string; setTab: (t: string) => void }
 const count = (h: { qty: number }) => h.qty > 1 ? ` × ${h.qty}` : ''
-export const wear = (bag: Held[], h: Held, act: Act, c: Character | null, player?: string) => {
-  const off = h.worn ? [h] : swapsOut(bag, h), on = h.worn ? [] : [h], offIds = off.map(x => x.id), next = bag.map(x => offIds.includes(x.id) ? { ...x, worn: false } : x.id === h.id ? { ...x, worn: true } : x)
-  const ac = c && [bag, next].map(b => armorClass(dressed(c, b)).value), gone = off.filter(x => x !== h).map(x => x.data.name)
-  return act('wear', { player, on: on.map(x => x.id), off: offIds }, { text: [h.worn ? `${h.data.name} put away.` : `${h.data.name} equipped${gone.length ? `, ${gone.join(' and ')} put away` : ''}.`, ac && ac[0] !== ac[1] && `AC ${ac[0]} is now ${ac[1]}.`].filter(Boolean).join(' '), act: 'wear', a: { player, on: offIds, off: on.map(x => x.id) } })
+/** What equipping or putting away something would change. extra is anything else to take off, such as what was in the slot it was dropped on. */
+export const swapPlan = (bag: Held[], h: Held, c: Character | null, extra: Held[] = []) => {
+  const off = h.worn ? [h] : [...new Map([...swapsOut(bag, h), ...extra.filter(x => x.id !== h.id)].map(x => [x.id, x])).values()], on = h.worn ? [] : [h], offIds = off.map(x => x.id), next = bag.map(x => offIds.includes(x.id) ? { ...x, worn: false } : x.id === h.id ? { ...x, worn: true } : x)
+  return { off, on, offIds, ac: c && [bag, next].map(b => armorClass(dressed(c, b)).value) as [number, number] | null }
+}
+export const wear = (bag: Held[], h: Held, act: Act, c: Character | null, player?: string, extra: Held[] = []) => {
+  const { off, on, offIds, ac } = swapPlan(bag, h, c, extra), gone = off.filter(x => x !== h).map(x => x.data.name)
+  return act('wear', { player, on: on.map(x => x.id), off: offIds }, { text: [h.worn ? `${h.data.name} put away.` : `${h.data.name} equipped${gone.length ? `, ${gone.join(' and ')} put away` : ''}.`, ac && (ac[0] !== ac[1] ? `AC ${ac[0]} is now ${ac[1]}.` : (isArmor(h.data) || isShield(h.data) || h.data.ac) && `AC stays ${ac[0]}.`)].filter(Boolean).join(' '), act: 'wear', a: { player, on: offIds, off: on.map(x => x.id) } })
 }
 /** Everything that can be worn or held, one tap to swap. */
 export function Gear({ bag, act, c, player }: { bag: Held[]; act: Act; c: Character | null; player?: string }) {
@@ -29,22 +34,49 @@ export function Bag(p: Props) {
   const order = Object.keys(KINDS), at = (h: Held) => { const i = order.indexOf(h.data.kind); return i < 0 ? order.length : i }, sorted = (l: Held[]) => [...l].sort((a, b) => at(a) - at(b) || a.data.name.localeCompare(b.data.name))
   const words = q.trim().toLowerCase(), found = (h: Held) => h.data.name.toLowerCase().includes(words), on = sorted(bag.filter(h => h.worn)), rest = sorted(bag.filter(h => !h.worn && found(h)))
   const open = (h: Held) => show({ title: h.data.name, body: <One h={h} {...p} /> })
-  const squares = (l: Held[]) => <ul className="squares">{l.map(h => { const low = h.data.att && h.worn && !h.attuned; return <li key={h.id} className={'sq' + tint(h.data) + snug(h.data.name)}><button aria-label={[h.data.name, h.qty > 1 && h.qty, h.attuned && 'attuned', low && 'not attuned'].filter(Boolean).join(', ')} onClick={() => open(h)}><b>{h.data.name}</b><span>{h.attuned ? <i>Attuned</i> : low ? <i className="low">Not attuned</i> : h.note ? <i>Note</i> : null}</span>{h.qty > 1 && <em>×{h.qty}</em>}</button></li> })}</ul>
+  // Which things the player put in the off hand or on the other ring finger. The table only knows that they are worn, so this device remembers where.
+  const OFF = 'player-companion.offhand', [second, setSecond] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(OFF) ?? '[]') } catch { return [] } })
+  const side = (id: string, other: boolean) => { const l = [...second.filter(x => x !== id), ...(other ? [id] : [])].slice(-20); setSecond(l); try { localStorage.setItem(OFF, JSON.stringify(l)) } catch { /* only the memory of it is lost */ } }
+  const inSlot = (key: string) => fill(on, second).place[key]
+  // What the last change did to Armor Class, shown under the body until the next one.
+  const [was, setWas] = useState<{ name: string; from: number; to: number; dull: boolean } | null>(null)
+  const put = (h: Held, key?: string) => {
+    const there = key ? inSlot(key) : undefined, plan = swapPlan(bag, h, c, there && there.id !== h.id ? [there] : [])
+    side(h.id, key === 'off' || key === 'ring2')
+    if (h.worn && key && key !== 'bag') return     // already on, only moved to the other side
+    setWas(plan.ac ? { name: h.data.name, from: plan.ac[0], to: plan.ac[1], dull: !h.worn && dull(h) } : null)
+    void wear(bag, h, act, c, undefined, there && !h.worn ? [there] : [])
+  }
+  const { drag, lift, held } = useDrag((h, to) => { if (to === 'bag') { if (h.worn) put(h) } else if (fitsPlace(h, to)) put(h, to) })
+  const preview = (() => {
+    if (drag && drag.over && c) { const h = drag.h; if (drag.over === 'bag' && h.worn) return <Change label={`Put away ${h.data.name}`} ac={swapPlan(bag, h, c).ac!} />; if (fitsPlace(h, drag.over) && !h.worn) { const there = inSlot(drag.over); return <Change label={`Equip ${h.data.name}`} ac={swapPlan(bag, h, c, there ? [there] : []).ac!} /> } }
+    if (drag) return <p className="help">Drop it on a lit place to equip it, or on your bag to put it away.</p>
+    return was ? <><Change label={`${was.name}:`} ac={[was.from, was.to]} />{was.dull && <p className="help">Its magic does nothing until you attune to it. Tap it to attune.</p>}</> : <p className="help">Press and hold something, then drag it on or off. Tap it to see more.</p>
+  })()
+  const pickFor = (slot: Slot, key: string) => { const l = bag.filter(h => !h.worn && fitsPlace(h, key)); show({ title: SLOT_NAME[slot], body: l.length ? <ul className="rows">{l.map(h => { const ac = swapPlan(bag, h, c).ac; return <li key={h.id}><button onClick={() => { put(h, key); close() }}><span><b>{h.data.name}</b><small>{itemLine(h.data)}{ac && ac[0] !== ac[1] ? `. AC ${ac[0]} → ${ac[1]}` : ''}</small></span><strong className="tag">Equip</strong></button></li> })}</ul> : <p>Nothing in your bag goes here.</p> }) }
+  const squares = (l: Held[]) => <ul className="squares">{l.map(h => <Square key={h.id} h={h} open={open} lift={lift} />)}</ul>
   const tabs = [['mine', 'My things'], ['stash', `Party loot${stash.length ? ` (${stash.length})` : ''}`], ...(s.shops.length || tab === 'shops' ? [['shops', s.shops.length > 1 ? 'Shops' : 'Shop']] : [])]
   const kit = s.selfServe && c && !bag.length && all ? startingGear(c, all) : null
   return <>
     <section className="hero purse"><div className="who"><h1>{coins(me.cp ?? 0)}</h1><p>{me.name}’s money</p></div><div className="filters"><button className="filter" onClick={() => show({ title: 'Your money', body: <Purse {...p} /> })}>{s.selfServe ? 'Add or spend' : 'Spend or give'}</button></div></section>
     <div className={'seg' + (tabs.length === 2 ? ' two' : '')}>{tabs.map(([id, n]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{n}</button>)}</div>
     {tab === 'mine' ? <>
-      {bag.some(h => canWear(h.data)) && <Section title="Equipped" side={<span>AC {me.ac}</span>}>{on.length ? squares(on) : <p className="help">Nothing yet. Tap a weapon or armor below to equip it.</p>}</Section>}
-      <Section title="In your bag" side={s.selfServe && <button onClick={() => show({ title: 'Add an item', body: <AddItem all={all} add={(data, qty) => { void act('add', { data: copyOf(data), qty }); close() }} /> })}>Add an item</button>}>
+      <Section title="Equipped" side={<span>AC {me.ac}</span>}><Doll on={on} second={second} drag={drag} lift={lift} open={open} pick={pickFor} preview={preview}>{!c && <p className="help">Add your character to have your Armor Class change with your gear.</p>}</Doll></Section>
+      <div data-drop={drag?.h.worn ? 'bag' : undefined} className={drag?.h.worn ? 'dropbag' + (drag.over === 'bag' ? ' over' : '') : undefined}><Section title="In your bag" side={s.selfServe && <button onClick={() => show({ title: 'Add an item', body: <AddItem all={all} add={(data, qty) => { void act('add', { data: copyOf(data), qty }); close() }} /> })}>Add an item</button>}>
         {kit && kit.items.length > 0 && <><p>Your bag is empty. Want to start with your class and background kit?</p><button className="main wide" onClick={async () => { for (const i of kit.items) if (!await act('add', { data: copyOf(i.data), qty: i.qty })) return; setDress(true); if (!me.cp && kit.cp) await act('money', { by: kit.cp, why: 'starting gold' }) }}>Add my starting kit{!me.cp && kit.cp ? ` and ${coins(kit.cp)}` : ''}</button></>}
         {!bag.length && !kit && <p className="help">Nothing yet. {s.selfServe ? 'Your DM can hand you things, and you can add what is on your paper sheet.' : 'Your DM hands you things, and they show up here.'}</p>}
         {bag.length > 16 && <input type="search" aria-label="Search your bag" placeholder="Search your bag" value={q} onChange={e => setQ(e.target.value)} />}
-        {rest.length ? squares(rest) : bag.length > 0 && <p className="help">{words ? 'Nothing here has that name.' : 'Everything you own is equipped.'}</p>}</Section></>
+        {rest.length ? squares(rest) : bag.length > 0 && <p className="help">{words ? 'Nothing here has that name.' : 'Everything you own is equipped.'}</p>}</Section></div></>
     : tab === 'stash' ? <Section title="Party loot"><p className="help">What’s in the Bag of Holding. Anyone in the party can take from it.</p>{stash.length ? squares(sorted(stash)) : <p>It is empty. Open one of your things to put it here.</p>}</Section>
     : <Shops {...p} />}
+    {held}
   </>
+}
+const dull = (h: Held) => !!h.data.att && !h.attuned
+/** Armor Class before and after. */
+function Change({ label, ac: [a, b] }: { label: string; ac: [number, number] }) {
+  const d = b - a
+  return <p className={'acchange' + (d > 0 ? ' up' : d < 0 ? ' down' : '')} role="status"><span>{label}</span><b>AC {a === b ? `stays ${a}` : `${a} → ${b}`}</b>{d !== 0 && <em>{d > 0 ? '+' : '−'}{Math.abs(d)}</em>}</p>
 }
 function Purse({ s, me, act, close }: Props) {
   const others = s.players.filter(p => p.id !== me.id), [to, setTo] = useState(others[0]?.id ?? '')
@@ -52,12 +84,15 @@ function Purse({ s, me, act, close }: Props) {
     {others.length > 0 && <><h3>Give to</h3><div className="filters">{others.map(o => <button key={o.id} className="filter" aria-pressed={to === o.id} onClick={() => setTo(o.id)}>{o.name}</button>)}</div><Money label="Amount to give" verb="Give" go={cp => { void act('pay', { to, cp }); close() }} /></>}</>
 }
 function One({ h, s, me, c, bag, act, close }: Props & { h: Held }) {
+  const plan = canWear(h.data) && h.player === me.id ? swapPlan(bag, h, c) : null
   const mine = h.player === me.id, [qty, setQty] = useState(1), [note, setNote] = useState(h.note), heal = h.data.text?.match(/regains? (\d+d\d+(?: ?\+ ?\d+)?) Hit Points/i)?.[1], [drink, setDrink] = useState(false)
   const run = (act_: string, a: object) => { void act(act_, a); close() }, others = s.players.filter(p => p.id !== me.id)
   if (drink) return <Roller ask={{ title: h.data.name, dmg: `${heal} healing`, extras: [], note: 'Drinking it takes a Bonus Action.', apply: n => void act('hp', { by: n }) }} tell={text => void act('roll', { text })} done={() => run('drop', { inv: h.id, qty: 1, why: 'used' })} />
   return <><ItemFacts i={h.data} />
     {!mine ? <button className="main wide" onClick={() => run('give', { inv: h.id, qty, to: me.id })}>Take {qty === h.qty && qty > 1 ? 'all' : qty}</button> : <div className="stack">
       {canWear(h.data) && <button className="main" onClick={() => { void wear(bag, h, act, c); close() }}>{h.worn ? 'Put it away' : 'Equip it'}</button>}
+      {plan?.ac && (plan.ac[0] !== plan.ac[1] || isArmor(h.data) || isShield(h.data) || !!h.data.ac) && <Change label={h.worn ? 'If you put it away:' : 'If you equip it:'} ac={plan.ac} />}
+      {!h.worn && dull(h) && canWear(h.data) && <p className="help">Its magic does nothing until you attune to it.</p>}
       {h.data.att && <button className="quiet" onClick={() => run('item', { inv: h.id, attuned: !h.attuned })}>{h.attuned ? 'End attunement' : `Attune (${bag.filter(x => x.attuned).length} of 3 used)`}</button>}
       {heal ? <button className="main" onClick={() => setDrink(true)}>Drink one</button> : !canWear(h.data) && <button className="quiet" onClick={() => run('drop', { inv: h.id, qty: 1, why: 'used' })}>Use one</button>}</div>}
     {h.qty > 1 && <><h3>How many?</h3><div className="filters">{[...new Set([1, 5, 10, Math.floor(h.qty / 2), h.qty])].filter(n => n > 0 && n <= h.qty).sort((a, b) => a - b).map(n => <button key={n} className="filter" aria-pressed={qty === n} onClick={() => setQty(n)}>{n === h.qty ? `All ${n}` : n}</button>)}</div></>}
