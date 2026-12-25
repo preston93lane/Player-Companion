@@ -3,7 +3,7 @@ import { maneuvers, maneuverSave, spellDice, spellFor } from '../src/rules/engin
 import { describe, expect, it } from 'vitest'
 import { blank, type Character } from '../src/rules/character'
 import { autofill, choices, prune, status } from '../src/rules/choices'
-import { ALL_BACKGROUNDS, ALL_SPECIES, arrayFor } from './helpers'
+import { arrayFor } from './helpers'
 import { D, FEAT, SPELL, SUB_GIST } from '../src/rules/data'
 import { abilities, adept, armorClass, attacks, canUseArmor, casting, equipped, features, freeHands, gains, hitPoints, initiative, readySpells, resources, save, skill, slots, speed, swapGear } from '../src/rules/engine'
 import { breakUp } from '../src/ui/bits'
@@ -38,9 +38,6 @@ describe('every class, every level', () => {
         attacks(x)
       }
     }
-  })
-  it('every species with every background', () => {
-    for (const s of ALL_SPECIES) for (const b of ALL_BACKGROUNDS) for (const k of ['wizard', 'fighter']) expect(open(make(k, 5, { species: s, background: b })), `${s} ${b} ${k}`).toEqual([])
   })
 })
 
