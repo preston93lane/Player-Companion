@@ -244,3 +244,18 @@ test('custom armor takes any Armor Class the DM types', async () => {
   expect(ac({ base: 'plate-armor', bonus: 4 })).toBe(22); expect(ac({ base: 'plate-armor', bonus: -2 })).toBe(16)
   expect(ac({ base: 'breastplate', bonus: 2 }, { bonus: 1 })).toBe(19); expect(ac({})).toBe(12)
 })
+test('boosts reach the friend, stay private to them, and only the giver or a rest ends them', async () => {
+  let s = await dm('player', { name: 'Cedar', max_hp: 20 }); const c = s.players.find((p: any) => p.name === 'Cedar')
+  const buff = (p: any, x: object) => L.call('dnd_buff', { code: p.code, a: x }), has = async (p: any, k: string) => who(await see(p), p).used['buff:' + k]
+  await buff(a, { kind: 'bardic', to: c.id, die: 'd8' }); expect(await has(c, 'bardic')).toBe(`${a.id}|Ash|d8`)
+  expect((await see(c)).log[0].text).toBe('Ash gave you Bardic Inspiration (d8).'); expect(JSON.stringify(await see(b))).not.toContain('buff:')
+  await buff(a, { kind: 'bless', to: a.id }); await buff(a, { kind: 'bless', to: c.id }); await buff(b, { kind: 'bless', off: true }); expect(await has(c, 'bless')).toBe(`${a.id}|Ash|d4`)
+  await buff(a, { kind: 'bless', off: true }); expect(await has(c, 'bless')).toBeUndefined(); expect(await has(a, 'bless')).toBeUndefined()
+  await expect(buff(a, { kind: 'wish', to: c.id })).rejects.toThrow(/does not know/); await expect(buff({ code: 'nope' }, { kind: 'help', to: c.id })).rejects.toThrow(/does not match/)
+  // Help ends when the helper's turn comes round again.
+  await buff(c, { kind: 'help', to: a.id }); await dm('foes', { list: [{ kind: 'player', name: 'Ash' }, { kind: 'player', name: 'Cedar' }], exact: true }); await dm('next'); await dm('next')
+  const first = (await see()).foes[0].player_id; if (first === c.id) await dm('next')
+  if (await has(a, 'help')) await dm('next')
+  expect(await has(a, 'help')).toBeUndefined(); expect(await has(c, 'bardic')).toBeDefined()
+  await dm('end', { clear: true }); await dm('delplayer', { player: c.id })
+})

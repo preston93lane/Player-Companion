@@ -31,7 +31,8 @@ export function Section({ title, side, children, className = '', keep }: { title
 export const Star = ({ on, flip, className = '', name = '' }: { on: boolean; flip: () => void; className?: string; name?: string }) => <button className={('star ' + className).trim()} aria-pressed={on} aria-label={`${name}Heroic Inspiration: ${on ? 'ready. Tap once it is used' : 'none. Tap to add it'}`} onClick={flip}><span aria-hidden>{on ? '★' : '☆'}</span> Inspiration</button>
 export function Bar({ hp, max, temp = 0 }: { hp: number; max: number; temp?: number }) {
   const p = max ? Math.min(100, hp / max * 100) : 0
-  return <div className={'hpbar' + (p <= 25 ? ' low' : p <= 50 ? ' half' : '')} aria-hidden><i style={{ width: `${p}%` }} />{temp > 0 && <u style={{ width: `${Math.min(100, temp / max * 100)}%` }} />}</div>
+  const bar = <div className={'hpbar' + (p <= 25 ? ' low' : p <= 50 ? ' half' : '')} aria-hidden><i style={{ width: `${p}%` }} /></div>
+  return temp > 0 ? <div className="bars">{bar}<div className="hpbar tmp" aria-hidden><i style={{ width: `${Math.min(100, max ? temp / max * 100 : 100)}%` }} /></div></div> : bar
 }
 /** A box for one number or a few words that saves when you leave it or press Enter. */
 export function Edit({ value, save, label, type = 'text', className = '', placeholder }: { value: string | number; save: (v: string) => void; label: string; type?: 'text' | 'number'; className?: string; placeholder?: string }) {

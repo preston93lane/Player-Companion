@@ -3,6 +3,7 @@ import { Rules } from '../ui/bits'
 import { SPELL, WEAPON } from '../rules/data'
 import { abilities, mod, prof, sign, type Attack, type Held as Feature } from '../rules/engine'
 import { BASICS, type Basic } from './basics'
+import { boost, spendBoons, type Boon } from './boons'
 import { checks } from './checks'
 import { condName } from './parts'
 import type { Moves, Props } from './Play'
@@ -15,7 +16,7 @@ export const SLOT: Record<Slot, string> = { action: 'Your action', bonus: 'Your 
 const NONE = { action: '', bonus: 'Nothing you have uses a bonus action right now. That’s fine: not every turn has one.', reaction: '' }
 const STUCK = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'], QUICK = ['disengage', 'hide', 'dash']
 export const healing = (h: Held) => h.data.text?.match(/regains? (\d+d\d+(?: ?\+ ?\d+)?) Hit Points/i)?.[1]
-type P = Omit<Props, 'close'> & { k: Slot; close: () => void; m: Moves | null; turn: Turn; mine: boolean; use: (set: Record<string, unknown>) => Promise<boolean>; tell: (t: string) => void; insp?: () => void }
+type P = Omit<Props, 'close'> & { k: Slot; close: () => void; m: Moves | null; turn: Turn; mine: boolean; use: (set: Record<string, unknown>) => Promise<boolean>; tell: (t: string) => void; insp?: () => void; given: Boon[] }
 type Pick = { basic: Basic } | { drink: Held } | { grab: 'Grapple' | 'Shove' } | 'chance' | 'readied' | 'attack'
 
 const Row = ({ name, hint, tag, go }: { name: string; hint?: string; tag?: string | number | false; go: () => void }) => <button onClick={go}><span>{name}{hint && <small>{hint}</small>}</span>{tag !== undefined && tag !== false && <b>{tag}</b>}</button>
@@ -53,7 +54,7 @@ export function Menu(p: P) {
     {!turn[k] && <button className="quiet wide" onClick={() => { tell(`uses their ${k === 'bonus' ? 'bonus action' : k}.`); set(spent(turn, k)) }}>Something else: mark it used</button>}
   </div>
 }
-function One({ at, k, m, me, c, turn, mine, use, set, tell, insp, close, act }: P & { at: Pick; set: (t: Turn) => void }) {
+function One({ at, k, m, me, c, s, turn, mine, use, set, tell, insp, given, close, act }: P & { at: Pick; set: (t: Turn) => void }) {
   const [roll, setRoll] = useState(''), [plan, setPlan] = useState(''), open = (go: () => void) => () => { close(); go() }
   if (at === 'chance' || at === 'readied') {
     const ready = at === 'readied', hits = m?.list.filter(a => m.weapon(a) && (ready || !WEAPON.get(a.id)?.ranged)) ?? []
@@ -69,7 +70,11 @@ function One({ at, k, m, me, c, turn, mine, use, set, tell, insp, close, act }: 
   }
   if ('drink' in at) return <><h3>{at.drink.data.name}</h3><Roller ask={{ title: at.drink.data.name, dmg: `${healing(at.drink)} healing`, extras: [], note: 'Drinking it, or giving it to someone next to you, takes a bonus action. This heals you.', apply: n => void act('hp', { by: n }) }} tell={tell} done={() => { void act('drop', { inv: at.drink.id, qty: 1, why: 'used' }); set(spent(turn, 'bonus')) }} /></>
   const b = at.basic, list = checks(c, me).filter(x => b.checks?.includes(x.id)), now = list.find(x => x.id === roll), go = () => { const t = did(turn, k, ['dodge', 'disengage', 'dash', 'hide', 'ready'].includes(b.id) ? b.id : undefined); set(b.id === 'ready' ? { ...t, ready: plan.trim().slice(0, 140) } : t) }
-  if (now) return <><h3>{b.name}: {now.title}</h3><Roller ask={{ title: now.title, hit: now.hit, adv: now.adv, floor: now.floor, note: [b.id === 'hide' && '15 or higher hides you.', now.note].filter(Boolean).join(' '), extras: [] }} insp={insp} tell={tell} done={go} /></>
+  if (now) { const x = boost(given, 'check', { conditions: me.conditions }); return <><h3>{b.name}: {now.title}</h3><Roller key={now.id} ask={{ title: now.title, hit: now.hit, adv: Math.min(1, now.adv + +x.adv), floor: now.floor, note: [b.id === 'hide' && '15 or higher hides you.', now.note, ...x.why].filter(Boolean).join(' '), extras: [], auto: x.auto, offer: x.offer }} insp={insp} tell={tell} done={used => { const gone = spendBoons(given, 'check', used); if (Object.keys(gone).length) void use(gone); go() }} /></> }
+  const friends = s.players.filter(p => p.id !== me.id)
+  if (b.id === 'help' && friends.length) return <><h3>Who are you helping?</h3><div className="stack">{friends.map(p => <button key={p.id} className="main" onClick={() => { void act('buff', { kind: 'help', to: p.id }); tell(`helps ${p.name}.`); go() }}>{p.name}</button>)}</div>
+    <p className="help">Their screen shows Advantage until they roll, or until your next turn.</p><Rules text={b.text} />
+    <button className="quiet wide" onClick={() => { tell(b.log); go() }}>Help someone who isn’t listed</button></>
   return <><h3>{b.name}</h3>
     {b.id === 'ready' && <label className="field">What are you waiting for, and what will you do?<input value={plan} maxLength={140} placeholder="When the door opens, I shoot" onChange={e => setPlan(e.target.value)} /></label>}
     {list.length > 0 ? <div className="checks">{list.map(x => <Row key={x.id} name={list.length > 1 ? x.title : `Roll ${x.title}`} tag={sign(x.hit)} go={() => setRoll(x.id)} />)}</div>

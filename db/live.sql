@@ -426,3 +426,45 @@ end $$;
 revoke all on all functions in schema dnd from public;
 revoke all on function public.dnd_state(text, bigint), public.dnd_act(text, text, jsonb, bigint) from public;
 grant execute on function public.dnd_state(text, bigint), public.dnd_act(text, text, jsonb, bigint) to anon, authenticated;
+
+-- Boosts one character gives another, such as Bardic Inspiration. Each sits in the receiver's "used" list as
+-- "buff:kind": "giver's id|giver's name|die", so only that player and the DM see it, and a long rest clears it.
+create function public.dnd_buff(code text, a jsonb, lib bigint default 0) returns jsonb language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare g dnd.campaign; me dnd.player; giver dnd.player; q dnd.player; dm boolean; k text := a->>'kind'; die text;
+begin
+  select * into g from dnd.campaign where dm_hash = dnd.hash(code); dm := found;
+  if not dm then
+    select * into me from dnd.player z where dnd.tidy(z.code) = dnd.tidy(dnd_buff.code);
+    if not found then raise exception 'That code does not match a campaign.' using errcode = 'P0001', hint = 'code'; end if;
+  end if;
+  select * into g from dnd.campaign where id = coalesce(g.id, me.campaign_id) for update;
+  if k is null or k not in ('bardic', 'bless', 'guidance', 'help') then raise exception 'The app does not know that boost.'; end if;
+  select * into giver from dnd.player where id = case when dm then (a->>'player')::uuid else me.id end and campaign_id = g.id;
+  if not found then raise exception 'Pick a player first.'; end if;
+  if (a->>'off')::boolean then -- everything of this kind that this character handed out ends
+    update dnd.player set used = used - ('buff:' || k) where campaign_id = g.id and used->>('buff:' || k) like giver.id || '|%';
+  else
+    select * into q from dnd.player where id = (a->>'to')::uuid and campaign_id = g.id; if not found then raise exception 'That player is gone.'; end if;
+    die := case when k = 'help' then '' when k = 'bardic' and a->>'die' in ('d6', 'd8', 'd10', 'd12') then a->>'die' when k = 'bardic' then 'd6' else 'd4' end;
+    update dnd.player set used = used || jsonb_build_object('buff:' || k, giver.id || '|' || replace(giver.name, '|', ' ') || '|' || die) where id = q.id;
+    if q.id <> giver.id then
+      insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, 'buff', giver.name || case k when 'bardic' then ' gave you Bardic Inspiration (' || die || ').' when 'bless' then ' blessed you.' when 'guidance' then ' gave you Guidance.' else ' is helping you. You have Advantage.' end);
+    end if;
+  end if;
+  update dnd.campaign set rev = rev + 1 where id = g.id returning * into g;
+  begin perform realtime.send(jsonb_build_object('rev', g.rev), 'rev', 'dnd-' || g.topic, false); exception when others then null; end;
+  return public.dnd_state(code, lib);
+end $$;
+
+-- Help lasts until the helper's next turn starts.
+create function dnd.end_help() returns trigger language plpgsql set search_path = '' as $$
+begin
+  update dnd.player set used = used - 'buff:help' where campaign_id = new.id and used->>'buff:help' like (select f.player_id from dnd.foe f where f.id = new.turn) || '|%';
+  return new;
+end $$;
+create trigger end_help after update of turn on dnd.campaign for each row when (new.turn is distinct from old.turn and new.turn is not null) execute function dnd.end_help();
+
+revoke all on function dnd.end_help() from public;
+revoke all on function public.dnd_buff(text, jsonb, bigint) from public;
+grant execute on function public.dnd_buff(text, jsonb, bigint) to anon, authenticated;
