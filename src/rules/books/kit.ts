@@ -35,7 +35,7 @@ export type Book = {
 export type Train = 'light' | 'medium' | 'heavy' | 'shield' | 'martial' | 'martial-ranged' | 'blade'
 export type Ask = { key: string; lv: number; title: string; help: string; rec: string[]; opts: [id: string, name: string, line: string][] }
 /** `lvs` is how many to pick at each level. An option can need a level of its own. */
-export type Many = { key: string; lvs: Record<number, number>; title: string; help: string; rec: string[]; opts: [id: string, name: string, line: string, text: string, lv?: number][] }
+export type Many = { key: string; lvs: Record<number, number>; title: string; help: string; rec: string[]; each?: Uses; opts: [id: string, name: string, line: string, text: string, lv?: number][] }
 export type Arm = { id: string; ab: Ab; dice: string; plus?: number; note?: string; mastery?: string }
 export const slugify = (s: string) => s.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 export const p = (lv: number, name: string, line: string, text: string, more: Partial<Power> = {}): Power => ({ lv, name, line, text, ...more })

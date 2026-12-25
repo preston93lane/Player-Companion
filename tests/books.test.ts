@@ -92,6 +92,7 @@ describe('the older books', () => {
   it('let picks build up', () => {
     const shots = (l: number) => features(at('fighter', 'arcane-archer', l)).filter(f => f.from === 'Arcane Shot'); expect(shots(3).length).toBe(2); expect(new Set(shots(18).map(f => f.id)).size).toBe(6)
     const c = at('fighter', 'rune-knight', 3), q = choices(c).find(q => q.key === 'sub:runes:3')!; expect(q.opts.find(o => o.id === 'storm')!.off).toBe('Needs level 7'); expect(features(at('fighter', 'rune-knight', 15)).filter(f => f.from === 'Rune').length).toBe(5)
+    expect(resources(at('fighter', 'rune-knight', 15)).filter(r => / Rune$/.test(r.name)).map(r => r.max)).toEqual([2, 2, 2, 2, 2]); expect(resources(c).find(r => r.name === 'Fire Rune')!.max).toBe(1)
   })
   it('open the spells they should', () => {
     const cleric = (c: Character, l: number) => choices(c).find(q => q.key === `spell:${l}`)!.opts.some(o => o.id === 'guiding-bolt')

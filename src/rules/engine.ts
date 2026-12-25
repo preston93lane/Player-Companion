@@ -436,6 +436,7 @@ export function resources(c: Character): Resource[] {
   if (mine) {
     const x = at(c), put = (u: Uses, name: string) => { if (L >= (u.from ?? 0)) add(typeof u.name === 'function' ? u.name(x) : u.name ?? name, typeof u.n === 'function' ? u.n(x) : u.n, u.back === 'long' ? LONG : u.back === 'short' ? SHORT : ONE, u.what ?? '') }
     for (const u of mine.pools ?? []) put(u, mine.name)
+    for (const q of mine.many ?? []) if (q.each) for (const l of Object.keys(q.lvs)) if (+l <= L) for (const id of got(c, `${q.key}:${l}`)) { const o = q.opts.find(o => o[0] === id); if (o) put({ ...q.each, what: o[2] }, o[1]) }
     for (const f of mine.powers) if (f.uses && f.lv <= L) put({ ...f.uses, what: f.uses.what ?? f.line, back: f.name === 'Warding Flare' && L >= 6 ? 'short' : f.uses.back }, f.name)
   }
   if (sub === 'warrior-of-the-open-hand' && L >= 6) add('Wholeness of Body', M('wis'), LONG, GIST['warrior-of-the-open-hand_wholeness-of-body'])

@@ -77,5 +77,5 @@
 .filter[aria-pressed=true] small { color: inherit }
 .callouts + .cards, .callouts + .list { margin-top: 12px }
 .finder { margin-bottom: 12px }
-.shelf { display: flex; flex-direction: column; gap: 4px; width: 100%; margin: 14px 0; padding: 14px 16px; text-align: left; border: 1px dashed var(--line); border-radius: 6px; background: none; color: var(--act) }
+.shelf { align-items: flex-start; display: flex; flex-direction: column; gap: 4px; width: 100%; margin: 14px 0; padding: 14px 16px; text-align: left; border: 1px dashed var(--line); border-radius: 6px; background: none; color: var(--act) }
  .opts + .panel { margin-top: 24px }
