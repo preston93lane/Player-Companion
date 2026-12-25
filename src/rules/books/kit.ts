@@ -1,0 +1,22 @@
+// How a subclass from one of the books is written down. The words in these files are our own short summaries. Do not paste book text into them.
+import type { ClassData } from '../data'
+import type { Ab } from '../meta'
+/** What a number can depend on: level, proficiency bonus, and an ability modifier that is never less than 1. */
+export type At = { L: number; p: number; M: (a: Ab) => number }
+export type Back = 'long' | 'short' | 'one'                       // one: one use back on a short rest, all on a long rest
+export type Uses = { name?: string | ((x: At) => string); n: number | ((x: At) => number); back: Back; what?: string; from?: number }
+export type Power = { lv: number; name: string; line: string; text: string; uses?: Uses; spends?: string; cost?: number }
+export type Book = {
+  cls: string; id: string; name: string; about: string; powers: Power[]
+  spells?: Record<number, string>                                 // always ready, by level
+  free?: Record<string, (x: At) => number>                        // ready spells with free casts each long rest
+  pools?: Uses[]                                                  // dice or points several powers share
+  hits?: (x: At) => { label: string; dice: string; fist?: boolean }[]   // extra damage offered on a weapon hit, or an unarmed one
+  casts?: Ab                                                      // a third-caster, such as the Eldritch Knight
+}
+export const slugify = (s: string) => s.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+export const p = (lv: number, name: string, line: string, text: string, more: Partial<Power> = {}): Power => ({ lv, name, line, text, ...more })
+export const asClass = (b: Book): ClassData['subclass'] => ({ id: b.id, name: b.name, text: b.about, features: b.powers.map(f => ({ id: `${b.id}_${slugify(f.name)}`, name: f.name, levels: [f.lv], text: f.text })) })
+/** Dice that grow with level, shared by the Psi Warrior and the Soulknife. */
+export const psiDie = (L: number) => L >= 17 ? 12 : L >= 11 ? 10 : L >= 5 ? 8 : 6
+export const psiDice = (L: number) => L >= 17 ? 12 : L >= 13 ? 10 : L >= 9 ? 8 : L >= 5 ? 6 : 4

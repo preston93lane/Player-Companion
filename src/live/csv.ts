@@ -1,4 +1,4 @@
-import { ARMOR, WEAPON } from '../rules/data'
+import { ARMOR, D, WEAPON } from '../rules/data'
 import { KINDS, RARITIES, readCoins } from './items'
 import type { DmNotes, Item } from './types'
 
@@ -15,7 +15,7 @@ export function cells(text: string): string[][] {
   rows.at(-1)!.push(cell.trim())
   return rows.filter(r => r.some(Boolean))
 }
-const BASE = new Map([...WEAPON.values(), ...ARMOR.values()].map(x => [x.name.toLowerCase(), x.id]))
+const BASE = new Map([...D.weapons, ...ARMOR.values()].map(x => [x.name.toLowerCase(), x.id]))
 const KIND: [RegExp, string][] = [[/^wondrous/, 'wondrous'], [/\bring\b/, 'ring'], [/potion|vial|elixir|draught|reagent/, 'potion'], [/scroll/, 'scroll'], [/\bstaff\b/, 'staff'], [/\bwand\b/, 'wand'], [/\brod\b/, 'rod'], [/armor|breastplate|shield$|helmet/, 'armor'], [/sword|hammer|darts?|knife|dagger|\baxe|\bbow|mace|sickle|war pick|weapon$/, 'weapon'], [/tool|\bpick\b/, 'tool'], [/amulet|necklace|brooch|pendant|medallion|cloak|gloves|mask|hairpin/, 'wondrous'], [/nuggets|ingot|gem/, 'treasure']]
 /** What kind of item a loose type or a name points to. A type that names a rulebook weapon or armor, such as longsword, also gives the item its dice or Armor Class. */
 export function sortOf(type: string, name: string): Pick<Item, 'kind' | 'base'> {

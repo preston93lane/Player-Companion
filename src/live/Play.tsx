@@ -3,7 +3,7 @@ import { Pop, Rules, type Sheet } from '../ui/bits'
 import type { Character } from '../rules/character'
 import { SpellCard, SpellRow } from '../ui/SpellCard'
 import { D, SPELL, WEAPON } from '../rules/data'
-import { adept, attacks, casting, features, hasFeat, maneuvers, maneuverSave, readySpells, resources, sign, slots, spellDice, subclassId, type Attack, type Held as Feature, type When } from '../rules/engine'
+import { adept, attacks, casting, features, hasFeat, maneuvers, maneuverSave, readySpells, resources, sign, slots, spellDice, subclassHits, subclassId, type Attack, type Held as Feature, type When } from '../rules/engine'
 import { MASTERY_LINE, abName } from '../rules/meta'
 import { MANEUVER, superiority } from '../rules/battle-master'
 import { ManeuverSave, maneuverUse, spellNumbers } from '../ui/SheetView'
@@ -90,7 +90,9 @@ const BACK = (c: Character) => ({ sneak: c.classId === 'rogue' ? `${Math.ceil(c.
 function extrasFor(c: Character, a: Attack, held?: Held): Extra[] {
   const w = WEAPON.get(held?.data.base ?? a.id), out: Extra[] = [], sneak = BACK(c).sneak
   if (held?.data.more && (!held.data.att || held.attuned)) out.push({ label: held.data.name, dice: held.data.more.split(' ')[0] })
+  if (a.id === 'unarmed') out.push(...subclassHits(c, true))
   if (!w) return out
+  out.push(...subclassHits(c))
   if (sneak && (w.ranged || w.props.includes('finesse'))) out.push({ label: 'Sneak Attack', dice: sneak })
   if (c.classId === 'paladin') out.push({ label: 'Divine Smite', dice: '2d8' }); if (c.classId === 'paladin' && c.level >= 11 && !w.ranged) out.push({ label: 'Radiant Strikes', dice: '1d8' })
   if (c.classId === 'ranger') out.push({ label: 'Hunter’s Mark', dice: '1d6' }); if (readySpells(c).some(r => r.id === 'hex')) out.push({ label: 'Hex', dice: '1d6' })
@@ -155,11 +157,11 @@ function movesOf({ s, me, c, bag, act, show, close, use, tell, insp, given, now 
   }
   const maneuver = (y: Feature) => show({ title: y.name, body: MANEUVER.get(y.id.slice(4))!.adds ? <><p>{diceLeft || c.level >= 15 ? 'Pick what you are attacking with. The die is one tap on the attack.' : 'No superiority dice left. They come back after a short or long rest.'}</p>{(diceLeft > 0 || c.level >= 15) && <div className="stack">{list.filter(a => weapon(a) && fits(y.id.slice(4), a)).map(a => <button key={a.key} className="main" onClick={() => swing(a, y.name)}>{a.name}</button>)}</div>}{MANEUVER.get(y.id.slice(4))!.save && <ManeuverSave c={c} />}<Rules text={y.text} /></> : <UseManeuver c={c} id={y.id.slice(4)} left={diceLeft} go={text => { const set: Record<string, unknown> = {}; if (diceLeft) set['res:' + dice!.name] = n('res:' + dice!.name) + 1; if (fight && y.when !== 'always') set.turn = spent(now().turn, y.when); void use(set); tell(text) }} /> })
   const feature = (y: Feature) => { const w = y.when, r = resOf(y.spends ?? y.name), left = leftOf(y) ?? 0
-    const go = () => { const set: Record<string, unknown> = {}; if (r) set['res:' + r.name] = n('res:' + r.name) + 1; if (fight && y.id === 'fighter_action-surge') set.turn = spent(now().turn, 'action', false); else if (fight && w !== 'always') set.turn = did(now().turn, w, y.id === 'sp_adrenaline-rush' ? 'dash' : undefined); void use(set); close() }
+    const go = () => { const set: Record<string, unknown> = {}; if (r) set['res:' + r.name] = n('res:' + r.name) + (y.cost ?? 1); if (fight && y.id === 'fighter_action-surge') set.turn = spent(now().turn, 'action', false); else if (fight && w !== 'always') set.turn = did(now().turn, w, y.id === 'sp_adrenaline-rush' ? 'dash' : undefined); void use(set); close() }
     // Bardic Inspiration goes to someone else, and shows up on their screen.
     const die = y.id === 'bard_bardic-inspiration' && r?.name.match(/d\d+/)?.[0], friends = s.players.filter(p => p.id !== me.id)
     show({ title: y.name, body: <>{die && friends.length > 0 ? left ? <><h3>Who gets the {die}? <small>{left} left</small></h3><div className="stack">{friends.map(p => <button key={p.id} className="main" onClick={() => { go(); void act('buff', { kind: 'bardic', to: p.id, die }); tell(`gives ${p.name} Bardic Inspiration (${die}).`) }}>{p.name}</button>)}</div></> : <p className="reason">None left.</p>
-      : (r || fight && w !== 'always') && <button className="main wide" disabled={!!r && !left} onClick={() => { go(); tell(`uses ${y.name}.`) }}>{r ? left ? `Use it (${left} left)` : 'None left' : 'Use it'}</button>}<Rules text={y.text || y.line} /><p className="help">From {y.from}.</p></> }) }
+      : (r || fight && w !== 'always') && <button className="main wide" disabled={!!r && left < (y.cost ?? 1)} onClick={() => { go(); tell(`uses ${y.name}.`) }}>{r ? left >= (y.cost ?? 1) ? `Use it (${y.cost ? `costs ${y.cost}, ` : ''}${left} left)` : left ? `Needs ${y.cost}, ${left} left` : 'None left' : 'Use it'}</button>}<Rules text={y.text || y.line} /><p className="help">From {y.from}.</p></> }) }
   const cantrips = new Set(list.filter(a => SPELL.has(a.id)).map(a => a.id)), spells = (w: When) => sp.filter(r => isFree(SPELL.get(r.id)!.time) === w && !cantrips.has(r.id))
   /** Whether a spell can be cast right now: at will, free, or with a slot that is left. */
   const castable = (r: typeof sp[0]) => { const x = SPELL.get(r.id)!; return !x.lv || r.free === 'will' || typeof r.free === 'number' && n(`res:Free ${x.name}`) < r.free || sl.some(y => y.lv >= x.lv && n(`slot:${y.lv}`) < y.n) }

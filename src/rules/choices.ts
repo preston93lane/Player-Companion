@@ -4,7 +4,8 @@ import type { Character } from './character'
 import { GOOD_MANEUVERS, MANEUVERS, NEW_MANEUVERS, USE_LINE } from './battle-master'
 import { FEAT_ASK } from './more-feats'
 import { BG_MAGIC } from './origins'
-import { TRAINS, abilities, canUseArmor, canUseWeapon, expertSet, featList, knownSpells, prof, save, skillSet, spellbook, tidyGear, type Scored } from './engine'
+import { SAVANT, borrowed, borrows } from './books'
+import { TRAINS, abilities, castOf, canUseArmor, canUseWeapon, expertSet, featList, knownSpells, prof, save, skillSet, spellbook, tidyGear, type Scored } from './engine'
 
 export type Opt = { id: string; name: string; line?: string; text?: string; off?: string; tag?: string }
 export type Choice = {
@@ -88,7 +89,7 @@ export function choices(c: Character): Choice[] {
       if (ask?.min && !ask.min.some(a => ab[a].value >= 13)) off = `Needs ${anyOf(ask.min.map(abName))} 13`
       if (ask?.train && !canUseArmor(c, ask.train, key)) off = `Needs training with ${ask.train === 'shield' ? 'shields' : `${ask.train} armor`}`
       if (TRAINS[f.id]?.every(k => k === 'martial' ? meta.martial === 'all' : canUseArmor(c, k, key))) off = 'You already have this training'
-      if ((ask?.cast || f.id === 'boon-of-spell-recall') && !meta.cast) off = 'Needs spellcasting'
+      if ((ask?.cast || f.id === 'boon-of-spell-recall') && !castOf(c)) off = 'Needs spellcasting'
       return { id: f.id, name: f.name, line: FEAT_LINE[f.id], text: f.text, off }
     }).concat([{ id: 'custom', name: 'A feat from your own book', line: 'Type in its name and what it does.', text: '', off: undefined }])
   }
@@ -135,7 +136,7 @@ export function choices(c: Character): Choice[] {
         opts: [['cleric', 'Healing and protection'], ['druid', 'Nature and weather'], ['wizard', 'A bit of everything']].map(([i, l]) => ({ id: i, name: D.classes[i].name, line: l, off: others.includes(i) ? 'Already taken from this list' : undefined })) })
       const from = fixed ?? got(c, key + ':list')[0]
       if (from) {
-        const cast = meta.cast && ['int', 'wis', 'cha'].includes(meta.cast) ? meta.cast : (['int', 'wis', 'cha'] as Ab[]).sort((a, b) => abilities(c, '', lv)[b].value - abilities(c, '', lv)[a].value)[0]
+        const cast = castOf(c) ?? (['int', 'wis', 'cha'] as Ab[]).sort((a, b) => abilities(c, '', lv)[b].value - abilities(c, '', lv)[a].value)[0]
         add({ key: key + ':ab', lv, title: 'Magic Initiate: which ability powers it?', help: 'Pick your highest of the three.', rec: [cast], opts: (['int', 'wis', 'cha'] as Ab[]).map(a => ({ id: a, name: abName(a), line: `Yours is ${abilities(c, '', lv)[a].value}` })) })
         const nice = CLASS[from].spells
         spells(key + ':cantrips', lv, `Two ${from} cantrips`, 'From Magic Initiate. Cast them as often as you like.', 2, list([from], s => !s.lv), nice)
@@ -241,6 +242,13 @@ export function choices(c: Character): Choice[] {
       add({ key: `meta:${l}`, lv: l, title: 'Two Metamagic options', help: 'Ways to bend a spell, paid for with sorcery points.', count: 2, rec: ['quickened-spell', 'twinned-spell', 'subtle-spell', 'empowered-spell', 'heightened-spell', 'careful-spell'].filter(x => !have.includes(x)),
         opts: D.metamagic.map(m => ({ id: m.id, name: m.name, tag: m.cost?.replace('Sorcery ', ''), line: GIST['meta_' + m.id], text: m.text, off: have.includes(m.id) ? 'You already have this' : undefined })) })
     }
+    if (sub === 'fey-wanderer' && l === 3) skills('glamour:skills', 3, 'One more skill', 'From Otherworldly Glamour.', 1, ['deception', 'performance', 'persuasion'], ['persuasion', 'deception'])
+    if (sub === 'gloom-stalker' && l === 7 && save(c, 'wis', 'ironmind').trained) add({ key: 'ironmind', lv: 7, title: 'Iron Mind: which save?', help: 'You are already trained in Wisdom saves, so pick another.', rec: ['cha', 'int'], opts: (['int', 'cha'] as Ab[]).map(a => ({ id: a, name: abName(a), off: save(c, a, 'ironmind').trained ? 'Already trained' : undefined })) })
+    if (borrows(sub) && l >= 3) {
+      const now = borrowed(l), was = borrowed(l - 1), top = now.slots.filter(Boolean).length, nc = now.cantrips - was.cantrips, np = now.prepared - was.prepared, good = CLASS.wizard.spells
+      spells(`cantrip:${l}`, l, nc > 1 ? `${nc} wizard cantrips` : 'One more wizard cantrip', 'Small spells you can cast as often as you like.', nc, list(['wizard'], s => !s.lv), good)
+      spells(`spell:${l}`, l, np > 1 ? `${np} wizard spells` : 'One new wizard spell', `These use your spell slots.${top > was.slots.filter(Boolean).length && l > 3 ? ` You can now cast level ${top} spells.` : ''}`, np, list(['wizard'], s => s.lv > 0 && s.lv <= top), good)
+    }
     // spells
     if (meta.cast) {
       const extra = l === 1 && ((c.classId === 'cleric' && got(c, 'order')[0] === 'thaumaturge') || (c.classId === 'druid' && got(c, 'order')[0] === 'magician')) ? 1 : 0
@@ -251,8 +259,9 @@ export function choices(c: Character): Choice[] {
       const news = maxSlot > prevMax && l > 1 ? ` You can now cast level ${maxSlot} spells.` : ''
       if (c.classId === 'wizard') {
         spells(`book:${l}`, l, l === 1 ? 'Six spells for your spellbook' : 'Two new spells for your book', `Every spell in your book is always ready to cast.${news}`, l === 1 ? 6 : 2, list(['wizard'], s => s.lv > 0 && s.lv <= maxSlot))
-        if (sub === 'evoker' && l === 3) spells('savant:3', 3, 'Two free evocation spells', 'Added to your book by your subclass, and always ready.', 2, list(['wizard'], s => s.school === 'evocation' && s.lv > 0 && s.lv <= 2), ['scorching-ray', 'shatter', 'burning-hands'])
-        if (sub === 'evoker' && l > 3 && maxSlot > prevMax) spells(`savant:${l}`, l, 'A free evocation spell', 'Added to your book by your subclass, and always ready.', 1, list(['wizard'], s => s.school === 'evocation' && s.lv > 0 && s.lv <= maxSlot))
+        const school = SAVANT[sub]
+        if (school && l === 3) spells('savant:3', 3, `Two free ${school} spells`, 'Added to your book by your subclass, and always ready.', 2, list(['wizard'], s => s.school === school && s.lv > 0 && s.lv <= 2), ['scorching-ray', 'shatter', 'burning-hands'])
+        if (school && l > 3 && maxSlot > prevMax) spells(`savant:${l}`, l, `A free ${school} spell`, 'Added to your book by your subclass, and always ready.', 1, list(['wizard'], s => s.school === school && s.lv > 0 && s.lv <= maxSlot))
       } else spells(`spell:${l}`, l, np > 1 ? `${np} spells` : 'One new spell', `These use your spell slots.${news}`, np, list(magical, s => s.lv > 0 && s.lv <= maxSlot))
       const arc = { 11: 6, 13: 7, 15: 8, 17: 9 }[l]
       if (c.classId === 'warlock' && arc) spells(`arcanum:${l}`, l, `A level ${arc} spell`, 'Your Mystic Arcanum: once a day, no slot needed.', 1, list(['warlock'], s => s.lv === arc))
