@@ -76,3 +76,4 @@
 .wizard .dock { z-index: 4 }
 .filter[aria-pressed=true] small { color: inherit }
 .callouts + .cards, .callouts + .list { margin-top: 12px }
+.finder { margin-bottom: 12px } .opts + .panel { margin-top: 24px }
