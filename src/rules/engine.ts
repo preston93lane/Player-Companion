@@ -55,13 +55,19 @@ export function featList(c: Character, except = ''): FeatHeld[] {
   for (const k of Object.keys(c.picks)) if (/^(bg:feat|sp:feat|asi:\d+|style:\d+|inv:lessons)$/.test(k) && k !== except && got(c, k)[0]) out.push({ id: got(c, k)[0], key: k, level: +(k.match(/\d+/)?.[0] ?? 1), list: got(c, k + ':list')[0] })
   return out
 }
-const hasFeat = (c: Character, id: string) => featList(c).some(f => f.id === id)
+export const hasFeat = (c: Character, id: string, except = '') => featList(c, except).some(f => f.id === id)
 export function skillSet(c: Character, except = ''): Set<string> {
   const s = new Set(BACKGROUND.get(c.background)?.skills ?? [])
   for (const k of Object.keys(c.picks)) if (k !== except && (['skills', 'sp:skill', 'sp:skill2', 'primal', 'lore', 'war'].includes(k) || k.endsWith(':skills'))) got(c, k).forEach(x => s.add(x))
+  for (const k of Object.keys(c.picks)) if (k !== except && k.endsWith(':lore')) got(c, k).forEach(x => s.add(x))
+  if (hasFeat(c, 'boon-of-skill')) Object.keys(SKILLS).forEach(x => s.add(x))
   return s
 }
-const expertSet = (c: Character) => new Set(Object.keys(c.picks).filter(k => k.startsWith('expert:')).flatMap(k => c.picks[k]))
+export function expertSet(c: Character, except = '') {
+  const s = new Set(Object.keys(c.picks).filter(k => k !== except && (k.startsWith('expert:') || k.endsWith(':expert'))).flatMap(k => c.picks[k]))
+  for (const k of Object.keys(c.picks)) if (k !== except && k.endsWith(':lore')) for (const x of c.picks[k]) if (skillSet(c, k).has(x)) s.add(x)      // Keen Mind and Observant double a skill you already had
+  return s
+}
 
 // ---------------------------------------------------------------- spells
 /** Spells a class or subclass always has ready, by the level they arrive. */
@@ -96,6 +102,12 @@ export function alwaysReady(c: Character): Ready[] {
   for (const f of featList(c).filter(f => f.id === 'magic-initiate')) {
     const ab = got(c, f.key + ':ab')[0] as Ab
     for (const id of [...got(c, f.key + ':cantrips'), ...got(c, f.key + ':spell')]) out.push({ id, from: 'Magic Initiate', ab, free: SPELL.get(id)!.lv ? 1 : undefined })
+  }
+  for (const f of featList(c)) {
+    const ab = got(c, f.key + ':ab')[0] as Ab ?? cast ?? 'int', from = FEAT.get(f.id)?.name ?? '', free = (id: string) => out.push({ id, from, ab, free: 1 })
+    if (f.id === 'fey-touched' || f.id === 'shadow-touched') { free(f.id === 'fey-touched' ? 'misty-step' : 'invisibility'); got(c, f.key + ':spell').forEach(free) }
+    if (f.id === 'telepathic') free('detect-thoughts')
+    if (f.id === 'ritual-caster') for (const k of Object.keys(c.picks)) if (k.startsWith(f.key + ':rites')) for (const id of got(c, k)) out.push({ id, from, ab })
   }
   for (const f of featList(c)) if (f.id === 'telekinetic') out.push({ id: 'mage-hand', from: 'Telekinetic', ab: got(c, f.key + ':ab')[0] as Ab ?? cast ?? 'int' })
   for (const k of Object.keys(c.picks).filter(k => /^style:\d+:cantrips$/.test(k))) for (const id of got(c, k)) out.push({ id, from: 'Fighting style', ab: cast })
@@ -163,12 +175,14 @@ export const freeHands = (c: Character) => Math.max(0, 2 - equipped(c).reduce((n
 /** A kit as people read it: "8 javelins" rather than "Javelin, 8 javelins". */
 export const packItems = (p: Pack) => [...p.ids.filter(i => !p.also.includes(`${i}s`)).map(i => ARMOR.get(i)?.name ?? WEAPON.get(i)!.name), ...p.also.split(', ').filter(Boolean)]
 export const gearIds = (c: Character) => [...new Set([...packs(c).flatMap(p => p?.ids ?? []), ...c.gear.extra])]
-export function canUseArmor(c: Character, kind: string) {
+/** What the armor and weapon feats train you in. */
+export const TRAINS: Record<string, string[]> = { 'lightly-armored': ['light', 'shield'], 'moderately-armored': ['medium'], 'heavily-armored': ['heavy'], 'martial-weapon-training': ['martial'] }
+export function canUseArmor(c: Character, kind: string, except = '') {
   const o = got(c, 'order')[0]
-  return CLASS[c.classId].armor.includes(kind) || (o === 'protector' && kind === 'heavy') || (o === 'warden' && kind === 'medium')
+  return featList(c, except).some(f => TRAINS[f.id]?.includes(kind)) || CLASS[c.classId].armor.includes(kind) || (o === 'protector' && kind === 'heavy') || (o === 'warden' && kind === 'medium')
 }
 export function canUseWeapon(c: Character, w: Weapon) {
-  if (!w.martial || ['protector', 'warden'].includes(got(c, 'order')[0])) return true
+  if (!w.martial || ['protector', 'warden'].includes(got(c, 'order')[0]) || hasFeat(c, 'martial-weapon-training')) return true
   const m = CLASS[c.classId].martial
   return m === 'all' || (m === 'light' && w.props.includes('light')) || (m === 'finesse' && (w.props.includes('finesse') || w.props.includes('light')))
 }
@@ -188,7 +202,8 @@ export function armorClass(c: Character): Scored & { wearing?: Armor; shield: bo
     const why = [{ label: a.name, n: a.base }]
     if (suit!.bonus) why.push({ label: suit!.name ?? 'Magic armor', n: suit!.bonus })
     if (a.kind === 'light') why.push({ label: 'Dexterity', n: dex })
-    if (a.kind === 'medium') why.push({ label: dex > 2 ? 'Dexterity (2 at most in medium armor)' : 'Dexterity', n: Math.min(dex, 2) })
+    const most = hasFeat(c, 'medium-armor-master') ? 3 : 2
+    if (a.kind === 'medium') why.push({ label: dex > most ? `Dexterity (${most} at most in medium armor)` : 'Dexterity', n: Math.min(dex, most) })
     if (hasFeat(c, 'defense')) why.push({ label: 'Defense', n: 1 })
     ways = [{ why, wearing: a }]
   }
@@ -214,6 +229,8 @@ export function hitPoints(c: Character): Scored {
   why.push({ label: `Constitution, ${sign(con)} each level`, n: con * c.level + flat })
   if (traitList(c).some(t => t.id === 'dwarven-toughness')) why.push({ label: 'Dwarven Toughness', n: c.level })
   if (subclassId(c) === 'draconic-sorcery') why.push({ label: 'Draconic Resilience', n: c.level })
+  if (hasFeat(c, 'tough')) why.push({ label: 'Tough', n: 2 * c.level })
+  if (hasFeat(c, 'boon-of-fortitude')) why.push({ label: 'Boon of Fortitude', n: 40 })
   if (c.hp[0]) why.push({ label: 'Your own adjustment', n: c.hp[0] })
   return sum(why)
 }
@@ -224,6 +241,8 @@ export function speed(c: Character): Scored {
   if (c.classId === 'barbarian' && c.level >= 5 && !heavy) why.push({ label: 'Fast Movement', n: 10 })
   if (c.classId === 'ranger' && c.level >= 6 && !heavy) why.push({ label: 'Roving', n: 10 })
   if (c.classId === 'monk' && c.level >= 2 && !ac.wearing && !ac.shield) why.push({ label: 'Unarmored Movement', n: row(c).res.unarmored_movement_bonus })
+  if (hasFeat(c, 'speedy')) why.push({ label: 'Speedy', n: 10 })
+  if (hasFeat(c, 'boon-of-speed')) why.push({ label: 'Boon of Speed', n: 30 })
   if (ac.wearing && ac.wearing.str > abilities(c).str.value) why.push({ label: `${ac.wearing.name} needs Strength ${ac.wearing.str}`, n: -10 })
   return sum(why)
 }
@@ -233,15 +252,16 @@ export function initiative(c: Character): Scored {
   const adv = (c.classId === 'barbarian' && c.level >= 7 && 'Feral Instinct') || (subclassId(c) === 'champion' && 'Remarkable Athlete')
   return sum(why, adv ? `Roll with Advantage, from ${adv}.` : undefined)
 }
-export function save(c: Character, a: Ab): Scored & { trained: boolean } {
+export function save(c: Character, a: Ab, except = ''): Scored & { trained: boolean } {
   const ab = abilities(c), why = [{ label: abName(a), n: mod(ab[a].value) }]
-  const trained = D.classes[c.classId].saves.includes(a) || (c.classId === 'rogue' && c.level >= 15 && (a === 'wis' || a === 'cha')) || (c.classId === 'monk' && c.level >= 14)
+  const trained = D.classes[c.classId].saves.includes(a) || (c.classId === 'rogue' && c.level >= 15 && (a === 'wis' || a === 'cha')) || (c.classId === 'monk' && c.level >= 14) || featList(c, except).some(f => f.id === 'resilient' && got(c, f.key + ':ab')[0] === a)
   if (trained) why.push({ label: 'Proficiency', n: prof(c.level) })
   if (c.classId === 'paladin' && c.level >= 6) why.push({ label: 'Aura of Protection', n: Math.max(1, mod(ab.cha.value)) })
   for (const w of equipped(c)) if (w.saves) why.push({ label: w.name ?? 'Magic item', n: w.saves })
   const t = new Set(traitList(c).map(t => t.id)), notes: string[] = []
   if (c.classId === 'barbarian' && c.level >= 2 && a === 'dex') notes.push('Advantage, from Danger Sense.')
   if (t.has('gnomish-cunning') && ['int', 'wis', 'cha'].includes(a)) notes.push('Advantage, from Gnomish Cunning.')
+  if (a === 'con' && hasFeat(c, 'war-caster')) notes.push('Advantage to keep Concentration, from War Caster.')
   return { ...sum(why, notes.join(' ') || undefined), trained }
 }
 export function skill(c: Character, id: string): Scored & { trained: boolean; expert: boolean } {
@@ -271,7 +291,9 @@ export function adept(c: Character, s: Spell): { line: string; low?: number } | 
 }
 /** A spell as this character casts it. Telekinetic makes Mage Hand reach farther and need nothing. */
 export function spellFor(c: Character, id: string): Spell {
-  const s = SPELL.get(id)!; if (id !== 'mage-hand' || !hasFeat(c, 'telekinetic')) return s
+  let s = SPELL.get(id)!; const far = +(s.range.match(/^(\d+) feet$/)?.[1] ?? 0)
+  if (s.atk && far >= 10 && hasFeat(c, 'spell-sniper')) s = { ...s, range: `${far + 60} feet` }
+  if (id !== 'mage-hand' || !hasFeat(c, 'telekinetic')) return s
   return { ...s, range: '60 feet', comp: '', text: s.text.replace('more than 30 feet away', 'more than 60 feet away') + ' With Telekinetic, you can also make the hand Invisible.' }
 }
 /** A spell's dice, with the caster's modifier when the spell adds it to that same roll. */
@@ -283,7 +305,7 @@ export const slots = (c: Character) => row(c).slots.map((n, i) => ({ lv: i + 1, 
 export type Attack = { id: string; key: string; name: string; hit?: Scored; dc?: string; dmg: string; range: string; mastery?: string; note?: string; low?: number; turn?: { label: string; n: number } }   // `turn` is flat damage that only counts when you take the Attack action
 export function attacks(c: Character): Attack[] {
   const ab = abilities(c), p = prof(c.level), out: Attack[] = [], M = (a: Ab) => mod(ab[a].value), inv = invocations(c)
-  const mastered = new Set(Object.keys(c.picks).filter(k => k.startsWith('mastery:')).flatMap(k => c.picks[k])), die = c.classId === 'monk' ? row(c).res.martial_arts_die : 0
+  const mastered = new Set(Object.keys(c.picks).filter(k => k.startsWith('mastery:') || k.endsWith(':mastery')).flatMap(k => c.picks[k])), die = c.classId === 'monk' ? row(c).res.martial_arts_die : 0
   const plus = (n: number) => n ? ` ${n < 0 ? '−' : '+'} ${Math.abs(n)}` : ''
   const lone = freeHands(c) > 0, armed = equipped(c).filter(x => WEAPON.has(x.id ?? ''))
   armed.forEach((held, i) => {
@@ -296,19 +318,27 @@ export function attacks(c: Character): Attack[] {
     if (canUseWeapon(c, w) || blade) why.push({ label: 'Proficiency', n: p })
     if (w.ranged && hasFeat(c, 'archery')) why.push({ label: 'Archery', n: 2 })
     if (magic) why.push({ label: held.name ?? 'Magic weapon', n: magic })
-    const both = !!w.two && lone, base = both ? w.two : w.dice, size = +(base.split('d')[1] ?? 0), dice = monk && die > size ? `1d${die}` : base
+    const duel = !w.ranged && !w.props.includes('two-handed') && armed.length === 1 && hasFeat(c, 'dueling') ? 2 : 0
+    const both = !!w.two && lone && !duel, base = both ? w.two : w.dice, size = +(base.split('d')[1] ?? 0), dice = monk && die > size ? `1d${die}` : base
     const notes = []
     if (both && dice === w.two) notes.push(`${w.dice}${plus(M(a) + magic)} if your other hand is busy`)
-    else if (w.two && !both) notes.push(`${w.two}${plus(M(a) + magic)} with your other hand free`)
-    if (w.props.includes('light')) notes.push('Light: attack with a second light weapon as a bonus action')
+    else if (w.two && !both) notes.push(`${w.two}${plus(M(a) + magic)} in two hands`)
+    if (duel) notes.push('2 of the damage is from Dueling')
+    if (w.props.includes('thrown') && hasFeat(c, 'thrown-weapon-fighting')) notes.push('2 more damage when you throw it')
+    if (hasFeat(c, 'piercer') && w.type === 'Piercing') notes.push('Piercer: once a turn, reroll one damage die')
+    if (hasFeat(c, 'slasher') && w.type === 'Slashing') notes.push('Slasher: once a turn, cut its Speed by 10 feet')
+    if (hasFeat(c, 'crusher') && w.type === 'Bludgeoning') notes.push('Crusher: once a turn, push it 5 feet')
+    if (hasFeat(c, 'charger') && !w.ranged) notes.push('Charger: 1d8 more or a 10-foot push after a 10-foot run')
+    if (w.props.includes('light')) notes.push(hasFeat(c, 'dual-wielder') ? 'Light: attack with a different one-handed melee weapon as a bonus action' : 'Light: attack with a second light weapon as a bonus action')
     if (w.props.includes('two-handed')) notes.push('Needs both hands')
     const heavy = w.props.includes('heavy') && hasFeat(c, 'great-weapon-master')
     if (heavy) notes.push(`${p} more damage when you attack on your turn, from Great Weapon Master`)
     if (!canUseWeapon(c, w) && !blade) notes.push('You are not trained with this')
-    out.push({ id: w.id, key: `${w.id}-${i}`, name: held.name ?? w.name, hit: sum(why), dmg: `${dice}${plus(M(a) + magic)} ${w.type.toLowerCase()}`, range: w.range === '5' ? (w.props.includes('reach') ? '10 ft' : '5 ft') : `${w.range} ft`, mastery: mastered.has(w.id) ? w.mastery : undefined, turn: heavy ? { label: 'Great Weapon Master', n: p } : undefined, note: notes.join('. ') || undefined })
+    out.push({ id: w.id, key: `${w.id}-${i}`, name: held.name ?? w.name, hit: sum(why), dmg: `${dice}${plus(M(a) + magic + duel)} ${w.type.toLowerCase()}`, range: w.range === '5' ? (w.props.includes('reach') ? '10 ft' : '5 ft') : `${w.range} ft`, mastery: mastered.has(w.id) ? w.mastery : undefined, turn: heavy ? { label: 'Great Weapon Master', n: p } : undefined, note: notes.join('. ') || undefined })
   })
+  const brawl = hasFeat(c, 'unarmed-fighting') ? (freeHands(c) === 2 ? 8 : 6) : hasFeat(c, 'tavern-brawler') ? 4 : 0, punch = Math.max(die, brawl)
   const fist: Ab = die && M('dex') > M('str') ? 'dex' : 'str'
-  out.push({ id: 'unarmed', key: 'unarmed', name: 'Unarmed strike', hit: sum([{ label: abName(fist), n: M(fist) }, { label: 'Proficiency', n: p }]), dmg: die ? `1d${die}${plus(M(fist))} bludgeoning` : `${Math.max(0, 1 + M(fist))} bludgeoning`, range: '5 ft', note: 'Or grapple or shove instead of damage' })
+  out.push({ id: 'unarmed', key: 'unarmed', name: 'Unarmed strike', hit: sum([{ label: abName(fist), n: M(fist) }, { label: 'Proficiency', n: p }]), dmg: punch ? `1d${punch}${plus(M(fist))} bludgeoning` : `${Math.max(0, 1 + M(fist))} bludgeoning`, range: '5 ft', note: 'Or grapple or shove instead of damage' })
   const step = c.level >= 17 ? 4 : c.level >= 11 ? 3 : c.level >= 5 ? 2 : 1
   for (const r of readySpells(c)) {
     const s = SPELL.get(r.id)!
@@ -317,7 +347,7 @@ export function attacks(c: Character): Attack[] {
     let add = 0; const mine = r.from === D.classes[c.classId].name
     if (inv.includes('agonizing-blast') && got(c, 'inv:agonizing-blast')[0] === s.id) add += M('cha')
     if (mine && got(c, 'strikes')[0] === 'cantrip') add += M('wis')
-    out.push({ id: s.id, key: s.id, name: s.name, hit: s.atk ? k.hit : undefined, dc: s.save ? `${abName(s.save)} save, DC ${k.dc.value}` : undefined, dmg: `${beams ? s.dice : s.dice.replace(/^1/, String(step))}${plus(add)} ${(s.dtype[0] ?? '').toLowerCase()}`.trim(), range: s.range, note: [beams && `${step} beams, roll to hit for each`, adept(c, s)?.line.replace(/\.$/, '')].filter(Boolean).join('. ') || undefined, low: adept(c, s)?.low })
+    out.push({ id: s.id, key: s.id, name: s.name, hit: s.atk ? k.hit : undefined, dc: s.save ? `${abName(s.save)} save, DC ${k.dc.value}` : undefined, dmg: `${beams ? s.dice : s.dice.replace(/^1/, String(step))}${plus(add)} ${(s.dtype[0] ?? '').toLowerCase()}`.trim(), range: spellFor(c, s.id).range, note: [beams && `${step} beams, roll to hit for each`, adept(c, s)?.line.replace(/\.$/, '')].filter(Boolean).join('. ') || undefined, low: adept(c, s)?.low })
   }
   return out
 }
@@ -354,6 +384,12 @@ export function resources(c: Character): Resource[] {
   if (t.has('stonecunning')) add('Stonecunning', p, LONG, 'Bonus action: feel creatures through stone for 10 minutes.')
   if (t.has('adrenaline-rush')) add('Adrenaline Rush', p, SHORT, `Bonus action: Dash and gain ${p} temporary hit points.`)
   if (t.has('relentless-endurance')) add('Relentless Endurance', 1, LONG, 'Drop to 1 HP instead of 0.')
+  const f = new Set(featList(c).map(f => f.id))
+  if (f.has('lucky')) add('Luck points', p, LONG, 'Advantage for you, or Disadvantage for someone attacking you.')
+  if (f.has('mage-slayer')) add('Guarded Mind', 1, SHORT, 'Turn a failed Intelligence, Wisdom or Charisma save into a success.')
+  if (f.has('ritual-caster')) add('Quick Ritual', 1, LONG, 'Cast a ritual at its normal speed without a slot.')
+  if (f.has('chef')) add('Chef’s treats', p, LONG, `Bonus action to eat: ${p} temporary hit points.`)
+  if (f.has('boon-of-recovery')) { add('Last Stand', 1, LONG, 'Drop to 1 HP instead of 0 and regain half your maximum.'); add('Recovery dice (d10)', 10, LONG, 'Bonus action: spend any number and heal that much.') }
   const seen = new Set<string>()
   for (const s of alwaysReady(c)) if (typeof s.free === 'number' && !seen.has(s.id + s.from)) { seen.add(s.id + s.from); add(`Free ${SPELL.get(s.id)!.name}`, s.free, s.from === 'Signature Spells' ? SHORT : LONG, `One cast without a spell slot, from ${s.from}.`) }
   for (const [k, l] of Object.entries(c.notes)) if (noteLevel(k) <= L) for (const n of l) if (n.uses) add(n.name, n.uses, 'Check your book', n.text)

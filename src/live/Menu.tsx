@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Rules } from '../ui/bits'
 import { SPELL, WEAPON } from '../rules/data'
-import { abilities, mod, prof, sign, type Attack, type Held as Feature } from '../rules/engine'
+import { abilities, hasFeat, mod, prof, sign, type Attack, type Held as Feature } from '../rules/engine'
 import { friends as allies } from './aim'
 import { BASICS, type Basic } from './basics'
 import { boost, spendBoons, type Boon } from './boons'
@@ -30,7 +30,8 @@ export function Menu(p: P) {
   if (at) return <div className="menu"><button className="link" onClick={() => setAt(null)}>Back to your choices</button><One {...p} at={at} set={set} /></div>
   const open = (go: () => void) => () => { close(); go() }, more = m ? attacksLeft(turn, m.per) : 0, cunning = !!m?.f.some(y => y.id === 'rogue_cunning-action')
   const own = (m?.f ?? []).filter(y => y.when === k && y.id !== 'rogue_cunning-action'), has = (y: Feature) => m!.leftOf(y) !== 0 || !!y.maneuver && c!.level >= 15
-  const spells = m ? m.spells(k).filter(r => !/minute|hour/i.test(SPELL.get(r.id)!.time)) : [], surge = m?.f.find(y => y.id === 'fighter_action-surge'), light = m?.list.filter(a => WEAPON.get(a.id)?.props.includes('light')) ?? []
+  const spells = m ? m.spells(k).filter(r => !/minute|hour/i.test(SPELL.get(r.id)!.time)) : [], surge = m?.f.find(y => y.id === 'fighter_action-surge'), arms = m?.list.filter(a => WEAPON.has(a.id)) ?? [], isLight = (a: Attack) => WEAPON.get(a.id)!.props.includes('light'), pair = !!c && hasFeat(c, 'dual-wielder'),
+    light = arms.filter(a => isLight(a) || pair && arms.some(isLight) && !WEAPON.get(a.id)!.ranged && !WEAPON.get(a.id)!.props.includes('two-handed'))
   const out = [...own.filter(y => !has(y)).map(y => y.name), ...(m ? spells.filter(r => !m.castable(r)).map(r => SPELL.get(r.id)!.name) : [])]
   const basics = (l: Basic[]) => l.map(b => <Row key={b.id} name={b.name} hint={b.hint} go={() => setAt({ basic: b })} />)
   const attack = (a: Attack, how?: 'offhand') => <Row key={a.key} name={a.name} tag={a.hit ? sign(a.hit.value) : a.dc!.replace(/^(\w{3})\w* save, /, '$1 ')} go={open(() => m!.swing(a, undefined, how))} />

@@ -232,7 +232,7 @@ function gear(p: Pdf, c: Character, flow: Flow) {
   const cw = (col.w - 16) / 5; ['Copper', 'Silver', 'Electrum', 'Gold', 'Platinum'].forEach((n, i) => { const x = col.x + i * (cw + 4); p.grid(x, col.y, cw, 42); p.text(n, x + cw / 2, col.y + 53, { size: SMALL, align: 'center' }) }); col.y += 64
   p.text('Attuned magic items, 3 at most', col.x, col.y + 10, { f: 'bold' }); for (let i = 1; i <= 3; i++) p.line(col.x, col.y + 12 + i * 20, col.x + col.w, col.y + 12 + i * 20, RULE, .5); col.y += 82
   const bg = D.backgrounds.find(b => b.id === c.background), langs = ['Common', ...got(c, 'languages'), ...got(c, 'languages:2'), ...(c.classId === 'rogue' ? ["Thieves' Cant"] : []), ...(c.classId === 'druid' ? ['Druidic'] : [])]
-  const tools = [bg?.tool, ...got(c, 'tools'), ...got(c, 'tools:war'), c.classId === 'rogue' && bg?.id !== 'criminal' && "Thieves' Tools", c.classId === 'druid' && 'Herbalism Kit'].filter(Boolean)
+  const tools = [bg?.tool, ...got(c, 'tools'), ...got(c, 'tools:war'), ...Object.keys(c.picks).filter(k => /:tools$/.test(k)).flatMap(k => got(c, k)), c.classId === 'rogue' && bg?.id !== 'criminal' && "Thieves' Tools", c.classId === 'druid' && 'Herbalism Kit'].filter(Boolean)
   flow.box('Background and training', '', [...p.strips(`**Background:** ${bgName(c)}`, col.w - PAD * 2, { after: 2 }), ...p.strips(`**Languages:** ${langs.map(x => cap(String(x))).join(', ')}`, col.w - PAD * 2, { after: 2 }), ...(tools.length ? p.strips(`**Tools:** ${tools.join(', ')}`, col.w - PAD * 2) : [])])
   const write = (t: string) => writing(p, { ...flow.col, y: flow.col.y + 2, bottom: flow.col.bottom - foot + 6 }, t)
   write('Story, allies and notes'); if (!flow.lastOnPage) { flow.next(); write('More notes') }

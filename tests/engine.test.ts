@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest'
 import { blank, type Character } from '../src/rules/character'
 import { autofill, choices, prune, status } from '../src/rules/choices'
 import { ALL_BACKGROUNDS, ALL_SPECIES, arrayFor } from './helpers'
-import { D, SPELL } from '../src/rules/data'
-import { abilities, adept, armorClass, attacks, casting, equipped, features, freeHands, gains, hitPoints, initiative, readySpells, resources, save, skill, slots, speed, swapGear } from '../src/rules/engine'
+import { D, FEAT, SPELL } from '../src/rules/data'
+import { abilities, adept, armorClass, attacks, canUseArmor, casting, equipped, features, freeHands, gains, hitPoints, initiative, readySpells, resources, save, skill, slots, speed, swapGear } from '../src/rules/engine'
 import { breakUp } from '../src/ui/bits'
-import { CLASS, GIST } from '../src/rules/meta'
+import { ABILITIES, CLASS, FEAT_LINE, GIST } from '../src/rules/meta'
 
 const made = new Map<string, Character>()
 const make = (classId: string, level: number, over: Partial<Character> = {}): Character => {
@@ -293,4 +293,34 @@ it('Elemental Adept lifts low dice for its own element only', () => {
   expect(open(c)).toEqual([]); expect(prune(c).picks['asi:4:type']).toEqual(['cold']); expect(abilities(c).int.value).toBe(18)
   expect(['ray-of-frost', 'fire-bolt', 'ice-knife', 'chromatic-orb'].map(i => { const x = adept(c, SPELL.get(i)!); return x && (x.low ?? 'mixed') })).toEqual([2, undefined, 'mixed', 'mixed'])
   expect(attacks(c).filter(a => a.low).map(a => a.id)).toEqual(['ray-of-frost'])
+})
+
+describe('feats from the books', () => {
+  const at = (cls: string, level: number, id: string, over: Partial<Character> = {}) => make(cls, level, { ...over, picks: { ...over.picks, [level >= 19 && FEAT.get(id)!.type === 'epic-boon' ? 'asi:19' : 'asi:4']: [id] } })
+  it('each one can be picked, answered and shown', () => {
+    for (const f of D.feats) {
+      expect(FEAT_LINE[f.id]?.length, f.id).toBeGreaterThan(10)
+      for (const [cls, level] of [['fighter', 4], ['wizard', 9], ['cleric', 20], ['fighter', 20]] as [string, number][]) {
+        const key = f.type === 'epic-boon' ? 'asi:19' : f.type === 'origin' ? 'sp:feat' : f.type === 'fighting-style' ? 'style:1' : 'asi:4'
+        if (key === 'asi:19' && level < 19 || key === 'style:1' && cls !== 'fighter') continue
+        const b = make(cls, level, { species: 'human' }), c = autofill(prune({ ...b, picks: { ...b.picks, [key]: [f.id] } })), q = choices(c).find(q => q.key === key)!
+        if (q.opts.find(o => o.id === f.id)!.off) continue
+        expect(open(c), `${f.id} ${cls} ${level}`).toEqual([]); expect(prune(c).picks, f.id).toEqual(c.picks)
+        expect(features(c).some(x => x.name === f.name) || f.id === 'ability-score-improvement', f.id).toBe(true)
+        attacks(c); resources(c); speed(c); armorClass(c); ABILITIES.forEach(a => save(c, a.id)); readySpells(c).forEach(r => expect(SPELL.has(r.id)).toBe(true))
+      }
+    }
+  })
+  it('numbers they change', () => {
+    const f = make('fighter', 4), plain = { hp: hitPoints(f).value, sp: speed(f).value }
+    expect(hitPoints(make('fighter', 4, { species: 'human', picks: { 'sp:feat': ['tough'] } })).why.find(w => w.label === 'Tough')!.n).toBe(8)
+    expect(speed(at('rogue', 4, 'speedy')).why.find(w => w.label === 'Speedy')!.n).toBe(10); expect(plain.hp).toBeGreaterThan(0)
+    const r = at('fighter', 4, 'resilient'), a = r.picks['asi:4:ab'][0] as 'wis'; expect(['str', 'con']).not.toContain(a); expect(save(r, a).trained).toBe(true)
+    const w = at('wizard', 4, 'lightly-armored'); expect(canUseArmor(w, 'light') && canUseArmor(w, 'shield')).toBe(true); expect(canUseArmor(w, 'medium')).toBe(false)
+    const t = at('wizard', 4, 'fey-touched'); expect(readySpells(t).find(s => s.id === 'misty-step')!.free).toBe(1); expect(resources(t).some(x => x.name === 'Free Misty Step')).toBe(true)
+    const k = at('wizard', 4, 'keen-mind', { background: 'sage', picks: { 'asi:4:lore': ['arcana'] } }); expect(skill(k, 'arcana').expert).toBe(true)
+    const n = at('rogue', 4, 'keen-mind', { background: 'criminal', picks: { 'asi:4:lore': ['religion'] } }); expect([skill(n, 'religion').trained, skill(n, 'religion').expert]).toEqual([true, false])
+    const d = (style: string, equipped: { id: string }[]) => attacks({ ...make('fighter', 1, { picks: { 'style:1': [style], boost: ['str', 'str', 'con'] } }), gear: { ...f.gear, equipped } }).find(a => a.id === equipped[0]?.id || !equipped.length)!.dmg
+    expect(d('dueling', [{ id: 'longsword' }, { id: 'shield' }])).toBe('1d8 + 5 slashing'); expect(d('dueling', [{ id: 'shortsword' }, { id: 'dagger' }])).toBe('1d6 + 3 piercing'); expect(d('unarmed-fighting', [])).toBe('1d8 + 3 bludgeoning')
+  })
 })

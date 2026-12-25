@@ -2,7 +2,8 @@ import { ABILITIES, ARTISAN, CLASS, FEAT_LINE, GIST, INSTRUMENTS, LANGUAGES, MAS
 import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, SPECIES, SPELL, WEAPON, SUB_GIST, subclasses, type Spell } from './data'
 import type { Character } from './character'
 import { GOOD_MANEUVERS, MANEUVERS, NEW_MANEUVERS, USE_LINE } from './battle-master'
-import { abilities, canUseWeapon, featList, knownSpells, skillSet, spellbook, tidyGear, type Scored } from './engine'
+import { FEAT_ASK } from './more-feats'
+import { TRAINS, abilities, canUseArmor, canUseWeapon, expertSet, featList, knownSpells, prof, save, skillSet, spellbook, tidyGear, type Scored } from './engine'
 
 export type Opt = { id: string; name: string; line?: string; text?: string; off?: string; tag?: string }
 export type Choice = {
@@ -14,6 +15,7 @@ const levelsOf = (c: Character, id: string) => {
   const cl = D.classes[c.classId]
   return cl.features.find(f => f.id === id)?.levels ?? cl.subclass.features.find(f => f.id === id)?.levels ?? []
 }
+const anyOf = (l: string[]) => l.length > 1 ? `${l.slice(0, -1).join(', ')} or ${l.at(-1)}` : l[0]
 export const spellLine = (s: Spell) => {
   const how = s.atk ? 'Attack roll' : s.save ? `${s.save[0].toUpperCase() + s.save.slice(1)} save` : ''
   const time = s.time === 'action' ? '' : s.time === 'bonus-action' ? 'Bonus action' : s.time === 'reaction' ? 'Reaction' : s.time.replace(/^(\d+)-?(\w+)$/, '$1 $2')
@@ -81,25 +83,49 @@ export function choices(c: Character): Choice[] {
     return D.feats.filter(f => types.includes(f.type)).map(f => {
       let off: string | undefined
       if (have.some(h => h.id === f.id) && !['ability-score-improvement', 'skilled', 'magic-initiate', 'elemental-adept'].includes(f.id)) off = 'You already have this'
-      if (f.id === 'grappler' && Math.max(ab.str.value, ab.dex.value) < 13) off = 'Needs Strength or Dexterity 13'
-      if (f.id === 'great-weapon-master' && ab.str.value < 13) off = 'Needs Strength 13'
-      if (['boon-of-spell-recall', 'elemental-adept'].includes(f.id) && !meta.cast) off = 'Needs spellcasting'
+      const ask = FEAT_ASK[f.id]
+      if (ask?.min && !ask.min.some(a => ab[a].value >= 13)) off = `Needs ${anyOf(ask.min.map(abName))} 13`
+      if (ask?.train && !canUseArmor(c, ask.train, key)) off = `Needs training with ${ask.train === 'shield' ? 'shields' : `${ask.train} armor`}`
+      if (TRAINS[f.id]?.every(k => k === 'martial' ? meta.martial === 'all' : canUseArmor(c, k, key))) off = 'You already have this training'
+      if ((ask?.cast || f.id === 'boon-of-spell-recall') && !meta.cast) off = 'Needs spellcasting'
       return { id: f.id, name: f.name, line: FEAT_LINE[f.id], text: f.text, off }
     }).concat([{ id: 'custom', name: 'A feat from your own book', line: 'Type in its name and what it does.', text: '', off: undefined }])
   }
   /** Follow-up questions a feat brings with it. */
   const featExtras = (key: string, lv: number, id: string, fixed?: string) => {
     const all = ABILITIES.map(a => a.id)
+    const ask = FEAT_ASK[id], name = FEAT.get(id)?.name
+    if (ask) {
+      const from = id === 'resilient' ? all.filter(a => !save(c, a, key).trained) : ask.ab
+      bump(key + ':ab', lv, `${name}: raise ${from.length > 1 ? 'an ability' : abName(from[0])}`, id === 'resilient' ? 'One point, and you become trained in its saving throws.' : id === 'telekinetic' ? 'One point. It also sets how hard your shove is to resist.' : 'One point.', 1, from, 1, 20)
+    }
+    const oneSpell = (schools: string[], rec: string[]) => spells(key + ':spell', lv, `${name}: one more spell`, `A level 1 ${anyOf(schools)} spell. You cast it free once a day.`, 1, D.spells.filter(s => s.lv === 1 && schools.includes(s.school)), rec)
+    const sharpen = (from: string[], rec: string[]) => { const { prof, expert } = skillSetFull(c, key + ':lore')
+      add({ key: key + ':lore', lv, title: `${name}: which skill?`, help: 'You become trained in it. If you already are, your bonus counts twice.', rec: [...rec, ...from], opts: from.map(id => ({ id, name: SKILLS[id][0], line: SKILLS[id][2], tag: prof.has(id) ? 'Doubles' : 'New', off: expert.has(id) ? 'Already doubled' : undefined })) }) }
+    if (id === 'fey-touched') oneSpell(['divination', 'enchantment'], ['bless', 'command', 'hex', 'hunters-mark', 'sleep'])
+    if (id === 'shadow-touched') oneSpell(['illusion', 'necromancy'], ['disguise-self', 'silent-image', 'inflict-wounds', 'false-life'])
+    if (id === 'keen-mind') sharpen(['arcana', 'history', 'investigation', 'nature', 'religion'], ['investigation', 'arcana'])
+    if (id === 'observant') sharpen(['insight', 'investigation', 'perception'], ['perception'])
+    if (id === 'skill-expert') { skills(key + ':skills', lv, 'Skill Expert: a new skill', 'You become trained in it.', 1, Object.keys(SKILLS), ['perception', 'stealth', 'athletics']); expertise(key + ':expert', lv, 1) }
+    if (id === 'boon-of-skill') expertise(key + ':expert', lv, 1)
+    if (id === 'crafter') add({ key: key + ':tools', lv, title: 'Crafter: three crafts', help: 'Three kinds of artisan’s tools.', count: 3, rec: ARTISAN.filter(n => /^(Smith|Carp|Weav)/.test(n)), opts: ARTISAN.map(n => ({ id: n, name: n })) })
+    if (id === 'musician') add({ key: key + ':tools', lv, title: 'Musician: three instruments', help: 'What you can play.', count: 3, rec: ['Lute', 'Flute', 'Drum', 'Horn', 'Lyre', 'Viol'].filter(n => !got(c, 'tools').includes(n)), opts: INSTRUMENTS.map(n => ({ id: n, name: n, off: got(c, 'tools').includes(n) ? 'You already play it' : undefined })) })
+    if (id === 'ritual-caster') {
+      const rites = D.spells.filter(s => s.lv === 1 && s.rit), rec = ['find-familiar', 'detect-magic', 'unseen-servant', 'comprehend-languages', 'speak-with-animals', 'identify', 'alarm']
+      spells(key + ':rites', lv, `${prof(lv)} ritual spells`, 'From Ritual Caster. Always ready.', prof(lv), rites, rec)
+      for (const l of [5, 9, 13, 17]) if (l > lv && l <= c.level) spells(`${key}:rites${l}`, l, 'One more ritual spell', 'From Ritual Caster. Always ready.', 1, rites, rec)
+    }
+    if (id === 'weapon-master') {
+      const have = new Set(Object.keys(c.picks).filter(k => (k.startsWith('mastery:') || k.endsWith(':mastery')) && k !== key + ':mastery').flatMap(k => c.picks[k])), ok = D.weapons.filter(x => canUseWeapon(c, x))
+      add({ key: key + ':mastery', lv, title: 'Weapon Master: which weapon?', help: 'You can change it after a long rest.', rec: [...(meta.packs[c.gear.classPack]?.ids ?? []), ...meta.recMastery, 'quarterstaff', 'dagger', 'mace'].filter(x => !have.has(x) && ok.some(o => o.id === x)),
+        opts: ok.map(x => ({ id: x.id, name: x.name, line: `${x.mastery}: ${MASTERY_LINE[x.mastery]}`, tag: `${x.dice} ${x.type.toLowerCase()}`, text: D.masteries[x.mastery], off: have.has(x.id) ? 'Already mastered' : undefined })) })
+    }
     if (id === 'ability-score-improvement') bump(key + ':ab', lv, 'Raise your abilities', 'Two points. Put both in one ability, or split them. Even numbers are what count.', 2, all, 2, 20)
-    if (id === 'grappler') bump(key + ':ab', lv, 'Grappler: raise an ability', 'One point.', 1, ['str', 'dex'], 1, 20)
-    if (id === 'great-weapon-master') bump(key + ':ab', lv, 'Great Weapon Master: raise Strength', 'One point.', 1, ['str'], 1, 20)
     if (id === 'elemental-adept') {
-      bump(key + ':ab', lv, 'Elemental Adept: raise an ability', 'One point.', 1, ['int', 'wis', 'cha'], 1, 20)
       const taken = featList(c, key).filter(f => f.id === id).flatMap(f => got(c, f.key + ':type'))
       add({ key: key + ':type', lv, title: 'Elemental Adept: which element?', help: 'Pick the damage your spells deal most often.', rec: ['fire', 'cold', 'lightning', 'acid', 'thunder'].filter(t => !taken.includes(t)),
         opts: ['acid', 'cold', 'fire', 'lightning', 'thunder'].map(t => ({ id: t, name: t[0].toUpperCase() + t.slice(1), off: taken.includes(t) ? 'Already taken' : undefined })) })
     }
-    if (id === 'telekinetic') bump(key + ':ab', lv, 'Telekinetic: raise an ability', 'One point. It also sets how hard your shove is to resist.', 1, ['int', 'wis', 'cha'], 1, 20)
     if (id.startsWith('boon-')) bump(key + ':ab', lv, 'Epic Boon: raise an ability', 'One point, and it can go past 20.', 1, all, 1, 30)
     if (id === 'skilled') skills(key + ':skills', lv, 'Skilled: three skills', 'Pick any three.', 3, Object.keys(SKILLS), ['perception', 'stealth', 'insight', 'persuasion'])
     if (id === 'magic-initiate') {
@@ -172,7 +198,7 @@ export function choices(c: Character): Choice[] {
     const mast = (n: number) => { const m = meta.mastery; return c.classId === 'fighter' ? m[n >= 16 ? 3 : n >= 10 ? 2 : n >= 4 ? 1 : 0] : c.classId === 'barbarian' ? m[n >= 10 ? 2 : n >= 4 ? 1 : 0] : m[0] ?? 0 }
     const newMast = mast(l) - (l > 1 ? mast(l - 1) : 0)
     if (newMast) {
-      const key = `mastery:${l}`, have = new Set(Object.keys(c.picks).filter(k => k.startsWith('mastery:') && k !== key).flatMap(k => c.picks[k]))
+      const key = `mastery:${l}`, have = new Set(Object.keys(c.picks).filter(k => (k.startsWith('mastery:') || k.endsWith(':mastery')) && k !== key).flatMap(k => c.picks[k]))
       const ok = D.weapons.filter(x => canUseWeapon(c, x) && (c.classId !== 'barbarian' || !x.ranged))
       const mine = meta.packs[c.gear.classPack]?.ids.filter(i => WEAPON.has(i)) ?? []
       add({ key, lv: l, title: l === 1 ? `Master ${newMast} weapons` : 'Master one more weapon', help: 'These get a bonus effect when you use them. You can swap one after a long rest.', count: newMast,
@@ -255,8 +281,7 @@ export function choices(c: Character): Choice[] {
   return out
 }
 function skillSetFull(c: Character, except: string) {
-  const expert = new Set(Object.keys(c.picks).filter(k => k.startsWith('expert:') && k !== except).flatMap(k => c.picks[k]))
-  return { prof: skillSet(c, except), expert }
+  return { prof: skillSet(c, except), expert: expertSet(c, except) }
 }
 export type Status = 'done' | 'todo'
 /** Has this question been answered, and is the answer still allowed? */
