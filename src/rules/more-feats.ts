@@ -1,7 +1,7 @@
 // Feats that are not in the SRD, as our own short summaries of how they play. Do not paste book text into this file.
 import type { Feat } from './data'
 import type { Ab } from './meta'
-import { BOOK_FEATS, BOOK_FEAT_ASK, BOOK_FEAT_LINE } from './books/feats'
+import { BOOK_FEATS, BOOK_FEAT_ASK, BOOK_FEAT_LINE } from './books/older-feats'
 const w = (s: string) => s.split(' ') as Ab[]
 export const MORE_FEATS: Feat[] = [ ...BOOK_FEATS,
   { id: 'great-weapon-master', name: 'Great Weapon Master', type: 'general', text: 'Needs level 4 and Strength 13. Your Strength goes up by 1.\n\n**Heavy weapons.** When you take the Attack action on your turn and hit with a weapon that has the Heavy property, add your Proficiency Bonus to the damage. A longbow is Heavy, so it counts.\n\n**Hew.** When you score a Critical Hit with a melee weapon, or drop a creature to 0 Hit Points with one, you can attack once more with the same weapon as a Bonus Action.' },
@@ -121,7 +121,7 @@ export const MORE_FEAT_LINE: Record<string, string> = { ...BOOK_FEAT_LINE, 'grea
   'boon-of-speed': 'Bonus action: Disengage and break free. Move 30 feet farther.',
 }
 /** What a feat asks for: the abilities it can raise by 1, and what you need before you can take it. */
-export const FEAT_ASK: Record<string, { ab: Ab[]; min?: Ab[]; train?: string; cast?: boolean; needs?: string[]; martial?: boolean }> = { ...BOOK_FEAT_ASK,
+export const FEAT_ASK: Record<string, { ab: Ab[]; min?: Ab[]; train?: string; cast?: boolean; needs?: string[]; martial?: boolean; option?: string; species?: string[]; lineage?: string }> = { ...BOOK_FEAT_ASK,
   'great-weapon-master': { ab: w('str'), min: w('str') }, 'elemental-adept': { ab: w('int wis cha'), cast: true }, telekinetic: { ab: w('int wis cha') }, grappler: { ab: w('str dex'), min: w('str dex') },
   'actor': { ab: w('cha'), min: w('cha') },
   'athlete': { ab: w('str dex'), min: w('str dex') },

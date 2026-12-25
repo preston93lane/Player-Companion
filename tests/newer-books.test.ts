@@ -1,20 +1,21 @@
 // Feats, backgrounds, species and spells from the newer books.
 import { describe, expect, it } from 'vitest'
 import { blank, type Character } from '../src/rules/character'
-import { autofill, choices, prune, status } from '../src/rules/choices'
+import { autofill, choices, got, prune, status } from '../src/rules/choices'
 import { BACKGROUND, D, FEAT, SPELL, TRAIT } from '../src/rules/data'
 import { NATURAL_AC, LATER, NATURAL, OLDER_SPECIES, SAVE_HELP, TRAIT_USES } from '../src/rules/books/older-species'
 import { abilities, armorClass, attacks, features, initiative, languages, readySpells, resources, save, skill, speed } from '../src/rules/engine'
 import { BG_LINE, BG_PACKS, CLASS, FEAT_LINE, SKILLS, SPECIES_LINE } from '../src/rules/meta'
 import { ARMOR, WEAPON } from '../src/rules/data'
 import { BOOK_FEATS, BOOK_FEAT_ASK, FEAT_KIT, MARKS } from '../src/rules/books/feats'
+import { BG_EXTRA } from '../src/rules/books/older-pasts'
 import { FAERUN_SPELLS } from '../src/rules/books/faerun-spells'
 
 const make = (classId: string, level: number, over: Partial<Character> = {}): Character => autofill({ ...blank(), id: 't', name: 'T', classId, level, species: 'human', background: 'sage', ...over } as Character)
 const settled = (c: Character) => { expect(choices(c).filter(q => status(c, q) === 'todo').map(q => q.key)).toEqual([]); expect(prune(c).picks).toEqual(c.picks); expect(readySpells(c).every(s => s.ab && SPELL.has(s.id))).toBe(true); const r = resources(c).map(x => x.name); expect(new Set(r).size).toBe(r.length) }
 
 describe('every newer background', () => { for (const b of D.backgrounds.filter(b => b.book)) it(b.name, () => {
-  expect(b.abilities.length).toBe(3); expect(b.skills.every(s => SKILLS[s])).toBe(true); expect(FEAT.has(b.feat)).toBe(true); expect(BG_LINE[b.id]).toBeTruthy()
+  expect([3, 6]).toContain(b.abilities.length); expect(b.skills.length + (BG_EXTRA[b.id]?.skills?.[0] ?? 0)).toBe(2); expect(b.skills.every(s => SKILLS[s])).toBe(true); if (b.feat) expect(FEAT.has(b.feat)).toBe(true); else expect(BG_EXTRA[b.id]).toBeTruthy(); expect(BG_LINE[b.id]).toBeTruthy()
   expect(BG_PACKS[b.id].ids.every(i => WEAPON.has(i) || ARMOR.has(i))).toBe(true)
   for (const cls of ['fighter', 'wizard']) settled(make(cls, 4, { background: b.id }))
 }) })
@@ -27,8 +28,9 @@ describe('every newer feat', () => { for (const f of BOOK_FEATS) it(f.name, () =
   expect(FEAT_LINE[f.id].length).toBeLessThan(160); expect(/[\u2014\u2192]/.test(f.text + FEAT_LINE[f.id])).toBe(false)
   for (const id of [...(kit.cantrips ?? []), ...(kit.ready ?? []).map(r => r[0]), ...(kit.mark?.split(' ') ?? []), ...(kit.picks ?? []).flatMap(q => q.rec)]) expect(SPELL.has(id), id).toBe(true)
   for (const cls of ['wizard', 'fighter']) {
-    if (cls === 'fighter' && ask?.cast && !ask.needs) continue
-    const over: Record<string, string[]> = f.type === 'epic-boon' ? { 'asi:19': [f.id] } : f.type === 'origin' ? { 'sp:feat': [f.id] } : { ...(first ? { 'asi:4': [need!] } : {}), 'asi:8': [f.id] }, c = make(cls, f.type === 'epic-boon' ? 20 : 8, { picks: over })
+    if (cls === 'fighter' && ask?.cast && !ask.needs || cls === 'wizard' && ask?.martial && !ask.needs) continue
+    const from: Record<string, string[]> = { ...(ask?.lineage ? { lineage: [ask.lineage] } : {}), ...(ask?.option ? { 'sp:feat:option': [ask.option] } : {}) }
+    const over: Record<string, string[]> = f.type === 'epic-boon' ? { 'asi:19': [f.id] } : f.type === 'origin' ? { 'sp:feat': [f.id] } : { ...(first && need && FEAT.get(need)?.type === 'origin' && ask?.option ? { 'sp:feat': [need] } : first ? { 'asi:4': [need!] } : {}), 'asi:8': [f.id] }, c = make(cls, f.type === 'epic-boon' ? 20 : 8, { ...(ask?.species ? { species: ask.species[0] } : {}), picks: { ...from, ...over } })
     settled(c)
     expect(features(c).some(x => x.name === f.name)).toBe(true)
     for (const [name] of kit.uses ?? []) expect(resources(c).some(r => r.name === name), name).toBe(true)
@@ -70,4 +72,17 @@ it('the older species change the numbers', () => {
   expect(resources(of('gem-dragonborn')).map(r => r.name)).toEqual(expect.arrayContaining(['Breath Weapon', 'Gem Flight']))
   const simic = of('simic-hybrid'); expect(armorClass(simic).value).toBe(armorClass(simic).why.reduce((n, w) => n + w.n, 0)); expect(choices(simic).some(q => q.key === 'sp:later')).toBe(true); expect(choices(plain).some(q => q.key === 'sp:later')).toBe(false)
   expect(choices(make('ranger', 1, { species: 'kobold', picks: { lineage: ['kobold-sorcery'] } })).some(q => q.key === 'sp:cantrips')).toBe(true)
+})
+it('the older feats and backgrounds', () => {
+  const c = make('fighter', 4, { background: 'lorehold-student' }), cantrips = choices(c).find(q => q.key === 'bg:feat:cantrips')!
+  expect(choices(c).some(q => q.key === 'bg:feat:option')).toBe(false); expect(cantrips.count).toBe(2); expect(cantrips.opts.length).toBe(3)
+  const open = make('fighter', 1, { background: 'ruined' }); expect(choices(open).find(q => q.key === 'bg:feat')!.opts.map(o => o.id).sort()).toEqual(['alert', 'skilled', 'tough'])
+  expect(languages(make('fighter', 1, { background: 'giant-foundling' }))).toContain('Giant')
+  const off = (cls: string, id: string, over = {}) => choices(make(cls, 4, over)).find(q => q.key === 'asi:4')!.opts.find(o => o.id === id)!.off
+  expect(off('fighter', 'dwarven-fortitude')).toMatch(/Dwarf/); expect(off('fighter', 'dwarven-fortitude', { species: 'dwarf' })).toBeUndefined()
+  expect(off('fighter', 'agent-of-order')).toMatch(/Scion/); expect(off('wizard', 'fighting-initiate')).toMatch(/martial/); expect(off('fighter', 'metamagic-adept')).toMatch(/spellcasting/)
+  const style = make('fighter', 4, { picks: { 'asi:4': ['fighting-initiate'], 'asi:4:style': ['dueling'] } }); expect(features(style).some(f => f.name === 'Dueling')).toBe(true)
+  const tome = make('wizard', 4, { picks: { 'asi:4': ['eldritch-adept'], 'asi:4:inv': ['pact-of-the-tome'] } }); settled(tome); expect(got(tome, 'inv:tome0').length).toBe(3)
+  const meta = make('sorcerer', 4, { picks: { 'asi:4': ['metamagic-adept'] } }); settled(meta); expect(features(meta).filter(f => f.from === 'Metamagic').length).toBe(4)
+  expect(readySpells(make('fighter', 9, { background: 'rune-carver' })).filter(r => r.from === 'Rune Shaper').length).toBe(3)
 })

@@ -3,6 +3,7 @@ import type { Character } from '../rules/character'
 import { autofill, choices, got, prune, status, suggest, type Choice, type Opt } from '../rules/choices'
 import { ARMOR, BACKGROUND, D, FEAT, WEAPON, type Background, type Species } from '../rules/data'
 import { armorClass, bgName, className, features, gearIds, hitPoints, mod, packItems, sign, speciesName, speed, subName, tidyGear } from '../rules/engine'
+import { BG_EXTRA } from '../rules/books/older-pasts'
 import { ABILITIES, BG_LINE, BG_PACKS, CLASS, SKILLS, SPECIES_LINE, abName, type Ab } from '../rules/meta'
 import { MapStrip, Rules, Section, Step } from './bits'
 import { Shelf, Bump, Question, Row, Write } from './Question'
@@ -74,10 +75,17 @@ export function ClassStep({ c, put, fixedLevel }: { c: Character; put: (c: Chara
     {!fixedLevel && <div className="inline"><span><b>Starting level</b><br /><small>Already playing? Set your current level and rebuild the character here.</small></span><Step label="starting level" value={c.level} min={1} max={20} set={level => put({ ...c, level })} /></div>}
   </section>
 }
+/** "Insight and Religion", or "Survival, and one of Arcana or History". */
+function bgSkills(b: Background) {
+  const own = b.skills.map(s => SKILLS[s][0]).join(' and '), pick = BG_EXTRA[b.id]?.skills
+  if (!pick) return own
+  const n = pick[0] > 1 ? 'Two' : 'One', from = pick[1].length > 8 ? `${n.toLowerCase()} more of your choice` : `${n.toLowerCase()} of ${pick[1].map(s => SKILLS[s][0]).join(', ').replace(/, ([^,]+)$/, ' or $1')}`
+  return own ? `${own}, and ${from}` : from[0].toUpperCase() + from.slice(1)
+}
 export function BackgroundStep({ c, put }: { c: Character; put: (c: Character) => void }) {
-  const mine = CLASS[c.classId]?.main[0], pasts = [...D.backgrounds].sort((a, b) => +b.abilities.includes(mine) - +a.abilities.includes(mine))
-  const opt = (b: Background): Opt => ({ id: b.id, name: b.name, line: `${BG_LINE[b.id]} ${b.skills.map(s => SKILLS[s][0]).join(' and ')}. Raises ${b.abilities.map(abName).join(', ').replace(/, (\w+)$/, ' or $1')}.`, text: `**Feat: ${FEAT.get(b.feat)!.name}.** ${FEAT.get(b.feat)!.text}\n\n**Tools.** ${b.tool || 'Your pick'}\n\n**Gear.** ${packItems(BG_PACKS[b.id]).join(', ')}, ${BG_PACKS[b.id].gp} GP`, book: b.book })
-  const row = (b: Background) => <Row key={b.id} good={b.abilities.includes(mine)} on={c.background === b.id} tap={() => put({ ...c, background: b.id })} o={opt(b)} />
+  const mine = CLASS[c.classId]?.main[0], suits = (b: Background) => b.abilities.length < 6 && b.abilities.includes(mine), pasts = [...D.backgrounds].sort((a, b) => +suits(b) - +suits(a))
+  const opt = (b: Background): Opt => ({ id: b.id, name: b.name, line: `${BG_LINE[b.id]} ${bgSkills(b)}. Raises ${b.abilities.length === 6 ? 'any abilities you like' : b.abilities.map(abName).join(', ').replace(/, (\w+)$/, ' or $1')}.`, text: `${b.feat ? `**Feat: ${FEAT.get(b.feat)!.name}.** ${FEAT.get(b.feat)!.text}` : `**Feat.** ${BG_EXTRA[b.id]?.feats?.map(f => FEAT.get(f)!.name).join(', ').replace(/, ([^,]+)$/, ' or $1') ?? 'Any starting feat you like'}.`}\n\n**Tools.** ${b.tool || 'Your pick'}\n\n**Gear.** ${packItems(BG_PACKS[b.id]).join(', ')}, ${BG_PACKS[b.id].gp} GP`, book: b.book })
+  const row = (b: Background) => <Row key={b.id} good={suits(b)} on={c.background === b.id} tap={() => put({ ...c, background: b.id })} o={opt(b)} />
   return <section><h1>Who were you before?</h1><p className="help">Your background gives you two skills, a starting feat and three ability points.</p>
     <ul className="opts">{pasts.filter(b => !b.book).map(row)}</ul><Shelf opts={pasts.filter(b => b.book).map(opt)} row={o => row(D.backgrounds.find(b => b.id === o.id)!)} open={!!D.backgrounds.find(b => b.id === c.background)?.book} />
     <ul className="opts"><Row on={c.background === 'custom'} tap={() => put({ ...c, background: 'custom' })} o={{ id: 'custom', name: 'One from your own book', line: 'Name it, then pick its skills, feat and ability points.' }} /></ul>

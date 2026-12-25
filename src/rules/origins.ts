@@ -19,11 +19,11 @@ const PASTS: Past[] = [
   ['wayfarer', 'Wayfarer', 'dex wis cha', 'lucky', 'insight stealth', 'Thieves’ Tools', 'You grew up on the streets and got by.', 'dagger', '2 daggers, thieves’ tools, gaming set, bedroll, 2 pouches, traveler’s clothes', 16],
 ]
 PASTS.push(...BOOK_PASTS)
-export const MORE_BACKGROUNDS: Background[] = PASTS.map(([id, name, ab, feat, skills, tool, , , , , book]) => ({ id, name, abilities: w(ab) as Ab[], feat, skills: w(skills), tool, book }))
+export const MORE_BACKGROUNDS: Background[] = PASTS.map(([id, name, ab, feat, skills, tool, , , , , book]) => ({ id, name, abilities: w(ab) as Ab[], feat, skills: skills ? w(skills) : [], tool, book }))
 export const MORE_BG_LINE: Record<string, string> = Object.fromEntries(PASTS.map(p => [p[0], p[6]]))
 export const MORE_BG_PACKS: Record<string, Pack> = Object.fromEntries(PASTS.map(p => [p[0], { name: '', ids: p[7] ? w(p[7]) : [], also: p[8].replace(/’/g, "'"), gp: p[9] }]))
 /** Which list Magic Initiate draws from, for the backgrounds that come with it. */
-export const BG_MAGIC: Record<string, string> = { acolyte: 'cleric', sage: 'wizard', guide: 'druid', 'genie-touched': 'wizard', 'moonwell-pilgrim': 'druid' }
+export const BG_MAGIC: Record<string, string> = { acolyte: 'cleric', sage: 'wizard', guide: 'druid', 'genie-touched': 'wizard', 'moonwell-pilgrim': 'druid', 'astral-drifter': 'cleric' }
 
 const t = (id: string, name: string, text: string, level = 1) => ({ id, name, text, level })
 export const MORE_SPECIES: Species[] = [ ...BOOK_SPECIES,

@@ -24,6 +24,7 @@ export const SKILLS: Record<string, [string, Ab, string]> = {
   religion: ['Religion', 'int', 'Know gods and rites'], 'sleight-of-hand': ['Sleight of Hand', 'dex', 'Pick pockets, palm things'],
   stealth: ['Stealth', 'dex', 'Stay unseen and unheard'], survival: ['Survival', 'wis', 'Track, forage, find the way'],
 }
+export const RARE_LANGUAGES = ['Abyssal', 'Celestial', 'Deep Speech', 'Infernal', 'Primordial', 'Sylvan', 'Undercommon']
 export const LANGUAGES = ['Common Sign Language', 'Draconic', 'Dwarvish', 'Elvish', 'Giant', 'Gnomish', 'Goblin', 'Halfling', 'Orc']
 export const INSTRUMENTS = ['Bagpipes', 'Bodhran', 'Drum', 'Dulcimer', 'Flute', 'Horn', 'Lute', 'Lyre', 'Pan flute', 'Shawm', 'Viol']
 export const ARTISAN = ["Alchemist's supplies", "Brewer's supplies", "Calligrapher's supplies", "Carpenter's tools", "Cartographer's tools", "Cobbler's tools", "Cook's utensils", "Glassblower's tools", "Jeweler's tools", "Leatherworker's tools", "Mason's tools", "Painter's supplies", "Potter's tools", "Smith's tools", "Tinker's tools", "Weaver's tools", "Woodcarver's tools"]

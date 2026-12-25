@@ -5,7 +5,7 @@ import type { Feat } from '../data'
 export const FR = 'Heroes of Faerûn', EB = 'Forge of the Artificer', AB = 'Astarion’s Book of Hungers', LW = 'Lorwyn: First Light'
 type Back = 'long' | 'short'
 /** A spell or cantrip the player picks when they take the feat. */
-export type FeatPick = { key: string; title: string; help: string; cls?: string[]; schools?: string[]; lv: number; upTo?: boolean; free?: boolean; back?: Back; rec: string[] }
+export type FeatPick = { key: string; title: string; help: string; cls?: string[]; schools?: string[]; lv: number; upTo?: boolean; free?: boolean; back?: Back; rec: string[]; ids?: string[]; count?: number; from?: number }
 export type FeatKit = {
   asks?: boolean                                        // ask which ability powers its spells, when the feat doesn't raise one
   power?: Ab                                            // the ability that powers its spells, when there is no choice
@@ -15,16 +15,20 @@ export type FeatKit = {
   skill?: string[]; instrument?: boolean; lang?: string
   /** What it lets you do a few times before a rest. */
   uses?: [name: string, n: number | 'prof', back: Back, what: string][]
+  /** A kind to pick, such as which giant or which college, that brings more with it. */
+  option?: { title: string; help: string; rec: string[]; opts: { id: string; name: string; line: string; text: string; kit?: FeatKit }[] }
+  will?: string[]; back?: Back                          // spells cast as often as you like; when the free casts of `ready` come back
+  craft?: boolean; tongue?: boolean; expert?: boolean; invocation?: boolean; metamagic?: boolean; style?: boolean
   mark?: string                                         // spells a dragonmark adds to the class list
 }
-type Ask = { ab: Ab[]; min?: Ab[]; train?: string; cast?: boolean; needs?: string[]; martial?: boolean }
+type Ask = { ab: Ab[]; min?: Ab[]; train?: string; cast?: boolean; needs?: string[]; martial?: boolean; option?: string; species?: string[]; lineage?: string }
 const w = (s: string) => s.split(' '), ALL = w('str dex con int wis cha') as Ab[]
 const AB_NAME: Record<string, string> = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' }
 const or = (l: string[]) => l.length > 1 ? `${l.slice(0, -1).join(', ')} or ${l.at(-1)}` : l[0]
-const raises = (ab: Ab[]) => ab.length === 6 ? 'One ability of your choice goes up by 1.' : `Your ${or(ab.map(a => AB_NAME[a]))} goes up by 1.`
+const raises = (ab: Ab[]) => !ab.length ? '' : ab.length === 6 ? 'One ability of your choice goes up by 1.' : `Your ${or(ab.map(a => AB_NAME[a]))} goes up by 1.`
 export const BOOK_FEATS: Feat[] = [], BOOK_FEAT_LINE: Record<string, string> = {}, BOOK_FEAT_ASK: Record<string, Ask> = {}, FEAT_KIT: Record<string, FeatKit> = {}
-const feat = (book: string, type: string, id: string, name: string, line: string, text: string, kit: FeatKit = {}, ask?: Ask, needs = '') => {
-  const intro = type === 'general' ? `Needs level 4${needs && ` and ${needs}`}. ${raises(ask!.ab)}\n\n` : type === 'epic-boon' ? `${needs && `Needs ${needs}. `}${raises(ask!.ab)}\n\n` : ''
+export const feat = (book: string, type: string, id: string, name: string, line: string, text: string, kit: FeatKit = {}, ask?: Ask, needs = '') => {
+  const intro = type === 'general' ? `Needs level 4${needs && ` and ${needs}`}. ${raises(ask!.ab)}`.trim() + '\n\n' : type === 'epic-boon' ? `${needs && `Needs ${needs}. `}${raises(ask!.ab)}\n\n` : ''
   BOOK_FEATS.push({ id, name, type, text: intro + text, book }); BOOK_FEAT_LINE[id] = line; FEAT_KIT[id] = kit; if (ask) BOOK_FEAT_ASK[id] = ask
 }
 

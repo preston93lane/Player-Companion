@@ -1,11 +1,12 @@
 // Backgrounds and species from the newer books, as our own short summaries. Do not paste book text into this file.
 import { OLDER_KIT, OLDER_SPECIES, OLDER_SPECIES_LINE } from './older-species'
+import { OLDER_PASTS } from './older-pasts'
 import type { Species } from '../data'
 import { AB, EB, FR, LW } from './feats'
 /** Same shape as the backgrounds in origins.ts, with the book first. An empty tool asks the player to pick a craft or an instrument. */
 export type Past = [string, string, string, string, string, string, string, string, string, number, string?]
 const from = (book: string, l: Past[]): Past[] => l.map(p => [...p.slice(0, 10), book] as unknown as Past)
-export const BOOK_PASTS: Past[] = [
+export const BOOK_PASTS: Past[] = [ ...OLDER_PASTS,
   ...from(FR, [
     ['chondathan-freebooter', 'Chondathan Freebooter', 'str dex wis', 'skilled', 'athletics sleight-of-hand', 'Weaver’s Tools', 'You sailed for coin and loot.', 'dagger', 'weaver’s tools, backpack, ball bearings, basket, bedroll, bucket, 3 days of rations, rope, signal whistle, traveler’s clothes', 38],
     ['dead-magic-dweller', 'Dead Magic Dweller', 'str con wis', 'healer', 'medicine survival', 'Leatherworker’s Tools', 'You grew up where magic doesn’t work.', 'greatclub', 'leatherworker’s tools, bedroll, blanket, healer’s kit, pole, 3 days of rations, tent, tinderbox, 5 torches, traveler’s clothes, waterskin', 32],
