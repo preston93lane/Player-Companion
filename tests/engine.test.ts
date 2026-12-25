@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { blank, type Character } from '../src/rules/character'
 import { autofill, choices, prune, status } from '../src/rules/choices'
 import { ALL_BACKGROUNDS, ALL_SPECIES, arrayFor } from './helpers'
-import { D, FEAT, SPELL } from '../src/rules/data'
+import { D, FEAT, SPELL, SUB_GIST } from '../src/rules/data'
 import { abilities, adept, armorClass, attacks, canUseArmor, casting, equipped, features, freeHands, gains, hitPoints, initiative, readySpells, resources, save, skill, slots, speed, swapGear } from '../src/rules/engine'
 import { breakUp } from '../src/ui/bits'
 import { ABILITIES, CLASS, FEAT_LINE, GIST } from '../src/rules/meta'
@@ -209,7 +209,7 @@ describe('changing your mind', () => {
 
 it('every class feature has a plain summary', () => {
   const all = Object.values(D.classes).flatMap(c => [...c.features, ...c.subclass.features]).filter(f => !/(improvement|epic-boon|_spellcasting)$/.test(f.id) || f.id.includes('brutal') || f.id.includes('elemental'))
-  expect(all.filter(f => !GIST[f.id]).map(f => f.id)).toEqual([])
+  expect(all.filter(f => !GIST[f.id] && !SUB_GIST[f.id]).map(f => f.id)).toEqual([])
   expect([...D.invocations.map(i => 'inv_' + i.id), ...D.metamagic.map(m => 'meta_' + m.id)].filter(k => !GIST[k])).toEqual([])
   expect(SPELL.get('bless')!.atk).toBe(false); expect(SPELL.get('fire-bolt')!.atk).toBe(true)
 })

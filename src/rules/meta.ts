@@ -1,3 +1,4 @@
+import { ARTIFICER_GIST, ARTIFICER_META } from './books/artificer'
 import { MORE_FEAT_LINE } from './more-feats'
 import { MORE_BG_LINE, MORE_BG_PACKS, MORE_SPECIES_LINE } from './origins'
 // What the SRD tables don't say in a usable form: training, starter gear, and our own advice.
@@ -35,6 +36,7 @@ export type ClassMeta = {
 const all = Object.keys(SKILLS)
 // `array` is the SRD's suggested standard array in the order Str Dex Con Int Wis Cha.
 export const CLASS: Record<string, ClassMeta> = {
+  artificer: ARTIFICER_META,
   barbarian: { line: 'Get angry, hit hard, and shrug off damage that would drop anyone else.', plays: w('fight'), track: 1, array: [15, 13, 14, 10, 12, 8], main: ['str', 'con'],
     skills: [2, w('animal-handling athletics intimidation nature perception survival')], recSkills: w('athletics perception'), armor: w('light medium shield'), martial: 'all', mastery: [2, 3, 4], recMastery: w('greataxe handaxe maul javelin'), spells: [],
     packs: [{ name: 'Greataxe and handaxes', ids: w('greataxe handaxe'), also: "4 handaxes, explorer's pack", gp: 15 }, { name: 'Just the gold', ids: [], also: '', gp: 75 }] },
@@ -112,7 +114,7 @@ export const FEAT_LINE: Record<string, string> = {
   'boon-of-irresistible-offense': 'Your weapon damage ignores resistance, and 20s hit harder.', 'boon-of-spell-recall': 'Sometimes a spell costs no slot.', 'boon-of-the-night-spirit': 'Turn invisible in the dark, and resist most damage there.', 'boon-of-truesight': 'See through illusions, darkness and invisibility.',
 }
 // One plain line per feature, shown before the rules text.
-export const GIST: Record<string, string> = Object.fromEntries(`
+export const GIST: Record<string, string> = Object.assign(Object.fromEntries(`
 barbarian_rage|Bonus action. Take half damage from weapons and hit harder with Strength.
 barbarian_unarmored-defense|Without armor, your Armor Class uses Dexterity and Constitution.
 barbarian_weapon-mastery|Your chosen weapons do something extra when they hit.
@@ -340,4 +342,4 @@ evoker_potent-cantrip|Your cantrips deal half damage even when they fail.
 evoker_sculpt-spells|Keep friends safe inside your own blasts.
 evoker_empowered-evocation|Add Intelligence to evocation damage.
 evoker_overchannel|Deal maximum damage with a spell, at a price.
-`.trim().split('\n').map(l => l.split('|') as [string, string]))
+`.trim().split('\n').map(l => l.split('|') as [string, string])), ARTIFICER_GIST)

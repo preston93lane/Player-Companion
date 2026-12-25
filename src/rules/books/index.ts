@@ -4,7 +4,9 @@ import type { Ab } from '../meta'
 import { asClass, slugify, type Book, type Power } from './kit'
 import { PHB_MARTIAL } from './phb-martial'
 import { PHB_MAGIC } from './phb-magic'
-export const BOOKS: Book[] = [...PHB_MARTIAL, ...PHB_MAGIC]
+import { ARTIFICERS } from './artificer'
+import { FAERUN } from './faerun'
+export const BOOKS: Book[] = [...PHB_MARTIAL, ...PHB_MAGIC, ...ARTIFICERS, ...FAERUN]
 export const BOOK = new Map(BOOKS.map(b => [b.id, b]))
 const built = BOOKS.map(b => ({ cls: b.cls, sub: asClass(b) }))
 export const bookSubs = (cls: string): ClassData['subclass'][] => built.filter(x => x.cls === cls).map(x => x.sub)

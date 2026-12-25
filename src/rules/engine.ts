@@ -6,7 +6,8 @@ import { MANEUVER, superiority } from './battle-master'
 import { GLAMOUR_SPELLS } from './glamour'
 import { BG_MAGIC } from './origins'
 import { BOOK, POWER, borrowed, borrows } from './books'
-import type { At, Uses } from './books/kit'
+import { PLAN } from './books/artificer'
+import type { At, Train, Uses } from './books/kit'
 
 export type Why = { label: string; n: number }
 export type Scored = { value: number; why: Why[]; note?: string }
@@ -67,14 +68,14 @@ export function featList(c: Character, except = ''): FeatHeld[] {
 export const hasFeat = (c: Character, id: string, except = '') => featList(c, except).some(f => f.id === id)
 export function skillSet(c: Character, except = ''): Set<string> {
   const s = new Set(BACKGROUND.get(c.background)?.skills ?? [])
-  for (const k of Object.keys(c.picks)) if (k !== except && (['skills', 'sp:skill', 'sp:skill2', 'primal', 'lore', 'war'].includes(k) || k.endsWith(':skills'))) got(c, k).forEach(x => s.add(x))
+  for (const k of Object.keys(c.picks)) if (k !== except && (['skills', 'sp:skill', 'sp:skill2', 'primal', 'lore', 'war'].includes(k) || k.endsWith(':skills') || k.endsWith(':both'))) got(c, k).forEach(x => s.add(x))
   for (const k of Object.keys(c.picks)) if (k !== except && k.endsWith(':lore')) got(c, k).forEach(x => s.add(x))
   if (subclassId(c) === 'warrior-of-mercy' && (!except || /^asi/.test(except))) ['insight', 'medicine'].forEach(x => s.add(x))      // left out of the level 1 questions, whose answers came first
   if (hasFeat(c, 'boon-of-skill')) Object.keys(SKILLS).forEach(x => s.add(x))
   return s
 }
 export function expertSet(c: Character, except = '') {
-  const s = new Set(Object.keys(c.picks).filter(k => k !== except && (k.startsWith('expert:') || k.endsWith(':expert'))).flatMap(k => c.picks[k]))
+  const s = new Set(Object.keys(c.picks).filter(k => k !== except && (k.startsWith('expert:') || k.endsWith(':expert') || k.endsWith(':both'))).flatMap(k => c.picks[k]))
   for (const k of Object.keys(c.picks)) if (k !== except && k.endsWith(':lore')) for (const x of c.picks[k]) if (skillSet(c, k).has(x)) s.add(x)      // Keen Mind and Observant double a skill you already had
   return s
 }
@@ -95,14 +96,17 @@ export function alwaysReady(c: Character): Ready[] {
   const out: Ready[] = [], cl = D.classes[c.classId], cast = castOf(c), sub = subclassId(c), mine = book(c)
   if (!cl) return out
   for (const [l, n] of ALWAYS[c.classId] ?? []) if (c.level >= l) out.push({ id: byName.get(slug(n))!, from: cl.name, ab: cast })
-  if (sub === cl.subclass.id) for (const f of cl.subclass.features) {
+  if (sub === cl.subclass.id && !mine) for (const f of cl.subclass.features) {
     let text = f.text
     if (!/^Table:/m.test(text)) continue
     if (sub === 'circle-of-the-land') { const land = LANDS[got(c, 'land')[0]]; text = land ? text.split(`Table: ${land} Land`)[1]?.split('Table:')[0] ?? '' : '' }
     for (const id of tableSpells(text, c.level)) out.push({ id, from: cl.subclass.name, ab: cast })
   }
   if (sub === 'college-of-glamour') for (const [l, id] of GLAMOUR_SPELLS) if (c.level >= l) out.push({ id, from: 'College of Glamour', ab: cast })
-  if (mine) { const x = at(c), ab = cast ?? (c.classId === 'monk' ? 'wis' : c.classId === 'barbarian' ? 'wis' : 'int'); for (const [l, ids] of Object.entries(mine.spells ?? {})) if (c.level >= +l) for (const id of ids.split(' ')) out.push({ id, from: mine.name, ab, free: mine.free?.[id]?.(x) || undefined }) }
+  if (mine) { const x = at(c), ab = cast ?? mine.spellAb ?? (['monk', 'barbarian'].includes(c.classId) ? 'wis' : 'int'); for (const [l, ids] of Object.entries(mine.spells ?? {})) if (c.level >= +l) for (const id of ids.split(' ')) out.push({ id, from: mine.name, ab, free: mine.free?.[id]?.(x) || undefined })
+    for (const id of mine.grants?.(k => got(c, k)) ?? []) out.push({ id, from: mine.name, ab })
+    for (const q of mine.learns ?? []) if (c.level >= q.lv) for (const id of got(c, q.key)) out.push({ id, from: mine.name, ab }) }
+  if (c.classId === 'artificer') out.push({ id: 'mending', from: 'Tinker’s Magic', ab: cast })
   for (const id of got(c, 'dm:allow')) if (SPELL.has(id)) out.push({ id, from: 'your DM', ab: cast })
   for (const id of got(c, 'discoveries')) out.push({ id, from: 'Magical Discoveries', ab: cast })
   const spAb = got(c, 'lineage:ab')[0] as Ab
@@ -190,10 +194,11 @@ export const gearIds = (c: Character) => [...new Set([...packs(c).flatMap(p => p
 export const TRAINS: Record<string, string[]> = { 'lightly-armored': ['light', 'shield'], 'moderately-armored': ['medium'], 'heavily-armored': ['heavy'], 'martial-weapon-training': ['martial'] }
 export function canUseArmor(c: Character, kind: string, except = '') {
   const o = got(c, 'order')[0]
-  return featList(c, except).some(f => TRAINS[f.id]?.includes(kind)) || CLASS[c.classId].armor.includes(kind) || (o === 'protector' && kind === 'heavy') || (o === 'warden' && kind === 'medium') || (subclassId(c) === 'college-of-valor' && ['medium', 'shield'].includes(kind))
+  return featList(c, except).some(f => TRAINS[f.id]?.includes(kind)) || CLASS[c.classId].armor.includes(kind) || (o === 'protector' && kind === 'heavy') || (o === 'warden' && kind === 'medium') || !!book(c)?.trains?.includes(kind as Train)
 }
+const teaches = (c: Character, w: Weapon) => !!book(c)?.trains?.some(t => t === 'martial' || (t === 'martial-ranged' && w.ranged) || (t === 'blade' && !w.ranged && !w.props.includes('two-handed') && !w.props.includes('heavy')))
 export function canUseWeapon(c: Character, w: Weapon) {
-  if (!w.martial || ['protector', 'warden'].includes(got(c, 'order')[0]) || hasFeat(c, 'martial-weapon-training') || subclassId(c) === 'college-of-valor') return true
+  if (!w.martial || ['protector', 'warden'].includes(got(c, 'order')[0]) || hasFeat(c, 'martial-weapon-training') || teaches(c, w)) return true
   const m = CLASS[c.classId].martial
   return m === 'all' || (m === 'light' && w.props.includes('light')) || (m === 'finesse' && (w.props.includes('finesse') || w.props.includes('light')))
 }
@@ -203,7 +208,8 @@ function bareWays(c: Character): Way[] {
   const ab = abilities(c), dex = { label: 'Dexterity', n: mod(ab.dex.value) }, ways: Way[] = [{ why: [{ label: 'No armor', n: 10 }, dex] }]
   if (c.classId === 'barbarian') ways.push({ why: [{ label: 'Unarmored Defense', n: 10 }, dex, { label: 'Constitution', n: mod(ab.con.value) }] })
   if (c.classId === 'monk') ways.push({ noShield: true, why: [{ label: 'Unarmored Defense', n: 10 }, dex, { label: 'Wisdom', n: mod(ab.wis.value) }] })
-  if (subclassId(c) === 'college-of-dance') ways.push({ noShield: true, why: [{ label: 'Dazzling Footwork', n: 10 }, dex, { label: 'Charisma', n: mod(ab.cha.value) }] })
+  const own = book(c)?.bare
+  if (own) ways.push({ noShield: !own.shield, why: [{ label: own.label, n: 10 }, dex, { label: abName(own.ab), n: mod(ab[own.ab].value) }] })
   if (subclassId(c) === 'draconic-sorcery') ways.push({ why: [{ label: 'Draconic Resilience', n: 10 }, dex, { label: 'Charisma', n: mod(ab.cha.value) }] })
   return ways
 }
@@ -267,8 +273,8 @@ export function initiative(c: Character): Scored {
   return sum(why, adv ? `Roll with Advantage, from ${adv}.` : undefined)
 }
 export function save(c: Character, a: Ab, except = ''): Scored & { trained: boolean } {
-  const ab = abilities(c), why = [{ label: abName(a), n: mod(ab[a].value) }]
-  const trained = D.classes[c.classId].saves.includes(a) || (c.classId === 'rogue' && c.level >= 15 && (a === 'wis' || a === 'cha')) || (c.classId === 'monk' && c.level >= 14) || (subclassId(c) === 'gloom-stalker' && c.level >= 7 && except !== 'ironmind' && (a === 'wis' || got(c, 'ironmind')[0] === a)) || featList(c, except).some(f => f.id === 'resilient' && got(c, f.key + ':ab')[0] === a)
+  const ab = abilities(c), why = [{ label: abName(a), n: mod(ab[a].value) }], own = book(c)?.save
+  const trained = D.classes[c.classId].saves.includes(a) || (c.classId === 'rogue' && c.level >= 15 && (a === 'wis' || a === 'cha')) || (c.classId === 'monk' && c.level >= 14) || (!!own && c.level >= own.lv && except !== 'sub:save' && (a === own.ab || got(c, 'sub:save')[0] === a)) || featList(c, except).some(f => f.id === 'resilient' && got(c, f.key + ':ab')[0] === a)
   if (trained) why.push({ label: 'Proficiency', n: prof(c.level) })
   if (c.classId === 'paladin' && c.level >= 6) why.push({ label: 'Aura of Protection', n: Math.max(1, mod(ab.cha.value)) })
   for (const w of equipped(c)) if (w.saves) why.push({ label: w.name ?? 'Magic item', n: w.saves })
@@ -329,7 +335,7 @@ export function attacks(c: Character): Attack[] {
     const monk = die > 0 && !w.ranged && (!w.martial || w.props.includes('light')), blade = inv.includes('pact-of-the-blade') && !w.ranged
     const can: Ab[] = w.ranged ? ['dex'] : ['str']
     if (w.props.includes('finesse')) can.push(w.ranged ? 'str' : 'dex')
-    if (monk) can.push('dex'); if (blade) can.push('cha')
+    if (monk) can.push('dex'); if (blade) can.push('cha'); if (magic > 0 && subclassId(c) === 'battle-smith') can.push('int')
     const a = can.reduce((x, y) => M(y) > M(x) ? y : x), why = [{ label: abName(a), n: M(a) }]
     if (canUseWeapon(c, w) || blade) why.push({ label: 'Proficiency', n: p })
     if (w.ranged && hasFeat(c, 'archery')) why.push({ label: 'Archery', n: 2 })
@@ -349,10 +355,16 @@ export function attacks(c: Character): Attack[] {
     if (w.props.includes('two-handed')) notes.push('Needs both hands')
     const heavy = w.props.includes('heavy') && hasFeat(c, 'great-weapon-master')
     if (heavy) notes.push(`${p} more damage when you attack on your turn, from Great Weapon Master`)
+    if (subclassId(c) === 'bladesinger' && canUseWeapon(c, w) && M('int') > M(a)) notes.push(`During Bladesong: ${sign(M('int') + p + magic)} to hit, ${dice}${plus(M('int') + magic + duel)}`)
     if (!canUseWeapon(c, w) && !blade) notes.push('You are not trained with this')
     out.push({ id: w.id, key: `${w.id}-${i}`, name: held.name ?? w.name, hit: sum(why), dmg: `${dice}${plus(M(a) + magic + duel)} ${w.type.toLowerCase()}`, range: w.range === '5' ? (w.props.includes('reach') ? '10 ft' : '5 ft') : `${w.range} ft`, mastery: mastered.has(w.id) ? w.mastery : undefined, turn: heavy ? { label: 'Great Weapon Master', n: p } : undefined, note: notes.join('. ') || undefined })
   })
   if (subclassId(c) === 'soulknife') { const a: Ab = M('str') > M('dex') ? 'str' : 'dex'; out.push({ id: 'psychic-blade', key: 'psychic-blade', name: 'Psychic Blade', hit: sum([{ label: abName(a), n: M(a) }, { label: 'Proficiency', n: p }]), dmg: `1d6${plus(M(a))} psychic`, range: '60/120 ft', mastery: 'Vex', note: `Then a second blade as a bonus action, for 1d4${plus(M(a))}. Needs a free hand` }) }
+  for (const x of book(c)?.arms?.(at(c), k => got(c, k)) ?? []) {
+    const w = WEAPON.get(x.id)!, why = [{ label: abName(x.ab), n: M(x.ab) }, { label: 'Proficiency', n: p }]
+    if (x.plus) why.push({ label: book(c)!.name, n: x.plus })
+    out.push({ id: x.id, key: x.id, name: w.name, hit: sum(why), dmg: `${x.dice}${plus(M(x.ab) + (x.plus ?? 0))} ${w.type.toLowerCase()}`, range: w.range === '5' ? (w.props.includes('reach') ? '10 ft' : '5 ft') : `${w.range} ft`, mastery: x.mastery, note: x.note })
+  }
   const brawl = hasFeat(c, 'unarmed-fighting') ? (freeHands(c) === 2 ? 8 : 6) : hasFeat(c, 'tavern-brawler') ? 4 : 0, ac = armorClass(c), dance = subclassId(c) === 'college-of-dance' && !ac.wearing && !ac.shield ? row(c).res.bardic_inspiration_die : 0, punch = Math.max(die, brawl, dance)
   const fist: Ab = (die || dance) && M('dex') > M('str') ? 'dex' : 'str'
   out.push({ id: 'unarmed', key: 'unarmed', name: 'Unarmed strike', hit: sum([{ label: abName(fist), n: M(fist) }, { label: 'Proficiency', n: p }]), dmg: punch ? `1d${punch}${plus(M(fist))} bludgeoning` : `${Math.max(0, 1 + M(fist))} bludgeoning`, range: '5 ft', note: 'Or grapple or shove instead of damage' })
@@ -375,6 +387,7 @@ export function resources(c: Character): Resource[] {
   const add = (name: string, max: number, back: string, what: string) => { if (max > 0) out.push({ name, max, back, what }) }
   const LONG = 'Long rest', SHORT = 'Short or long rest', ONE = 'One back on a short rest, all on a long rest'
   switch (c.classId) {
+    case 'artificer': add('Tinker’s Magic', M('int'), LONG, 'Action: make a simple tool or bit of gear.'); if (L >= 6) { add('Drain Magic Item', 1, LONG, 'Bonus action: turn an item you made into a spell slot.'); add('Transmute Magic Item', 1, LONG, 'Action: turn an item you made into another from your plans.') } if (L >= 7) add('Flash of Genius', M('int'), L >= 14 ? ONE : LONG, GIST['artificer_flash-of-genius']); if (L >= 11) add('Spell-Storing Item', 2 * M('int'), LONG, 'Action, for anyone holding it: cast the stored spell.'); break
     case 'barbarian': add('Rage', r.rage_count, ONE, GIST['barbarian_rage']); break
     case 'bard': add(`Bardic Inspiration (d${r.bardic_inspiration_die})`, M('cha'), L >= 5 ? SHORT : LONG, GIST['bard_bardic-inspiration']); break
     case 'cleric': add('Channel Divinity', r.channel_divinity_charges, ONE, GIST['cleric_channel-divinity']); if (L >= 10) add('Divine Intervention', 1, LONG, GIST['cleric_divine-intervention']); break
@@ -456,6 +469,7 @@ export function features(c: Character): Held[] {
   for (const f of mine?.features ?? []) if (f.levels[0] <= c.level && !HIDE.test(f.id)) add(f.id, f.name, f.levels[0], mine!.name, f.text)
   for (const m of maneuvers(c)) out.push({ id: 'man_' + m.id, name: m.name, level: 3, from: 'Maneuver', line: m.line, text: m.text, when: m.use === 'bonus' || m.use === 'reaction' ? m.use : 'always', maneuver: true })
   for (const id of invocations(c)) { const i = INVOCATION.get(id)!; add('inv_' + id, i.name, 1, 'Invocation', i.text) }
+  for (const k of Object.keys(c.picks).filter(k => /^plans:/.test(k))) for (const id of got(c, k)) { const i = PLAN.get(id)!; out.push({ id: 'plan_' + id, name: i.name, level: +k.match(/\d+/)![0], from: 'Plan', line: i.line, text: i.line + (i.att ? '\n\nIt needs attunement.' : ''), when: 'always' }) }
   for (const l of [2, 10, 17]) for (const id of got(c, `meta:${l}`)) { const m = METAMAGIC.get(id)!; add('meta_' + id, `${m.name} (${m.cost})`, l, 'Metamagic', m.text) }
   for (const f of featList(c)) { const x = FEAT.get(f.id); if (x && f.id !== 'ability-score-improvement') add('feat_' + f.key, x.name, f.level, f.key.startsWith('style') ? 'Fighting style' : 'Feat', x.text, FEAT_LINE[f.id] + shoveDc(c, f)) }
   const from = SPECIES.get(c.species)?.name ?? (c.own.species || 'Species')
@@ -466,7 +480,7 @@ export function features(c: Character): Held[] {
 }
 /** What a level brings by itself, before any choices. */
 export function gains(classId: string, level: number, sub?: string) {
-  const cl = D.classes[classId], l = cl.features.filter(f => f.levels.includes(level) && !/_(epic-boon|spellcasting|memorize-spell)$/.test(f.id)).map(f => ({ id: f.id, name: f.name, text: f.text, line: GIST[f.id] ?? (f.id.endsWith('improvement') ? 'Raise your abilities, or pick a feat.' : first(f.text)) }))
+  const cl = D.classes[classId], l = cl.features.filter(f => f.levels.includes(level) && !/_(epic-boon|spellcasting|memorize-spell)$/.test(f.id)).map(f => ({ id: f.id, name: f.name, text: f.text, line: gist(f.id) ?? (f.id.endsWith('improvement') ? 'Raise your abilities, or pick a feat.' : first(f.text)) }))
   if (level === 19) l.push({ id: 'boon', name: 'Epic Boon', text: '', line: 'A powerful feat for the end of the campaign.' })
   if (level === 3 && !sub) l.push({ id: 'sub', name: 'Subclass', text: '', line: 'Choose the path that shapes every level after this.' })
   l.push(...(subclasses(classId).find(s => s.id === sub)?.features ?? []).filter(f => f.levels.includes(level)).map(f => ({ id: f.id, name: f.name, text: f.text, line: gist(f.id) ?? first(f.text) })))
@@ -474,6 +488,8 @@ export function gains(classId: string, level: number, sub?: string) {
   return l
 }
 export const className = (c: Character) => D.classes[c.classId]?.name ?? ''
+/** Tools a subclass trains you with. */
+export const subTools = (c: Character) => book(c)?.tools ?? []
 export const subName = (c: Character) => { const s = subclassId(c); return s === 'custom' ? c.notes['subclass:own']?.[0]?.name ?? '' : subclass(c)?.name ?? '' }
 export const speciesName = (c: Character) => c.species === 'custom' ? c.own.species || 'Your own species' : SPECIES.get(c.species)?.name ?? ''
 export const bgName = (c: Character) => c.background === 'custom' ? c.own.background || 'Your own background' : BACKGROUND.get(c.background)?.name ?? ''

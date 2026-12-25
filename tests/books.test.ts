@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { blank, type Character } from '../src/rules/character'
 import { autofill, choices, prune, status } from '../src/rules/choices'
 import { SPELL, SUB_GIST, WEAPON } from '../src/rules/data'
-import { alwaysReady, armorClass, attacks, casting, features, readySpells, resources, save, skill, slots, spellFor, subclassHits, castOf } from '../src/rules/engine'
+import { abilities, alwaysReady, armorClass, canUseArmor, canUseWeapon, attacks, casting, features, readySpells, resources, save, skill, slots, spellFor, subclassHits, castOf } from '../src/rules/engine'
 import { BOOKS, POWER, SAVANT } from '../src/rules/books'
+import { ARTIFICER_SPELLS, PLANS } from '../src/rules/books/artificer'
+import { CLASS } from '../src/rules/meta'
 
 const make = (classId: string, sub: string, level: number, over: Partial<Character> = {}): Character => autofill({ ...blank(), id: 't', name: 'T', classId, level, species: 'elf', background: 'soldier', ...over, picks: { subclass: [sub], ...over.picks } } as Character)
 const open = (c: Character) => choices(c).filter(q => status(c, q) === 'todo').map(q => q.key)
@@ -28,6 +30,29 @@ describe('every book subclass', () => {
       for (const h of [...subclassHits(c), ...subclassHits(c, true)]) expect(h.dice).toMatch(/^(\d+d\d+( \+ \d+)?|\d+)$/)
     }
   })
+})
+it('the Artificer', () => {
+  const c = make('artificer', 'armorer', 9), all = Object.keys(c.picks).filter(k => k.startsWith('plans:')).flatMap(k => c.picks[k])
+  expect(all.length).toBe(6); expect(new Set(all).size).toBe(6)                    // 4, one at level 6, one from the Armorer
+  expect(features(c).filter(f => f.from === 'Plan').length).toBe(6)
+  expect(ARTIFICER_SPELLS.filter(i => !SPELL.has(i))).toEqual([]); expect(new Set(PLANS.map(p => p.id)).size).toBe(PLANS.length)
+  expect(CLASS.artificer.spells.filter(i => !SPELL.get(i)?.cls.includes('artificer'))).toEqual([])
+  expect(slots(c)).toEqual([{ lv: 1, n: 4 }, { lv: 2, n: 3 }, { lv: 3, n: 2 }])
+  const arm = attacks(c).find(a => a.id === 'thunder-pulse')!, int = abilities(c).int.value
+  expect(arm.hit!.value).toBe(Math.floor((int - 10) / 2) + 4 + 1)
+  expect(canUseArmor(c, 'heavy')).toBe(true); expect(canUseArmor(make('artificer', 'alchemist', 9), 'heavy')).toBe(false)
+  expect(canUseWeapon(make('artificer', 'battle-smith', 3), WEAPON.get('longsword')!)).toBe(true)
+  expect(canUseWeapon(make('artificer', 'artillerist', 3), WEAPON.get('longbow')!)).toBe(true); expect(canUseWeapon(make('artificer', 'artillerist', 3), WEAPON.get('longsword')!)).toBe(false)
+  expect(resources(c).find(r => r.name === 'Flash of Genius')!.max).toBe(Math.floor((int - 10) / 2))
+})
+it('Heroes of Faerûn', () => {
+  const genie = make('paladin', 'oath-of-the-noble-genies', 3, { method: 'typed', base: { str: 15, dex: 12, con: 13, int: 8, wis: 10, cha: 14 }, gear: { ...blank().gear, equipped: [{ id: 'shield' }] } })
+  expect(armorClass(genie).why.map(w => w.label)).toEqual(expect.arrayContaining(['Genie’s Splendor', 'Charisma', 'Shield']))
+  const know = make('cleric', 'knowledge-domain', 6), two = know.picks['sub:know:both']
+  expect(two.length).toBe(2); expect(two.every(x => skill(know, x).expert)).toBe(true); expect(save(know, 'int').trained).toBe(true)
+  expect(readySpells(make('rogue', 'scion-of-the-three', 3)).find(r => r.id === 'blade-ward')!.ab).toBe('int')
+  expect(readySpells(make('bard', 'college-of-the-moon', 3)).some(r => r.from === 'College of the Moon' && SPELL.get(r.id)!.cls.includes('druid'))).toBe(true)
+  expect(canUseWeapon(make('wizard', 'bladesinger', 3), WEAPON.get('rapier')!)).toBe(true); expect(canUseWeapon(make('wizard', 'bladesinger', 3), WEAPON.get('greatsword')!)).toBe(false)
 })
 it('names and ids never clash', () => {
   expect(new Set(BOOKS.map(b => b.id)).size).toBe(BOOKS.length)

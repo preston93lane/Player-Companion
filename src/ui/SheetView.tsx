@@ -3,7 +3,7 @@ import type { Character } from '../rules/character'
 import { autofill, choices, got, prune, status } from '../rules/choices'
 import { SPELL, WEAPON, ARMOR, D } from '../rules/data'
 import { MANEUVER, USE_LINE } from '../rules/battle-master'
-import { abilities, armorClass, attacks, bgName, casting, className, features, hitPoints, initiative, maneuverSave, maneuvers, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, subName, subclassId, type Scored, type When } from '../rules/engine'
+import { abilities, armorClass, attacks, bgName, casting, className, features, hitPoints, initiative, maneuverSave, maneuvers, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, subName, subTools, type Scored, type When } from '../rules/engine'
 import { ABILITIES, MASTERY_LINE, SKILLS, abName } from '../rules/meta'
 import { Callout, Rules, Section, WhyBody, type Sheet } from './bits'
 import { Question } from './Question'
@@ -55,7 +55,7 @@ function HpWhy({ c, set }: { c: Character; set: (c: Character) => void }) {
 function Kit({ c }: { c: Character }) {
   const ps = packs(c), items = [...new Set([...ps.flatMap(p => p ? packItems(p) : []), ...c.gear.extra.map(i => ARMOR.get(i)?.name ?? WEAPON.get(i)!.name)])].filter(Boolean)
   const langs = ['Common', ...got(c, 'languages'), ...got(c, 'languages:2'), ...(c.classId === 'rogue' ? ["Thieves' Cant"] : []), ...(c.classId === 'druid' ? ['Druidic'] : [])], bg = D.backgrounds.find(b => b.id === c.background)
-  const tools = [bg?.tool, ...got(c, 'tools'), ...got(c, 'tools:war'), ...Object.keys(c.picks).filter(k => /:tools$/.test(k)).flatMap(k => got(c, k)), c.classId === 'rogue' && bg?.id !== 'criminal' && "Thieves' Tools", (c.classId === 'druid' || subclassId(c) === 'warrior-of-mercy') && 'Herbalism Kit', ...(subclassId(c) === 'assassin' ? ['Disguise Kit', 'Poisoner’s Kit'] : [])].filter(Boolean)
+  const tools = [bg?.tool, ...got(c, 'tools'), ...got(c, 'tools:war'), ...Object.keys(c.picks).filter(k => /:tools$/.test(k)).flatMap(k => got(c, k)), c.classId === 'rogue' && bg?.id !== 'criminal' && "Thieves' Tools", c.classId === 'druid' && 'Herbalism Kit', ...(c.classId === 'artificer' ? ["Thieves' Tools", "Tinker's tools"] : []), ...subTools(c)].filter(Boolean)
   return <Section title="Background, languages and gear"><dl className="facts"><dt>Background</dt><dd>{bgName(c)}</dd><dt>Languages</dt><dd>{langs.join(', ')}</dd>{tools.length > 0 && <><dt>Tools</dt><dd>{tools.join(', ')}</dd></>}<dt>Starting gear</dt><dd>{items.map(i => i[0].toUpperCase() + i.slice(1)).join(', ') || 'Nothing yet'}</dd></dl></Section>
 }
 function Moves({ c, show }: { c: Character; show: (s: Sheet) => void }) {

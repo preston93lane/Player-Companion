@@ -13,7 +13,21 @@ export type Book = {
   pools?: Uses[]                                                  // dice or points several powers share
   hits?: (x: At) => { label: string; dice: string; fist?: boolean }[]   // extra damage offered on a weapon hit, or an unarmed one
   casts?: Ab                                                      // a third-caster, such as the Eldritch Knight
+  tools?: string[]
+  spellAb?: Ab                                                    // what powers its spells when the class has none of its own
+  save?: { lv: number; ab: Ab; alt: Ab[] }                         // a trained save, or another if it already was
+  bare?: { ab: Ab; label: string; shield: boolean }               // Armor Class with no armor on
+  trains?: Train[]                                                // armor and weapons it teaches
+  asks?: Ask[]                                                    // questions with a fixed list of answers
+  skills?: { key: string; lv: number; title: string; help: string; count: number; from: string[]; rec: string[]; expert?: boolean }[]
+  learns?: { key: string; lv: number; title: string; help: string; count: number; list: string; level: number; rec: string[] }[]      // spells of the player's choice
+  grants?: (got: (k: string) => string[]) => string[]             // spells that depend on an answer
+  arms?: (x: At, got: (k: string) => string[]) => Arm[]           // weapons that come from the subclass itself
 }
+/** `blade` is every martial melee weapon that is neither heavy nor two-handed. */
+export type Train = 'light' | 'medium' | 'heavy' | 'shield' | 'martial' | 'martial-ranged' | 'blade'
+export type Ask = { key: string; lv: number; title: string; help: string; rec: string[]; opts: [id: string, name: string, line: string][] }
+export type Arm = { id: string; ab: Ab; dice: string; plus?: number; note?: string; mastery?: string }
 export const slugify = (s: string) => s.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 export const p = (lv: number, name: string, line: string, text: string, more: Partial<Power> = {}): Power => ({ lv, name, line, text, ...more })
 export const asClass = (b: Book): ClassData['subclass'] => ({ id: b.id, name: b.name, text: b.about, features: b.powers.map(f => ({ id: `${b.id}_${slugify(f.name)}`, name: f.name, levels: [f.lv], text: f.text })) })

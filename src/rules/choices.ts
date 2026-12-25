@@ -4,7 +4,8 @@ import type { Character } from './character'
 import { GOOD_MANEUVERS, MANEUVERS, NEW_MANEUVERS, USE_LINE } from './battle-master'
 import { FEAT_ASK } from './more-feats'
 import { BG_MAGIC } from './origins'
-import { SAVANT, borrowed, borrows } from './books'
+import { BOOK, SAVANT, borrowed, borrows } from './books'
+import { GOOD_PLANS, PLANS } from './books/artificer'
 import { TRAINS, abilities, castOf, canUseArmor, canUseWeapon, expertSet, featList, knownSpells, prof, save, skillSet, spellbook, tidyGear, type Scored } from './engine'
 
 export type Opt = { id: string; name: string; line?: string; text?: string; off?: string; tag?: string }
@@ -183,6 +184,7 @@ export function choices(c: Character): Choice[] {
     if (l === 1) {
       skills('skills', 1, `Pick ${meta.skills[0]} skills`, 'What your class trained you in.', meta.skills[0], [...meta.skills[1], ...got(c, 'dm:allow').filter(x => x in SKILLS && !meta.skills[1].includes(x))], meta.recSkills)
       if (c.classId === 'bard') add({ key: 'tools', lv: 1, title: 'Three instruments', help: 'What you can play.', count: 3, rec: ['Lute', 'Flute', 'Drum'], opts: INSTRUMENTS.map(n => ({ id: n, name: n })) })
+      if (c.classId === 'artificer') add({ key: 'tools', lv: 1, title: 'A craft you know', help: 'You also know Thieves’ Tools and Tinker’s Tools.', rec: ["Smith's tools"], opts: ARTISAN.filter(n => !/^Tinker/.test(n)).map(n => ({ id: n, name: n })) })
       if (c.classId === 'monk') add({ key: 'tools', lv: 1, title: 'A craft or an instrument', help: 'Something you practised at the monastery.', rec: ['Flute'], opts: [...INSTRUMENTS, ...ARTISAN].map(n => ({ id: n, name: n })) })
       const n = c.classId === 'rogue' ? 3 : 2
       add({ key: 'languages', lv: 1, title: `${n === 3 ? 'Three' : 'Two'} languages`, help: 'You also speak Common. Ask your DM which ones matter in the campaign.', count: n, rec: ['Elvish', 'Dwarvish', 'Goblin'], opts: [...LANGUAGES, ...got(c, 'dm:allow').filter(x => /^[A-Z]/.test(x))].map(n => ({ id: n, name: n })) })
@@ -242,8 +244,22 @@ export function choices(c: Character): Choice[] {
       add({ key: `meta:${l}`, lv: l, title: 'Two Metamagic options', help: 'Ways to bend a spell, paid for with sorcery points.', count: 2, rec: ['quickened-spell', 'twinned-spell', 'subtle-spell', 'empowered-spell', 'heightened-spell', 'careful-spell'].filter(x => !have.includes(x)),
         opts: D.metamagic.map(m => ({ id: m.id, name: m.name, tag: m.cost?.replace('Sorcery ', ''), line: GIST['meta_' + m.id], text: m.text, off: have.includes(m.id) ? 'You already have this' : undefined })) })
     }
+    const mine = BOOK.get(sub)
+    if (l >= 3 && mine) {
+      for (const q of mine.asks ?? []) if (q.lv === l) add({ key: q.key, lv: l, title: q.title, help: q.help, rec: q.rec, opts: q.opts.map(([id, name, line]) => ({ id, name, line })) })
+      for (const q of mine.skills ?? []) if (q.lv === l) {
+        if (!q.expert) skills(q.key, l, q.title, q.help, q.count, q.from, q.rec)
+        else { const { prof, expert } = skillSetFull(c, q.key); add({ key: q.key, lv: l, title: q.title, help: q.help, count: q.count, rec: [...q.rec, ...q.from], opts: q.from.map(id => ({ id, name: SKILLS[id][0], line: SKILLS[id][2], tag: prof.has(id) ? 'Doubles' : 'New', off: expert.has(id) ? 'Already doubled' : undefined })) }) }
+      }
+      for (const q of mine.learns ?? []) if (q.lv === l) spells(q.key, l, q.title, q.help, q.count, list([q.list], s => s.lv === q.level), q.rec)
+    }
+    const plans = (row.res.plans ?? 0) - (prev?.res.plans ?? 0), armory = sub === 'armorer' && l === 9
+    const planAsk = (key: string, n: number, title: string, help: string, pool = PLANS) => { const have = Object.keys(c.picks).filter(k => k.startsWith('plans:') && k !== key).flatMap(k => c.picks[k]), open = pool.filter(x => x.level <= l)
+      add({ key, lv: l, title, help, count: n, rec: [...GOOD_PLANS, ...open.map(x => x.id)].filter((x, i, a) => a.indexOf(x) === i && !have.includes(x) && open.some(y => y.id === x)), opts: open.map(x => ({ id: x.id, name: x.name, line: x.line, tag: x.att ? 'Attunement' : undefined, off: have.includes(x.id) ? 'You already have this' : undefined })) }) }
+    if (plans > 0) planAsk(`plans:${l}`, plans, plans > 1 ? 'Four magic item plans' : 'One more magic item plan', 'You can make these after a long rest. You can also swap a plan each time you level up.')
+    if (armory) planAsk('plans:9:armor', 1, 'One more armor plan', 'From Improved Armorer. It must be armor.', PLANS.filter(x => /Armor|Shield|Elven Chain/.test(x.name)))
     if (sub === 'fey-wanderer' && l === 3) skills('glamour:skills', 3, 'One more skill', 'From Otherworldly Glamour.', 1, ['deception', 'performance', 'persuasion'], ['persuasion', 'deception'])
-    if (sub === 'gloom-stalker' && l === 7 && save(c, 'wis', 'ironmind').trained) add({ key: 'ironmind', lv: 7, title: 'Iron Mind: which save?', help: 'You are already trained in Wisdom saves, so pick another.', rec: ['cha', 'int'], opts: (['int', 'cha'] as Ab[]).map(a => ({ id: a, name: abName(a), off: save(c, a, 'ironmind').trained ? 'Already trained' : undefined })) })
+    if (mine?.save?.lv === l && save(c, mine.save.ab, 'sub:save').trained) add({ key: 'sub:save', lv: l, title: 'One more trained save', help: `You are already trained in ${abName(mine.save.ab)} saves, so pick another.`, rec: mine.save.alt, opts: mine.save.alt.map(a => ({ id: a, name: abName(a), off: save(c, a, 'sub:save').trained ? 'Already trained' : undefined })) })
     if (borrows(sub) && l >= 3) {
       const now = borrowed(l), was = borrowed(l - 1), top = now.slots.filter(Boolean).length, nc = now.cantrips - was.cantrips, np = now.prepared - was.prepared, good = CLASS.wizard.spells
       spells(`cantrip:${l}`, l, nc > 1 ? `${nc} wizard cantrips` : 'One more wizard cantrip', 'Small spells you can cast as often as you like.', nc, list(['wizard'], s => !s.lv), good)
