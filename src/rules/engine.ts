@@ -1,4 +1,5 @@
 // Works out every number on the sheet from the player's choices, and keeps the reasons.
+import { FEAT_KIT, MARKS } from './books/feats'
 import { ABILITIES, BG_PACKS, CLASS, GIST, SKILLS, FEAT_LINE, abName, type Ab, type Pack } from './meta'
 import { ARMOR, BACKGROUND, D, FEAT, INVOCATION, METAMAGIC, SPECIES, SPELL, TRAIT, WEAPON, SUB_GIST, subclasses, type Armor, type Spell, type Trait, type Weapon } from './data'
 import type { Character, Worn } from './character'
@@ -58,6 +59,13 @@ export function traitList(c: Character): Trait[] {
   // A better darkvision replaces the basic one.
   return own.some(t => t.id === 'darkvision-120') ? own.filter(t => t.id !== 'darkvision-60') : own
 }
+/** The level of the extra spell slot a Potent Dragonmark gives. */
+export const markSlot = (level: number) => Math.min(5, Math.ceil(level / 2))
+/** Spells a dragonmark adds to what the character's class can learn. */
+export const markSpells = (c: Character) => new Set(featList(c).flatMap(f => FEAT_KIT[f.id]?.mark?.split(' ') ?? []))
+/** The ability that powers the dragonmark, which Potent Dragonmark raises. */
+export const markAbility = (c: Character) => { const f = featList(c).find(f => MARKS.includes(f.id)); return f && (FEAT_KIT[f.id].power ?? got(c, f.key + ':cast')[0] as Ab) }
+export const languages = (c: Character) => [...new Set(['Common', ...got(c, 'languages'), ...got(c, 'languages:2'), ...(c.classId === 'rogue' ? ['Thieves’ Cant'] : []), ...(c.classId === 'druid' || subclassId(c) === 'college-of-the-moon' ? ['Druidic'] : []), ...featList(c).flatMap(f => FEAT_KIT[f.id]?.lang ?? [])])]
 export type FeatHeld = { id: string; key: string; level: number; list?: string }
 export function featList(c: Character, except = ''): FeatHeld[] {
   const out: FeatHeld[] = [], bg = BACKGROUND.get(c.background)
@@ -71,11 +79,13 @@ export function skillSet(c: Character, except = ''): Set<string> {
   for (const k of Object.keys(c.picks)) if (k !== except && (['skills', 'sp:skill', 'sp:skill2', 'primal', 'lore', 'war'].includes(k) || k.endsWith(':skills') || k.endsWith(':both'))) got(c, k).forEach(x => s.add(x))
   for (const k of Object.keys(c.picks)) if (k !== except && k.endsWith(':lore')) got(c, k).forEach(x => s.add(x))
   if (subclassId(c) === 'warrior-of-mercy' && (!except || /^asi/.test(except))) ['insight', 'medicine'].forEach(x => s.add(x))      // left out of the level 1 questions, whose answers came first
+  if (hasFeat(c, 'boon-of-terror')) s.add('intimidation')
   if (hasFeat(c, 'boon-of-skill')) Object.keys(SKILLS).forEach(x => s.add(x))
   return s
 }
 export function expertSet(c: Character, except = '') {
   const s = new Set(Object.keys(c.picks).filter(k => k !== except && (k.startsWith('expert:') || k.endsWith(':expert') || k.endsWith(':both'))).flatMap(k => c.picks[k]))
+  if (hasFeat(c, 'boon-of-terror')) s.add('intimidation')
   for (const k of Object.keys(c.picks)) if (k !== except && k.endsWith(':lore')) for (const x of c.picks[k]) if (skillSet(c, k).has(x)) s.add(x)      // Keen Mind and Observant double a skill you already had
   return s
 }
@@ -90,7 +100,7 @@ const byName = new Map(D.spells.map(s => [slug(s.name), s.id]))
 function tableSpells(text: string, level: number): string[] {
   return [...text.matchAll(/^\|(\d+)\|(.+)\|$/gm)].filter(m => +m[1] <= level).flatMap(m => m[2].split(', ').map(n => byName.get(slug(n))!)).filter(Boolean)
 }
-export type Ready = { id: string; from: string; ab?: Ab; free?: number | 'will' }
+export type Ready = { id: string; from: string; ab?: Ab; free?: number | 'will'; back?: 'short' }
 /** Spells that don't count against the limit, and where each one comes from. */
 export function alwaysReady(c: Character): Ready[] {
   const out: Ready[] = [], cl = D.classes[c.classId], cast = castOf(c), sub = subclassId(c), mine = book(c)
@@ -124,6 +134,16 @@ export function alwaysReady(c: Character): Ready[] {
     if (f.id === 'telepathic') free('detect-thoughts')
     if (f.id === 'ritual-caster') for (const k of Object.keys(c.picks)) if (k.startsWith(f.key + ':rites')) for (const id of got(c, k)) out.push({ id, from, ab })
   }
+  for (const f of featList(c)) {
+    const kit = FEAT_KIT[f.id], from = FEAT.get(f.id)?.name ?? ''
+    if (!kit) continue
+    const ab = kit.power ?? got(c, f.key + ':cast')[0] as Ab ?? got(c, f.key + ':ab')[0] as Ab ?? cast ?? 'int'
+    for (const id of kit.cantrips ?? []) out.push({ id, from, ab })
+    for (const [id, l, free] of kit.ready ?? []) if (c.level >= l) out.push({ id, from, ab, free: !free ? undefined : id === 'cure-wounds' && hasFeat(c, 'greater-mark-of-healing') ? prof(c.level) : 1 })
+    for (const q of kit.picks ?? []) for (const id of got(c, `${f.key}:${q.key}`)) out.push({ id, from, ab, free: q.free ? 1 : undefined, back: q.back === 'short' ? 'short' : undefined })
+    if (kit.mark && hasFeat(c, 'potent-dragonmark')) for (const id of kit.mark.split(' ')) if (SPELL.get(id)!.lv <= markSlot(c.level)) out.push({ id, from, ab })
+  }
+  for (const id of got(c, 'sp:cantrips')) out.push({ id, from: SPECIES.get(c.species)?.name ?? 'Species', ab: spAb ?? cast ?? 'cha' })
   for (const f of featList(c)) if (f.id === 'telekinetic') out.push({ id: 'mage-hand', from: 'Telekinetic', ab: got(c, f.key + ':ab')[0] as Ab ?? cast ?? 'int' })
   for (const k of Object.keys(c.picks).filter(k => /^style:\d+:cantrips$/.test(k))) for (const id of got(c, k)) out.push({ id, from: 'Fighting style', ab: cast })
   for (const id of [...got(c, 'inv:tome0'), ...got(c, 'inv:tome1')]) out.push({ id, from: 'Pact of the Tome', ab: cast })
@@ -227,6 +247,7 @@ export function armorClass(c: Character): Scored & { wearing?: Armor; shield: bo
   }
   const more: Why[] = shield ? [{ label: 'Shield', n: 2 }] : []
   if (shield && guard!.bonus) more.push({ label: guard!.name ?? 'Magic shield', n: guard!.bonus })
+  if (traitList(c).some(t => t.id === 'integrated-protection')) more.push({ label: 'Integrated Protection', n: 1 })
   for (const w of on) if (w.ac) more.push({ label: w.name ?? 'Magic item', n: w.ac })
   const best = ways.map(w => ({ ...sum([...w.why, ...more]), wearing: w.wearing, shield: held })).reduce((x, y) => y.value > x.value ? y : x)
   const mage = 13 + dex + more.reduce((n, w) => n + w.n, 0), notes: string[] = []
@@ -261,6 +282,7 @@ export function speed(c: Character): Scored {
   if (c.classId === 'monk' && c.level >= 2 && !ac.wearing && !ac.shield) why.push({ label: 'Unarmored Movement', n: row(c).res.unarmored_movement_bonus })
   if (subclassId(c) === 'oath-of-glory' && c.level >= 7) why.push({ label: 'Aura of Alacrity', n: 10 })
   if (hasFeat(c, 'speedy')) why.push({ label: 'Speedy', n: 10 })
+  if (hasFeat(c, 'mark-of-passage')) why.push({ label: 'Mark of Passage', n: 5 })
   if (hasFeat(c, 'boon-of-speed')) why.push({ label: 'Boon of Speed', n: 30 })
   if (ac.wearing && ac.wearing.str > abilities(c).str.value) why.push({ label: `${ac.wearing.name} needs Strength ${ac.wearing.str}`, n: -10 })
   return sum(why)
@@ -428,9 +450,15 @@ export function resources(c: Character): Resource[] {
   if (f.has('ritual-caster')) add('Quick Ritual', 1, LONG, 'Cast a ritual at its normal speed without a slot.')
   if (f.has('chef')) add('Chef’s treats', p, LONG, `Bonus action to eat: ${p} temporary hit points.`)
   if (f.has('boon-of-recovery')) { add('Last Stand', 1, LONG, 'Drop to 1 HP instead of 0 and regain half your maximum.'); add('Recovery dice (d10)', 10, LONG, 'Bonus action: spend any number and heal that much.') }
-  const casts = new Map<string, { n: number; from: string[] }>()
-  for (const r of alwaysReady(c)) if (typeof r.free === 'number') { const o = casts.get(r.id); if (!o) casts.set(r.id, { n: r.free, from: [r.from] }); else { o.n += r.free; o.from.push(r.from) } }
-  for (const [id, x] of casts) add(`Free ${SPELL.get(id)!.name}`, x.n, x.from.every(f => f === 'Signature Spells') ? SHORT : LONG, `Cast it without a spell slot, from ${x.from.join(' and ')}.`)
+  for (const f of featList(c)) for (const [name, n, back, what] of FEAT_KIT[f.id]?.uses ?? []) add(name, n === 'prof' ? p : n, back === 'short' || (name === 'Aberrant Fortitude' && hasFeat(c, 'greater-aberrant-mark')) ? SHORT : LONG, what)
+  if (f.has('potent-dragonmark')) add(`Dragonmark slot (level ${markSlot(L)})`, 1, SHORT, 'A spell slot that only casts the spells of your dragonmark.')
+  if (t.has('shifting')) add('Shifting', p, LONG, `Bonus action: shift for 1 minute and gain ${2 * p} temporary hit points.`)
+  if (t.has('fury-of-the-small')) add('Fury of the Small', p, LONG, `Deal ${p} more damage to someone bigger than you, once a turn.`)
+  if (t.has('vampiric-bite')) add('Vampiric Bite', p, LONG, 'After a bite: heal by the damage, or add it to your next check or attack.')
+  if (t.has('lethargy-resilience')) add('Lethargy Resilience', 1, LONG, 'Turn a failed save against falling Unconscious into a success. It takes 1d4 long rests to come back.')
+  const casts = new Map<string, { n: number; from: string[]; short: boolean }>()
+  for (const r of alwaysReady(c)) if (typeof r.free === 'number') { const o = casts.get(r.id); const short = r.from === 'Signature Spells' || r.back === 'short'; if (!o) casts.set(r.id, { n: r.free, from: [r.from], short }); else { o.n += r.free; o.from.push(r.from); o.short &&= short } }
+  for (const [id, x] of casts) add(`Free ${SPELL.get(id)!.name}`, x.n, x.short ? SHORT : LONG, `Cast it without a spell slot, from ${x.from.join(' and ')}.`)
   for (const [k, l] of Object.entries(c.notes)) if (noteLevel(k) <= L) for (const n of l) if (n.uses) add(n.name, n.uses, 'Check your book', n.text)
   return out
 }

@@ -6,15 +6,16 @@ import { BOOK_GIST, bookSubs } from './books'
 import { ARTIFICER, ARTIFICER_SPELLS } from './books/artificer'
 import { MORE_SPELLS } from './more-spells'
 import { MORE_FEATS } from './more-feats'
+import { FAERUN_SPELLS } from './books/faerun-spells'
 import { MORE_BACKGROUNDS, MORE_SPECIES } from './origins'
 export type Feature = { id: string; name: string; levels: number[]; text: string }
 export type Row = { cantrips: number; prepared: number; slots: number[]; res: Record<string, number> }
 export type ClassData = { name: string; die: number; saves: Ab[]; table: Row[]; features: Feature[]; subclass: { id: string; name: string; text: string; features: Feature[] } }
 export type Spell = { id: string; name: string; lv: number; school: string; cls: string[]; time: string; react: string; range: string; dur: string; conc: boolean; rit: boolean; comp: string; mat: string; atk: boolean; save: string; dice: string; dtype: string[]; text: string; up: string }
 export type Trait = { id: string; name: string; text: string; level: number }
-export type Species = { id: string; name: string; speed: number; traits: Trait[]; lineages: { id: string; name: string; traits: Trait[] }[] }
-export type Background = { id: string; name: string; abilities: Ab[]; feat: string; skills: string[]; tool: string }
-export type Feat = { id: string; name: string; type: string; text: string }
+export type Species = { id: string; name: string; speed: number; traits: Trait[]; lineages: { id: string; name: string; line?: string; traits: Trait[] }[]; book?: string }
+export type Background = { id: string; name: string; abilities: Ab[]; feat: string; skills: string[]; tool: string; book?: string }
+export type Feat = { id: string; name: string; type: string; text: string; book?: string }
 export type Weapon = { id: string; name: string; martial: boolean; ranged: boolean; dice: string; type: string; props: string[]; mastery: string; two: string; range: string }
 export type Armor = { id: string; name: string; kind: string; base: number; str: number }
 export type Pick = { id: string; name: string; text: string; level?: number; needs?: string; pre?: string; cost?: string }
@@ -24,7 +25,7 @@ const sorted = <T extends { name: string }>(l: T[]) => l.sort((a, b) => a.name.l
 D.backgrounds = sorted([...D.backgrounds, ...MORE_BACKGROUNDS])
 D.species = sorted([...D.species, ...MORE_SPECIES])
 D.feats = [...D.feats, ...MORE_FEATS]
-D.spells = [...D.spells, ...MORE_SPELLS].sort((a, b) => a.name.localeCompare(b.name))
+D.spells = [...D.spells, ...MORE_SPELLS, ...FAERUN_SPELLS].sort((a, b) => a.name.localeCompare(b.name))
 for (const s of D.spells) if (ARTIFICER_SPELLS.includes(s.id) && !s.cls.includes('artificer')) s.cls = [...s.cls, 'artificer']
 /** Weapons that are part of a subclass. They can't be bought or picked up, so they are left out of the list of weapons. */
 const INNATE: Weapon[] = [{ id: 'psychic-blade', name: 'Psychic Blade', martial: false, ranged: false, dice: '1d6', type: 'Psychic', props: ['finesse', 'thrown'], mastery: 'Vex', two: '', range: '60/120' },

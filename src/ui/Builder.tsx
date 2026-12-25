@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { Character } from '../rules/character'
-import { autofill, choices, got, prune, status, suggest, type Choice } from '../rules/choices'
-import { ARMOR, BACKGROUND, D, FEAT, WEAPON } from '../rules/data'
+import { autofill, choices, got, prune, status, suggest, type Choice, type Opt } from '../rules/choices'
+import { ARMOR, BACKGROUND, D, FEAT, WEAPON, type Background, type Species } from '../rules/data'
 import { armorClass, bgName, className, features, gearIds, hitPoints, mod, packItems, sign, speciesName, speed, subName, tidyGear } from '../rules/engine'
 import { ABILITIES, BG_LINE, BG_PACKS, CLASS, SKILLS, SPECIES_LINE, abName, type Ab } from '../rules/meta'
 import { MapStrip, Rules, Section, Step } from './bits'
-import { Bump, Question, Row, Write } from './Question'
+import { Shelf, Bump, Question, Row, Write } from './Question'
 
 export type StepId = { id: string; room: string; q?: Choice }
 const ROOMS: [string, string][] = [['class', 'Class'], ['background', 'Background'], ['species', 'Species'], ['abilities', 'Abilities'], ['training', 'Training'], ['magic', 'Magic'], ['gear', 'Gear'], ['finish', 'Name']]
@@ -75,18 +75,21 @@ export function ClassStep({ c, put, fixedLevel }: { c: Character; put: (c: Chara
   </section>
 }
 export function BackgroundStep({ c, put }: { c: Character; put: (c: Character) => void }) {
-  const mine = CLASS[c.classId]?.main[0]
+  const mine = CLASS[c.classId]?.main[0], pasts = [...D.backgrounds].sort((a, b) => +b.abilities.includes(mine) - +a.abilities.includes(mine))
+  const opt = (b: Background): Opt => ({ id: b.id, name: b.name, line: `${BG_LINE[b.id]} ${b.skills.map(s => SKILLS[s][0]).join(' and ')}. Raises ${b.abilities.map(abName).join(', ').replace(/, (\w+)$/, ' or $1')}.`, text: `**Feat: ${FEAT.get(b.feat)!.name}.** ${FEAT.get(b.feat)!.text}\n\n**Tools.** ${b.tool || 'Your pick'}\n\n**Gear.** ${packItems(BG_PACKS[b.id]).join(', ')}, ${BG_PACKS[b.id].gp} GP`, book: b.book })
+  const row = (b: Background) => <Row key={b.id} good={b.abilities.includes(mine)} on={c.background === b.id} tap={() => put({ ...c, background: b.id })} o={opt(b)} />
   return <section><h1>Who were you before?</h1><p className="help">Your background gives you two skills, a starting feat and three ability points.</p>
-    <ul className="opts">{[...D.backgrounds].sort((a, b) => +b.abilities.includes(mine) - +a.abilities.includes(mine)).map(b => <Row key={b.id} good={b.abilities.includes(mine)} on={c.background === b.id} tap={() => put({ ...c, background: b.id })}
-      o={{ id: b.id, name: b.name, line: `${BG_LINE[b.id]} ${b.skills.map(s => SKILLS[s][0]).join(' and ')}. Raises ${b.abilities.map(abName).join(', ').replace(/, (\w+)$/, ' or $1')}.`, text: `**Feat: ${FEAT.get(b.feat)!.name}.** ${FEAT.get(b.feat)!.text}\n\n**Tools.** ${b.tool}\n\n**Gear.** ${packItems(BG_PACKS[b.id]).join(', ')}, ${BG_PACKS[b.id].gp} GP` }} />)}
-      <Row on={c.background === 'custom'} tap={() => put({ ...c, background: 'custom' })} o={{ id: 'custom', name: 'One from your own book', line: 'Name it, then pick its skills, feat and ability points.' }} /></ul>
+    <ul className="opts">{pasts.filter(b => !b.book).map(row)}</ul><Shelf opts={pasts.filter(b => b.book).map(opt)} row={o => row(D.backgrounds.find(b => b.id === o.id)!)} open={!!D.backgrounds.find(b => b.id === c.background)?.book} />
+    <ul className="opts"><Row on={c.background === 'custom'} tap={() => put({ ...c, background: 'custom' })} o={{ id: 'custom', name: 'One from your own book', line: 'Name it, then pick its skills, feat and ability points.' }} /></ul>
     {c.background === 'custom' && <label className="field">Background name<input id="bgname" value={c.own.background} onChange={e => put({ ...c, own: { ...c.own, background: e.target.value } })} /></label>}
   </section>
 }
 export function SpeciesStep({ c, put }: { c: Character; put: (c: Character) => void }) {
+  const opt = (s: Species): Opt => ({ id: s.id, name: s.name, tag: `Speed ${s.speed}`, line: SPECIES_LINE[s.id], text: s.traits.map(t => `**${t.name}.** ${t.text}`).join('\n\n') , book: s.book })
+  const row = (s: Species) => <Row key={s.id} on={c.species === s.id} tap={() => put({ ...c, species: s.id })} o={opt(s)} />
   return <section><h1>What are you?</h1><p className="help">Any species works with any class, so pick the one you like.</p>
-    <ul className="opts">{D.species.map(s => <Row key={s.id} on={c.species === s.id} tap={() => put({ ...c, species: s.id })} o={{ id: s.id, name: s.name, tag: `Speed ${s.speed}`, line: SPECIES_LINE[s.id], text: s.traits.map(t => `**${t.name}.** ${t.text}`).join('\n\n') }} />)}
-      <Row on={c.species === 'custom'} tap={() => put({ ...c, species: 'custom' })} o={{ id: 'custom', name: 'One from your own book', line: 'Or a mix, such as a halfling elf. Borrow traits and add your own.' }} /></ul></section>
+    <ul className="opts">{D.species.filter(s => !s.book).map(row)}</ul><Shelf opts={D.species.filter(s => s.book).map(opt)} row={o => row(D.species.find(s => s.id === o.id)!)} open={!!D.species.find(s => s.id === c.species)?.book} />
+    <ul className="opts"><Row on={c.species === 'custom'} tap={() => put({ ...c, species: 'custom' })} o={{ id: 'custom', name: 'One from your own book', line: 'Or a mix, such as a halfling elf. Borrow traits and add your own.' }} /></ul></section>
 }
 export function OwnSpecies({ c, put }: { c: Character; put: (c: Character) => void }) {
   const own = (x: Partial<Character['own']>) => put({ ...c, own: { ...c.own, ...x } })

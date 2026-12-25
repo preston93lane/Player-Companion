@@ -23,6 +23,14 @@ export function Row({ o, on, tap, multi, good }: { o: Opt; on: boolean; tap: () 
     {open && <Rules text={o.text!} />}
   </li>
 }
+/** The core list stays short. Everything from the other books waits behind one button, sorted by book. */
+export function Shelf({ opts, row, open }: { opts: Opt[]; row: (o: Opt) => React.ReactNode; open?: boolean }) {
+  const [on, setOn] = useState(!!open), books = [...new Set(opts.map(o => o.book!))]
+  return !opts.length ? null : <>
+    <button className="shelf" aria-expanded={on} onClick={() => setOn(!on)}><span>{on ? 'Hide the other books' : `${opts.length} more from other books`}</span><small>{books.join(', ')}</small></button>
+    {on && books.map(b => <div key={b}><h2>{b}</h2><ul className="opts">{opts.filter(o => o.book === b).sort((x, y) => +!!x.off - +!!y.off).map(row)}</ul></div>)}
+  </>
+}
 function Picker({ c, q, set }: Props) {
   const [find, setFind] = useState(''), [lv, setLv] = useState('')
   const picks = got(c, q.key), multi = q.count > 1, tops = q.key === 'subclass' ? [] : suggest(q)
@@ -36,7 +44,7 @@ function Picker({ c, q, set }: Props) {
   const f = find.trim().toLowerCase(), hit = (o: Opt) => (!f || (o.name + ' ' + (o.line ?? '')).toLowerCase().includes(f)) && (!lv || o.tag === lv)
   const list = q.opts.filter(hit), narrowed = !!(f || lv)
   const rank = (o: Opt) => { const i = q.rec.indexOf(o.id); return i < 0 ? 999 : i }
-  const top = narrowed ? [] : list.filter(o => first.has(o.id) && q.opts.length > 8).sort((a, b) => rank(a) - rank(b)), rest = list.filter(o => !top.includes(o) && !o.off), off = list.filter(o => !top.includes(o) && o.off)
+  const top = narrowed ? [] : list.filter(o => first.has(o.id) && q.opts.length > 8).sort((a, b) => rank(a) - rank(b)), core = list.filter(o => !top.includes(o) && (narrowed || !o.book)), shelf = narrowed ? [] : list.filter(o => !top.includes(o) && o.book), rest = core.filter(o => !o.off), off = core.filter(o => o.off)
   const row = (o: Opt) => <Row key={o.id} o={o} multi={multi} on={picks.includes(o.id)} good={tops.includes(o.id)} tap={() => tap(o.id)} />
   return <>
     {multi && <div className="tally" aria-live="polite"><b>{picks.length} of {q.count}</b>{picks.map(p => <button key={p} className="chip" onClick={() => tap(p)} aria-label={`Remove ${q.opts.find(o => o.id === p)?.name}`}>{q.opts.find(o => o.id === p)?.name}<span aria-hidden>×</span></button>)}</div>}
@@ -45,6 +53,7 @@ function Picker({ c, q, set }: Props) {
     {top.length > 0 && <><h2>Good picks for you</h2><ul className="opts">{top.map(row)}</ul></>}
     {top.length > 0 && rest.length > 0 && <h2>Everything else</h2>}
     <ul className="opts">{rest.map(row)}</ul>
+    <Shelf opts={shelf} row={row} open={shelf.some(o => picks.includes(o.id))} />
     {off.length > 0 && <><h2>Not available</h2><ul className="opts">{off.map(row)}</ul></>}
     {!list.length && <p className="help">Nothing matches. Clear the search to see the full list.</p>}
   </>
