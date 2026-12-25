@@ -26,7 +26,10 @@ export const spellLine = (s: Spell) => {
   const time = s.time === 'action' ? '' : s.time === 'bonus-action' ? 'Bonus action' : s.time === 'reaction' ? 'Reaction' : s.time.replace(/^(\d+)-?(\w+)$/, '$1 $2')
   return [s.dice && `${s.dice} ${s.dtype[0] ?? ''}`.trim(), how, time, s.range, s.conc && 'Concentration', s.rit && 'Ritual'].filter(Boolean).join(', ')
 }
-const spellOpt = (s: Spell): Opt => ({ id: s.id, name: s.name, tag: s.lv ? `Level ${s.lv}` : 'Cantrip', line: spellLine(s), text: s.text + (s.up ? `\n\n**With a higher slot.** ${s.up}` : '') })
+/** Each spell's card never changes, so it is worked out once. */
+const CARD = new Map<Spell, Opt>()
+const spellOpt = (s: Spell): Opt => { if (!CARD.has(s)) CARD.set(s, card(s)); return { ...CARD.get(s)! } }
+const card = (s: Spell): Opt => ({ id: s.id, name: s.name, tag: s.lv ? `Level ${s.lv}` : 'Cantrip', line: spellLine(s), text: s.text + (s.up ? `\n\n**With a higher slot.** ${s.up}` : '') })
 
 export function choices(c: Character): Choice[] {
   const out: Choice[] = []
@@ -50,7 +53,7 @@ export function choices(c: Character): Choice[] {
   const spells = (key: string, lv: number, title: string, help: string, count: number, pool: Spell[], extraRec: string[] = []) => {
     if (count < 1) return
     const have = known(key), max = Math.max(...pool.map(s => s.lv), 0)
-    const good = [...extraRec, ...meta.spells].map(i => SPELL.get(i)!).filter(s => s && pool.includes(s))
+    const inPool = new Set(pool), good = [...extraRec, ...meta.spells].map(i => SPELL.get(i)!).filter(s => s && inPool.has(s))
     const rank = [...good.filter(s => s.lv === max), ...good.filter(s => s.lv !== max).sort((a, b) => b.lv - a.lv), ...[...pool].sort((a, b) => b.lv - a.lv)]
     add({ key, lv, title, help, count, kind: 'spells', opts: pool.map(s => ({ ...spellOpt(s), off: have.has(s.id) ? 'You already have this' : undefined })),
       rec: [...new Set((max === 1 ? [...good, ...pool] : rank).map(s => s.id))].filter(i => !have.has(i)) })
@@ -73,13 +76,13 @@ export function choices(c: Character): Choice[] {
     add({ key, lv, title, help, count, kind: 'bump', cap, max, optional, rec, opts: from.map(a => ({ id: a, name: abName(a), line: ABILITIES.find(x => x.id === a)!.use })) })
   }
   const write = (key: string, lv: number, title: string, help: string, more = 1, optional = false) => add({ key, lv, title, help, count: 1, kind: 'write', more, optional })
-  const styles = (key: string, lv: number) => {
+  const styles = (key: string, lv: number, from?: string[]) => {
     const have = new Set(featList(c, key).map(f => f.id))
-    const opts: Opt[] = D.feats.filter(f => f.type === 'fighting-style').map(f => ({ id: f.id, name: f.name, line: FEAT_LINE[f.id], text: f.text, off: have.has(f.id) ? 'You already have this' : undefined }))
+    const opts: Opt[] = D.feats.filter(f => f.type === 'fighting-style' && (from?.includes(f.id) ?? true)).map(f => ({ id: f.id, name: f.name, line: FEAT_LINE[f.id], text: f.text, off: have.has(f.id) ? 'You already have this' : undefined }))
     if (c.classId === 'paladin') opts.push({ id: 'blessed-warrior', name: 'Blessed Warrior', line: 'Two cleric cantrips instead of a fighting bonus.' })
     if (c.classId === 'ranger') opts.push({ id: 'druidic-warrior', name: 'Druidic Warrior', line: 'Two druid cantrips instead of a fighting bonus.' })
-    opts.push({ id: 'custom', name: 'One from your own book', line: 'Type in its name and what it does.' })
-    add({ key, lv, title: 'Fighting style', help: 'A bonus that is always on. Match it to how you fight.', opts, rec: (c.classId === 'ranger' ? ['archery', 'defense'] : ['defense', 'great-weapon-fighting']).filter(x => !have.has(x)) })
+    if (!from) opts.push({ id: 'custom', name: 'One from your own book', line: 'Type in its name and what it does.' })
+    add({ key, lv, title: 'Fighting style', help: 'A bonus that is always on. Match it to how you fight.', opts, rec: (from ?? (c.classId === 'ranger' ? ['archery', 'defense'] : ['defense', 'great-weapon-fighting'])).filter(x => !have.has(x)) })
     const cls = got(c, key)[0] === 'blessed-warrior' ? 'cleric' : got(c, key)[0] === 'druidic-warrior' ? 'druid' : ''
     if (cls) spells(key + ':cantrips', lv, `Two ${cls} cantrips`, 'Small spells you can cast as often as you like.', 2, list([cls], s => !s.lv), ['guidance', 'sacred-flame', 'starry-wisp'])
     if (got(c, key)[0] === 'custom') write(key + ':own', lv, 'Your fighting style', 'Copy it from your book. It stays on this device.')
@@ -269,6 +272,11 @@ export function choices(c: Character): Choice[] {
         if (!q.expert) skills(q.key, l, q.title, q.help, q.count, q.from, q.rec)
         else { const { prof, expert } = skillSetFull(c, q.key); add({ key: q.key, lv: l, title: q.title, help: q.help, count: q.count, rec: [...q.rec, ...q.from], opts: q.from.map(id => ({ id, name: SKILLS[id][0], line: SKILLS[id][2], tag: prof.has(id) ? 'Doubles' : 'New', off: expert.has(id) ? 'Already doubled' : undefined })) }) }
       }
+      if (mine.styles?.lv === l) styles(`style:${l}`, l, mine.styles.from)
+      for (const q of mine.many ?? []) if (q.lvs[l]) {
+        const key = `${q.key}:${l}`, have = Object.keys(q.lvs).filter(x => +x !== l && +x <= c.level).flatMap(x => got(c, `${q.key}:${x}`)), n = q.lvs[l]
+        add({ key, lv: l, title: n > 1 ? `Two ${q.title}` : `One more ${q.title.replace(/s$/, '')}`, help: q.help, count: n, rec: q.rec.filter(x => !have.includes(x)), opts: q.opts.map(([id, name, line, text, lv]) => ({ id, name, line, text, off: have.includes(id) ? 'You already have this' : (lv ?? 0) > l ? `Needs level ${lv}` : undefined })) })
+      }
       for (const q of mine.learns ?? []) if (q.lv === l) spells(q.key, l, q.title, q.help, q.count, list([q.list], s => s.lv === q.level), q.rec)
     }
     const plans = (row.res.plans ?? 0) - (prev?.res.plans ?? 0), armory = sub === 'armorer' && l === 9
@@ -286,10 +294,10 @@ export function choices(c: Character): Choice[] {
     // spells
     if (meta.cast) {
       const extra = l === 1 && ((c.classId === 'cleric' && got(c, 'order')[0] === 'thaumaturge') || (c.classId === 'druid' && got(c, 'order')[0] === 'magician')) ? 1 : 0
-      const nc = row.cantrips - (prev?.cantrips ?? 0) + extra
-      spells(`cantrip:${l}`, l, nc > 1 ? `${nc} cantrips` : 'One more cantrip', 'Small spells you can cast as often as you like. Have at least one that deals damage.', nc, list([c.classId], s => !s.lv))
+      const nc = row.cantrips - (prev?.cantrips ?? 0) + extra, also = l >= 3 ? mine?.lists ?? [] : []
+      spells(`cantrip:${l}`, l, nc > 1 ? `${nc} cantrips` : 'One more cantrip', 'Small spells you can cast as often as you like. Have at least one that deals damage.', nc, list([c.classId, ...also], s => !s.lv))
       const np = row.prepared - (prev?.prepared ?? 0)
-      const magical = c.classId === 'bard' && l >= 10 ? ['bard', 'cleric', 'druid', 'wizard'] : [c.classId]
+      const magical = c.classId === 'bard' && l >= 10 ? ['bard', 'cleric', 'druid', 'wizard'] : [c.classId, ...also]
       const news = maxSlot > prevMax && l > 1 ? ` You can now cast level ${maxSlot} spells.` : ''
       if (c.classId === 'wizard') {
         spells(`book:${l}`, l, l === 1 ? 'Six spells for your spellbook' : 'Two new spells for your book', `Every spell in your book is always ready to cast.${news}`, l === 1 ? 6 : 2, list(['wizard'], s => s.lv > 0 && s.lv <= maxSlot))
@@ -344,13 +352,14 @@ export function status(c: Character, q: Choice): Status {
 export const suggest = (q: Choice): string[] => q.kind === 'bump' ? q.rec : q.rec.filter(r => q.opts.some(o => o.id === r && !o.off)).slice(0, q.count)
 /** Answer everything still open with our suggestions. Follow-up questions appear as answers go in, so repeat until none are left. */
 export function autofill(c: Character, only?: (q: Choice) => boolean): Character {
-  let n = c
+  let n = c, all = choices(c)
   for (let i = 0; i < 400; i++) {
-    const q = choices(n).find(q => status(n, q) === 'todo' && q.kind !== 'write' && (!only || only(q)))
+    const q = all.find(q => status(n, q) === 'todo' && q.kind !== 'write' && (!only || only(q)))
     if (!q) return n
     const s = suggest(q)
     n = { ...n, picks: { ...n.picks, [q.key]: s } }
-    if (status(n, choices(n).find(x => x.key === q.key)!) === 'todo') return n
+    all = choices(n)
+    if (status(n, all.find(x => x.key === q.key)!) === 'todo') return n
   }
   return n
 }

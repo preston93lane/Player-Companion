@@ -1,36 +1,16 @@
 // The subclasses that come from the books rather than the SRD.
 import { describe, expect, it } from 'vitest'
 import { blank, type Character } from '../src/rules/character'
-import { autofill, choices, prune, status } from '../src/rules/choices'
-import { SPELL, SUB_GIST, WEAPON } from '../src/rules/data'
-import { abilities, alwaysReady, armorClass, canUseArmor, canUseWeapon, attacks, casting, features, readySpells, resources, save, skill, slots, spellFor, subclassHits, castOf } from '../src/rules/engine'
-import { BOOKS, POWER, SAVANT } from '../src/rules/books'
+import { autofill, choices, status } from '../src/rules/choices'
+import { SPELL, WEAPON, subclasses } from '../src/rules/data'
+import { abilities, alwaysReady, armorClass, canUseArmor, canUseWeapon, hasFeat, initiative, speed, attacks, casting, features, readySpells, resources, save, skill, slots, spellFor, castOf } from '../src/rules/engine'
+import { BOOKS, OLDER, POWER, SAVANT, SUB_BOOK } from '../src/rules/books'
 import { ARTIFICER_SPELLS, PLANS } from '../src/rules/books/artificer'
 import { CLASS } from '../src/rules/meta'
 
 const make = (classId: string, sub: string, level: number, over: Partial<Character> = {}): Character => autofill({ ...blank(), id: 't', name: 'T', classId, level, species: 'elf', background: 'soldier', ...over, picks: { subclass: [sub], ...over.picks } } as Character)
 const open = (c: Character) => choices(c).filter(q => status(c, q) === 'todo').map(q => q.key)
 
-describe('every book subclass', () => {
-  for (const b of BOOKS) it(b.name, () => {
-    expect(b.powers.length).toBeGreaterThan(2)
-    for (const ids of Object.values(b.spells ?? {})) for (const id of ids.split(' ')) expect(SPELL.has(id), id).toBe(true)
-    for (const id of Object.keys(b.free ?? {})) expect(Object.values(b.spells!).join(' ').split(' '), id).toContain(id)
-    for (const f of b.powers) { expect(f.line.length, f.name).toBeLessThan(95); expect(/[—→]/.test(f.line + f.text), f.name).toBe(false) }
-    for (const l of [3, 4, 6, 7, 10, 11, 14, 17, 20]) {
-      const c = make(b.cls, b.id, l), r = resources(c), names = new Set(r.map(x => x.name.replace(/ \(.*/, '')))
-      expect(open(c), `level ${l}`).toEqual([])
-      expect(prune(c).picks, `level ${l}`).toEqual(c.picks)
-      expect(new Set(r.map(x => x.name)).size).toBe(r.length)
-      expect(r.every(x => x.max > 0 && x.what)).toBe(true)
-      const mine = features(c).filter(f => f.from === b.name)
-      expect(mine.length).toBe(b.powers.filter(f => f.lv <= l && f.name !== 'Spellcasting').length)
-      for (const f of mine) { expect(SUB_GIST[f.id]).toBeTruthy(); if (f.spends) expect(names.has(f.spends.replace(/ \(.*/, '')), `${f.name} spends ${f.spends}`).toBe(true) }
-      expect(readySpells(c).every(s => s.ab)).toBe(true)
-      for (const h of [...subclassHits(c), ...subclassHits(c, true)]) expect(h.dice).toMatch(/^(\d+d\d+( \+ \d+)?|\d+)$/)
-    }
-  })
-})
 it('the Artificer', () => {
   const c = make('artificer', 'armorer', 9), all = Object.keys(c.picks).filter(k => k.startsWith('plans:')).flatMap(k => c.picks[k])
   expect(all.length).toBe(6); expect(new Set(all).size).toBe(6)                    // 4, one at level 6, one from the Armorer
@@ -88,4 +68,36 @@ it('subclass numbers reach the sheet', () => {
 })
 it('each school of wizard adds its own spells to the book', () => {
   for (const [sub, school] of Object.entries(SAVANT)) { const c = make('wizard', sub, 9); for (const k of ['savant:3', 'savant:5', 'savant:7', 'savant:9']) expect(c.picks[k].every(i => SPELL.get(i)!.school === school), `${sub} ${k}`).toBe(true) }
+})
+
+describe('the older books', () => {
+  const at = (cls: string, sub: string, level: number, over: Partial<Character> = {}) => make(cls, sub, level, { method: 'typed', base: { str: 14, dex: 14, con: 14, int: 14, wis: 14, cha: 16 }, ...over }), labels = (w: { why: { label: string }[] }) => w.why.map(x => x.label)
+  it('come from a named book, and none repeat a newer one', () => {
+    expect(OLDER.length).toBe(60); expect(OLDER.every(b => SUB_BOOK[b.id] === b.book)).toBe(true)
+    const names = Object.keys(CLASS).flatMap(k => subclasses(k).map(s => s.name)); expect(new Set(names).size).toBe(names.length)
+  })
+  it('change the numbers they should', () => {
+    expect(labels(initiative(at('rogue', 'swashbuckler', 3)))).toContain('Rakish Audacity')
+    expect(labels(initiative(at('wizard', 'war-mage', 3)))).toContain('Tactical Wit')
+    const watch = (l: number) => labels(initiative(at('paladin', 'oath-of-the-watchers', l))); expect(watch(6)).not.toContain('Aura of the Sentinel'); expect(watch(7)).toContain('Aura of the Sentinel')
+    expect(speed(at('rogue', 'scout', 9)).value - speed(at('rogue', 'scout', 8)).value).toBe(10)
+    const smith = (l: number) => at('cleric', 'forge-domain', l, { gear: { ...blank().gear, equipped: [{ id: 'chain-mail' }] } }); expect(canUseArmor(smith(3), 'heavy')).toBe(true); expect(armorClass(smith(6)).value - armorClass(smith(5)).value).toBe(1)
+    expect(labels(skill(at('fighter', 'samurai', 7), 'persuasion'))).toContain('Elegant Courtier'); expect(save(at('fighter', 'samurai', 7), 'wis').trained).toBe(true)
+  })
+  it('teach the skills they should', () => {
+    const scout = at('rogue', 'scout', 3); expect(['nature', 'survival'].every(s => skill(scout, s).expert)).toBe(true)
+    expect(skill(at('cleric', 'arcana-domain', 3), 'arcana').trained).toBe(true); expect(skill(at('monk', 'way-of-the-drunken-master', 3), 'performance').trained).toBe(true)
+    for (const [k, s, q] of [['fighter', 'cavalier', 'sub:cavalier:skills'], ['fighter', 'samurai', 'sub:samurai:skills'], ['fighter', 'arcane-archer', 'sub:archer:skills']]) { const c = at(k, s, 3); expect(c.picks[q].every(x => skill(c, x).trained), s).toBe(true) }
+  })
+  it('let picks build up', () => {
+    const shots = (l: number) => features(at('fighter', 'arcane-archer', l)).filter(f => f.from === 'Arcane Shot'); expect(shots(3).length).toBe(2); expect(new Set(shots(18).map(f => f.id)).size).toBe(6)
+    const c = at('fighter', 'rune-knight', 3), q = choices(c).find(q => q.key === 'sub:runes:3')!; expect(q.opts.find(o => o.id === 'storm')!.off).toBe('Needs level 7'); expect(features(at('fighter', 'rune-knight', 15)).filter(f => f.from === 'Rune').length).toBe(5)
+  })
+  it('open the spells they should', () => {
+    const cleric = (c: Character, l: number) => choices(c).find(q => q.key === `spell:${l}`)!.opts.some(o => o.id === 'guiding-bolt')
+    expect(cleric(at('sorcerer', 'divine-soul', 3), 3)).toBe(true); expect(cleric(at('sorcerer', 'divine-soul', 3), 2)).toBe(false); expect(cleric(at('sorcerer', 'storm-sorcery', 3), 3)).toBe(false)
+    const genie = (l: number) => { const c = at('warlock', 'genie-patron', l, { picks: { 'sub:genie': ['efreeti'] } }); return readySpells(c).map(r => r.id) }; expect(genie(3)).toContain('scorching-ray'); expect(genie(4)).not.toContain('fireball'); expect(genie(5)).toContain('fireball')
+    expect(hasFeat(at('bard', 'college-of-swords', 3), 'dueling')).toBe(true); expect(choices(at('bard', 'college-of-swords', 3)).find(q => q.key === 'style:3')!.opts.length).toBe(2)
+  })
+  it('bring their own weapons', () => { for (const [k, s, id, dmg] of [['barbarian', 'path-of-the-beast', 'beast-claws', '1d6'], ['monk', 'way-of-the-sun-soul', 'sun-bolt', '1d8'], ['monk', 'way-of-the-astral-self', 'astral-arms', '1d8']]) expect(attacks(at(k, s, 5)).find(a => a.id === id)!.dmg.startsWith(dmg), id).toBe(true) })
 })

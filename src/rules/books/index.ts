@@ -6,10 +6,14 @@ import { PHB_MARTIAL } from './phb-martial'
 import { PHB_MAGIC } from './phb-magic'
 import { ARTIFICERS } from './artificer'
 import { FAERUN } from './faerun'
+import { OLDER_ARCANE } from './older-arcane'
+import { OLDER_DIVINE } from './older-divine'
+import { OLDER_MARTIAL } from './older-martial'
 import { FR } from './feats'
-export const BOOKS: Book[] = [...PHB_MARTIAL, ...PHB_MAGIC, ...ARTIFICERS, ...FAERUN]
+export const OLDER = [...OLDER_MARTIAL, ...OLDER_DIVINE, ...OLDER_ARCANE]
+export const BOOKS: Book[] = [...PHB_MARTIAL, ...PHB_MAGIC, ...ARTIFICERS, ...FAERUN, ...OLDER]
 /** Which book a subclass is from, for the ones outside the Player's Handbook and the Artificer's own book. */
-export const SUB_BOOK: Record<string, string> = Object.fromEntries(FAERUN.map(b => [b.id, FR]))
+export const SUB_BOOK: Record<string, string> = Object.fromEntries([...FAERUN.map(b => [b.id, FR]), ...OLDER.map(b => [b.id, b.book])])
 export const BOOK = new Map(BOOKS.map(b => [b.id, b]))
 const built = BOOKS.map(b => ({ cls: b.cls, sub: asClass(b) }))
 export const bookSubs = (cls: string): ClassData['subclass'][] => built.filter(x => x.cls === cls).map(x => x.sub)

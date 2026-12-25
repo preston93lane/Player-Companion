@@ -21,12 +21,21 @@ export type Book = {
   asks?: Ask[]                                                    // questions with a fixed list of answers
   skills?: { key: string; lv: number; title: string; help: string; count: number; from: string[]; rec: string[]; expert?: boolean }[]
   learns?: { key: string; lv: number; title: string; help: string; count: number; list: string; level: number; rec: string[] }[]      // spells of the player's choice
-  grants?: (got: (k: string) => string[]) => string[]             // spells that depend on an answer
+  grants?: (got: (k: string) => string[], L: number) => string[]             // spells that depend on an answer
+  knows?: string[]; masters?: string[]                             // skills it trains, and skills whose bonus counts twice
+  init?: { ab?: Ab; prof?: boolean; lv?: number; label: string }  // added to Initiative
+  pace?: { lv: number; n: number; label: string }                 // added to Speed
+  plate?: { lv: number; n: number; label: string }                // added to Armor Class in heavy armor
+  lists?: string[]                                                // classes whose spells it can pick from as well as its own
+  styles?: { lv: number; from: string[] }                         // a fighting style, from a short list
+  many?: Many[]                                                   // picks that add up over the levels, such as runes
   arms?: (x: At, got: (k: string) => string[]) => Arm[]           // weapons that come from the subclass itself
 }
 /** `blade` is every martial melee weapon that is neither heavy nor two-handed. */
 export type Train = 'light' | 'medium' | 'heavy' | 'shield' | 'martial' | 'martial-ranged' | 'blade'
 export type Ask = { key: string; lv: number; title: string; help: string; rec: string[]; opts: [id: string, name: string, line: string][] }
+/** `lvs` is how many to pick at each level. An option can need a level of its own. */
+export type Many = { key: string; lvs: Record<number, number>; title: string; help: string; rec: string[]; opts: [id: string, name: string, line: string, text: string, lv?: number][] }
 export type Arm = { id: string; ab: Ab; dice: string; plus?: number; note?: string; mastery?: string }
 export const slugify = (s: string) => s.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 export const p = (lv: number, name: string, line: string, text: string, more: Partial<Power> = {}): Power => ({ lv, name, line, text, ...more })

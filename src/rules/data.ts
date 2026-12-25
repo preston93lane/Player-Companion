@@ -31,7 +31,8 @@ for (const s of D.spells) if (ARTIFICER_SPELLS.includes(s.id) && !s.cls.includes
 const INNATE: Weapon[] = [{ id: 'psychic-blade', name: 'Psychic Blade', martial: false, ranged: false, dice: '1d6', type: 'Psychic', props: ['finesse', 'thrown'], mastery: 'Vex', two: '', range: '60/120' },
   { id: 'force-demolisher', name: 'Force Demolisher', martial: false, ranged: false, dice: '1d10', type: 'Force', props: ['reach'], mastery: '', two: '', range: '5' },
   { id: 'thunder-pulse', name: 'Thunder Pulse', martial: false, ranged: false, dice: '1d8', type: 'Thunder', props: [], mastery: '', two: '', range: '5' },
-  { id: 'lightning-launcher', name: 'Lightning Launcher', martial: false, ranged: true, dice: '1d6', type: 'Lightning', props: [], mastery: '', two: '', range: '90/300' }]
+  { id: 'lightning-launcher', name: 'Lightning Launcher', martial: false, ranged: true, dice: '1d6', type: 'Lightning', props: [], mastery: '', two: '', range: '90/300' },
+  ...([['beast-claws', 'Claws', 'Slashing', '1d6'], ['beast-bite', 'Bite', 'Piercing', '1d8'], ['beast-tail', 'Tail', 'Piercing', '1d8', 'reach'], ['armor-spikes', 'Armor Spikes', 'Piercing', '1d4'], ['astral-arms', 'Astral Arms', 'Force', '1d6', 'reach'], ['sun-bolt', 'Radiant Sun Bolt', 'Radiant', '1d6', '', '30']] as const).map(([id, name, type, dice, prop, range]) => ({ id, name, martial: false, ranged: !!range, dice, type, props: prop ? [prop] : [], mastery: '', two: '', range: range ?? '5' }))]
 const index = <T extends { id: string }>(l: T[]) => new Map(l.map(x => [x.id, x]))
 export const SPELL = index(D.spells), FEAT = index(D.feats), WEAPON = index([...D.weapons, ...INNATE]), ARMOR = index(D.armor), SPECIES = index(D.species), BACKGROUND = index(D.backgrounds)
 export const INVOCATION = index(D.invocations), METAMAGIC = index(D.metamagic)
