@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Character } from '../rules/character'
 import { armorClass, className, hitPoints, initiative, skill, speciesName, speed, subName } from '../rules/engine'
 import { useTable } from './api'
+import { setArea } from './aim'
 import { equipped } from './items'
 import { Play } from './Play'
 import { Bag } from './Bag'
@@ -20,6 +21,7 @@ export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>
   // The DM's screen shows numbers the sheet works out, so send them whenever they move.
   const now = c && JSON.stringify(statsOf(c)), sent = useRef('')
   useEffect(() => { if (!now || sent.current === now) return; const t = JSON.parse(now); if ((Object.keys(t) as (keyof Player)[]).some(k => me[k] !== t[k])) { sent.current = now; void act('stats', t) } }, [now, me, act])
+  useEffect(() => { setArea(s.area ?? null); return () => setArea(null) }, [s.area])
   // Tell the player about things that happened to them: damage, loot, their turn, a shop opening.
   const heard = useRef(s.log[0]?.id ?? 0)
   useEffect(() => {

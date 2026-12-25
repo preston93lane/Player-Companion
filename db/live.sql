@@ -11,7 +11,9 @@ create table dnd.campaign (
   rev bigint not null default 1, lib_rev bigint not null default 1,
   round int not null default 1, turn uuid, fighting boolean not null default false,
   self_serve boolean not null default false, -- whether players may add gold and items to their own bags
-  loot jsonb not null default '{}'); -- the DM's loot scenes by name, with private notes; never sent to players
+  loot jsonb not null default '{}', -- the DM's loot scenes by name, with private notes; never sent to players
+  map_hash text unique, map_seen timestamptz, -- the 3D map's own key, and when it last looked
+  area jsonb); -- the area attack lying on the 3D map this turn: {id, shape, feet, who: [player and foe ids]}
 create table dnd.player (
   id uuid primary key default gen_random_uuid(), campaign_id uuid not null references dnd.campaign on delete cascade,
   name text not null, code text not null unique, line text not null default '',
@@ -94,7 +96,8 @@ begin
         order by f.ord), '[]') from dnd.foe f where f.campaign_id = g.id and (dm or (g.fighting and not f.hidden))),
     'log', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'at', l.at, 'player', l.player_id, 'kind', l.kind, 'text', l.text) order by l.id desc), '[]')
         from (select * from dnd.log l where l.campaign_id = g.id and (dm or (not l.dm_only and (l.player_id is null or l.player_id = me.id))) order by l.id desc limit case when dm then 120 else 30 end) l))
-    || case when dm then jsonb_build_object('loot', g.loot, 'saved', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'name', v.name, 'foes', v.foes) order by v.name), '[]') from dnd.saved v where v.campaign_id = g.id)) else '{}' end
+    || jsonb_build_object('area', case when dm then g.area when g.fighting then g.area || jsonb_build_object('who', (select coalesce(jsonb_agg(w), '[]') from jsonb_array_elements_text(g.area->'who') w where not exists (select 1 from dnd.foe f where f.id = w::uuid and f.hidden))) end)
+    || case when dm then jsonb_build_object('map', jsonb_build_object('on', g.map_hash is not null, 'seen', g.map_seen), 'loot', g.loot, 'saved', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'name', v.name, 'foes', v.foes) order by v.name), '[]') from dnd.saved v where v.campaign_id = g.id)) else '{}' end
     || case when dm and lib is distinct from g.lib_rev then jsonb_build_object('library', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'data', t.data, 'dm', t.dm) order by t.data->>'name'), '[]') from dnd.item t where t.campaign_id = g.id)) else '{}' end;
 end $$;
 
@@ -102,9 +105,14 @@ create function public.dnd_act(code text, act text, a jsonb default '{}', lib bi
 #variable_conflict use_column
 declare
   g dnd.campaign; me dnd.player; p dnd.player; q dnd.player; i dnd.inv; k dnd.stock; s dnd.shop; f dnd.foe; it dnd.item; x jsonb;
-  dm boolean; pid uuid; n int; cost bigint; old int; soak int; tid uuid; msg text; order_ids uuid[]; at_ int; note_ text;
+  dm boolean; mapped boolean := false; pid uuid; n int; cost bigint; old int; soak int; tid uuid; msg text; order_ids uuid[]; at_ int; note_ text;
 begin
   select * into g from dnd.campaign where dm_hash = dnd.hash(code); dm := found;
+  if not dm then -- the 3D map's key works like the DM's, but only for the few things a map does
+    select * into g from dnd.campaign where map_hash = dnd.hash(code); mapped := found; dm := found;
+    if mapped and act not in ('next', 'back', 'foes', 'area') then raise exception 'The map cannot do that.'; end if;
+    if mapped then a := a - 'hp'; end if; -- adding someone to the board never touches a player's hit points
+  end if;
   if not dm then
     select * into me from dnd.player z where dnd.tidy(z.code) = dnd.tidy(dnd_act.code);
     if not found then raise exception 'That code does not match a campaign.' using errcode = 'P0001', hint = 'code'; end if;
@@ -266,6 +274,9 @@ begin
   when 'delplayer' then delete from dnd.player where id = pid;
   when 'newcode' then update dnd.player set code = dnd.new_code(8) where id = pid;
   when 'selfserve' then update dnd.campaign set self_serve = coalesce((a->>'on')::boolean, false) where id = g.id;
+  when 'mapkey' then -- a new key for the 3D map, shown once; the old one stops working. "off" disconnects the map
+    msg := case when (a->>'off')::boolean then null else dnd.new_code(16) end;
+    update dnd.campaign set map_hash = case when msg is not null then dnd.hash(msg) end, map_seen = null, area = null where id = g.id;
   when 'newdmcode' then code := dnd.new_code(16); update dnd.campaign set dm_hash = dnd.hash(code) where id = g.id;
   when 'rename' then update dnd.campaign set name = coalesce(nullif(left(a->>'name', 80), ''), name) where id = g.id;
 
@@ -375,6 +386,15 @@ begin
         insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, f.player_id, 'turn', f.name || ', it is your turn.');
       end if;
     end if;
+  when 'area' then -- who stands in the shape on the 3D map. Without "who", the shape by that id was taken off
+    if jsonb_typeof(a->'who') is distinct from 'array' then update dnd.campaign set area = null where id = g.id and area->>'id' = a->>'id';
+    else
+      if jsonb_array_length(a->'who') > 100 then raise exception 'That is too many at once.'; end if;
+      -- Either id of a player on the board will do. Anyone who is not in this campaign is left out.
+      update dnd.campaign set area = jsonb_build_object('id', left(coalesce(a->>'id', ''), 40), 'shape', case when a->>'shape' in ('circle', 'cone', 'line', 'square') then a->>'shape' else 'area' end, 'feet', greatest(0, least(1000, coalesce((a->>'feet')::int, 0))),
+        'who', (select coalesce(jsonb_agg(distinct v.id), '[]') from (select coalesce(z.player_id, z.id) id from dnd.foe z where z.campaign_id = g.id and z.kind <> 'lair' and a->'who' ? z.id::text
+          union select z.id from dnd.player z where z.campaign_id = g.id and a->'who' ? z.id::text) v)) where id = g.id;
+    end if;
   when 'delfoe' then
     if g.turn = (a->>'id')::uuid then
       select array_agg(z.id order by z.ord) into order_ids from dnd.foe z where z.campaign_id = g.id;
@@ -402,7 +422,8 @@ begin
   update dnd.campaign set rev = rev + 1 where id = g.id returning * into g;
   -- Phones only hear "something changed" and fetch their own view, so the shared channel carries no secrets.
   begin perform realtime.send(jsonb_build_object('rev', g.rev), 'rev', 'dnd-' || g.topic, false); exception when others then null; end;
-  return public.dnd_state(code, lib) || case when act = 'newdmcode' then jsonb_build_object('newCode', code) else '{}' end;
+  if mapped then return public.dnd_map(code); end if;
+  return public.dnd_state(code, lib) || case when act = 'newdmcode' then jsonb_build_object('newCode', code) when act = 'mapkey' and msg is not null then jsonb_build_object('mapKey', msg) else '{}' end;
 end $$;
 
 -- Adds to a matching stack when there is one.
@@ -556,3 +577,27 @@ create trigger end_marks after update of conditions on dnd.player for each row w
 revoke all on function dnd.end_marks() from public;
 revoke all on function public.dnd_hit(text, jsonb, bigint) from public;
 grant execute on function public.dnd_hit(text, jsonb, bigint) to anon, authenticated;
+
+-- What the 3D map on the DM's computer follows: the board, the turn and everyone's health. It never gets codes, sheets, bags,
+-- notes or money. It asks often, so it passes the last "rev" it saw, and gets only that number back when nothing changed.
+create function public.dnd_map(key text, rev bigint default -1) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare g dnd.campaign;
+begin
+  select * into g from dnd.campaign c where c.map_hash = dnd.hash(key);
+  if not found then raise exception 'That map key does not match a campaign. Make a new one in the app, under Campaign.' using errcode = 'P0001', hint = 'code'; end if;
+  if g.map_seen is null or g.map_seen < now() - interval '30 seconds' then update dnd.campaign c set map_seen = now() where c.id = g.id; end if;
+  if g.rev = dnd_map.rev then return jsonb_build_object('rev', g.rev); end if;
+  return jsonb_build_object('campaign', g.name, 'topic', g.topic, 'rev', g.rev, 'round', g.round, 'turn', g.turn, 'fighting', g.fighting, 'area', g.area->>'id',
+    'players', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'hp', p.hp, 'max_hp', p.max_hp, 'temp', p.temp, 'conditions', p.conditions) order by p.ord), '[]') from dnd.player p where p.campaign_id = g.id),
+    'foes', (select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'kind', f.kind, 'player_id', f.player_id, 'name', f.name, 'alias', f.alias, 'hidden', f.hidden, 'init', f.init,
+        'hp', coalesce(p.hp, f.hp), 'max_hp', coalesce(p.max_hp, f.max_hp), 'temp', coalesce(p.temp, f.temp), 'conditions', coalesce(p.conditions, f.conditions)) order by f.ord), '[]')
+      from dnd.foe f left join dnd.player p on p.id = f.player_id where f.campaign_id = g.id));
+end $$;
+
+-- An area attack belongs to the turn it was placed in, so the next one never starts with old targets ticked.
+create function dnd.end_area() returns trigger language plpgsql set search_path = '' as $$ begin new.area := null; return new; end $$;
+create trigger end_area before update of turn, fighting on dnd.campaign for each row when (new.turn is distinct from old.turn or not new.fighting and old.fighting) execute function dnd.end_area();
+
+revoke all on function dnd.end_area() from public;
+revoke all on function public.dnd_map(text, bigint) from public;
+grant execute on function public.dnd_map(text, bigint) to anon, authenticated;

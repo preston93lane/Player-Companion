@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { sign } from '../rules/engine'
-import type { Aim } from './aim'
+import { areaName, useArea, type Aim } from './aim'
 
 /** `low` is the least each of the main damage dice can count for. `maneuver` extras spend a superiority die, only one goes on each attack, and `effect` is the save it asks for. */
 export type Extra = { label: string; dice: string; maneuver?: boolean; effect?: string; tip?: string; on?: boolean }
@@ -31,8 +31,11 @@ export function Roller({ ask, tell, done, insp }: { ask: RollAsk; insp?: () => v
   const total = nat === undefined ? undefined : counts! + (ask.hit ?? 0) + extraHit, crit = nat !== undefined && nat >= (ask.crit ?? 20), base = readDice(ask.dmg ?? '')
   // Who it is aimed at. Each target can take its own amount: half on a made save, or a share of a few darts.
   const aim = ask.aim, [at, setAt] = useState<string[]>(aim?.pre ?? []), [own, setOwn] = useState<Record<string, string>>({})
+  // Whoever stands in the area on the 3D map starts out picked, and follows the shape, until the player taps a name.
+  const lying = useArea(), area = aim?.area ? lying : null, caught = area ? aim!.targets.filter(t => area.who.includes(t.id)).map(t => t.id) : [], inIt = caught.join(' '), [touched, setTouched] = useState(false)
+  useEffect(() => { if (area && !touched) setAt(caught) }, [area?.id, inIt, touched])   // eslint-disable-line react-hooks/exhaustive-deps
   const chosen = aim?.targets.filter(t => at.includes(t.id)) ?? [], amount = (id: string) => own[id] ?? String(dealt ?? '')
-  const pick = (id: string) => { const next = at.includes(id) ? at.filter(x => x !== id) : aim!.many ? [...at, id] : [id]; setAt(next)
+  const pick = (id: string) => { setTouched(true); const next = at.includes(id) ? at.filter(x => x !== id) : aim!.many ? [...at, id] : [id]; setAt(next)
     if (!aim!.heal && ask.hit !== undefined && aim!.targets.some(t => next.includes(t.id) && t.adv.length)) lean(1) }
   const roll = (a = adv) => { setBonusDice(b => ({ ...b, ...fresh() })); setTyped(''); setD20([d(20), ...(a ? [d(20)] : [])]); setDmg(null); setOwnDmg('') }
   const lean = (a: number) => { setAdv(a); if (d20.length === 1 && a) setD20([d20[0], d(20)]) }
@@ -47,6 +50,7 @@ export function Roller({ ask, tell, done, insp }: { ask: RollAsk; insp?: () => v
   const num = (v: string, max: number) => v.replace(/\D/g, '').slice(0, 3) && String(Math.min(max, +v.replace(/\D/g, '')))
   return <div className="roller">
     {aim && aim.targets.length > 0 && <section className="part"><h3>{aim.heal ? 'Who is it for?' : 'Who is it at?'} <small>{aim.many ? 'Tap all that apply' : 'Tap one'}</small></h3>
+      {area && (touched && [...at].sort().join(' ') !== [...caught].sort().join(' ') ? <p className="help"><button className="link" onClick={() => setTouched(false)}>Use everyone in the {areaName(area)} on the map</button></p> : <p className="help" role="status">{caught.length ? `Picked from the ${areaName(area)} on the map. Tap a name to change it.` : `Nobody you can see is in the ${areaName(area)} on the map.`}</p>)}
       {[false, true].map(ally => { const l = aim.targets.filter(t => t.ally === ally); return l.length > 0 && <div key={+ally} className="filters targets">{!aim.heal && ally && <span className="help">Friends:</span>}{l.map(t => <button key={t.id} className={'filter' + (ally ? ' ally' : '')} aria-pressed={at.includes(t.id)} onClick={() => pick(t.id)}>{t.name}{!aim.heal && t.adv.length > 0 && <small> ★ Advantage</small>}</button>)}</div> })}
       {!aim.heal && ask.hit !== undefined && chosen.map(t => <p key={t.id} className="spell-note">{t.adv.length > 0 && <b>Advantage on {t.name}: {t.adv.join(', ')}. </b>}{t.note.join(' ')}</p>)}</section>}
     {ask.note && <p className="help">{ask.note}</p>}{ask.dc && <p>No attack roll. They make a <b>{ask.dc}</b>.</p>}
