@@ -31,7 +31,8 @@ export function Section({ title, side, children, className = '', keep }: { title
 export const Star = ({ on, flip, className = '', name = '' }: { on: boolean; flip: () => void; className?: string; name?: string }) => <button className={('star ' + className).trim()} aria-pressed={on} aria-label={`${name}Heroic Inspiration: ${on ? 'ready. Tap once it is used' : 'none. Tap to add it'}`} onClick={flip}><span aria-hidden>{on ? '★' : '☆'}</span> Inspiration</button>
 export function Bar({ hp, max, temp = 0 }: { hp: number; max: number; temp?: number }) {
   const p = max ? Math.min(100, hp / max * 100) : 0
-  return <div className={'hpbar' + (p <= 25 ? ' low' : p <= 50 ? ' half' : '')} aria-hidden><i style={{ width: `${p}%` }} />{temp > 0 && <u style={{ width: `${Math.min(100, temp / max * 100)}%` }} />}</div>
+  const bar = <div className={'hpbar' + (p <= 25 ? ' low' : p <= 50 ? ' half' : '')} aria-hidden><i style={{ width: `${p}%` }} /></div>
+  return temp > 0 ? <div className="bars">{bar}<div className="hpbar tmp" aria-hidden><i style={{ width: `${Math.min(100, max ? temp / max * 100 : 100)}%` }} /></div></div> : bar
 }
 /** A box for one number or a few words that saves when you leave it or press Enter. */
 export function Edit({ value, save, label, type = 'text', className = '', placeholder }: { value: string | number; save: (v: string) => void; label: string; type?: 'text' | 'number'; className?: string; placeholder?: string }) {
@@ -80,6 +81,9 @@ export function useFind(list: Item[] | null, kind = '', rarity = '') {
 export function useLoad<T>(get: () => Promise<T>): T | null { const [v, set] = useState<T | null>(null); useEffect(() => { let on = true; get().then(x => on && set(x), () => undefined); return () => { on = false } }, []); return v }   // eslint-disable-line react-hooks/exhaustive-deps
 
 export const CONDITIONS: Record<string, [string, string]> = {
+  'faerie-fire': ['Faerie Fire', 'Outlined in light: attacks against you have Advantage, and you can’t benefit from being Invisible.'],
+  'guiding-bolt': ['Guiding Bolt', 'The next attack against you has Advantage.'],
+  bane: ['Bane', 'Take a d4 off your attack rolls and saving throws.'],
   concentrating: ['Concentrating', 'Holding a spell. Taking damage means a Constitution save: DC 10, or half the damage if that is higher. Being Incapacitated ends it.'],
   blinded: ['Blinded', 'You can’t see. Your attacks have Disadvantage, and attacks against you have Advantage.'],
   charmed: ['Charmed', 'You can’t attack or harm the charmer, who has Advantage on social checks with you.'],
@@ -97,7 +101,7 @@ export const CONDITIONS: Record<string, [string, string]> = {
   stunned: ['Stunned', 'Incapacitated. You fail Strength and Dexterity saves, and attacks against you have Advantage.'],
   unconscious: ['Unconscious', 'Incapacitated and Prone, and you drop what you hold. Attacks against you have Advantage, and hits from within 5 feet are critical.'],
 }
-export const condName = (c: string) => CONDITIONS[c]?.[0] ?? c
+export const condName = (c: string) => CONDITIONS[c.split(':')[0]]?.[0] ?? c
 export function Conditions({ list, set }: { list: string[]; set: (l: string[]) => void }) {
   const [now, setNow] = useState(list), flip = (c: string) => { const n = now.includes(c) ? now.filter(x => x !== c) : [...now, c]; setNow(n); set(n) }
   return <ul className="opts">{Object.entries(CONDITIONS).map(([id, [n, t]]) => <li key={id} className={'opt' + (now.includes(id) ? ' on' : '')}><button className="opt-main" aria-pressed={now.includes(id)} onClick={() => flip(id)}><span className="box" /><span className="opt-text"><span className="opt-name">{n}</span><span>{t}</span></span></button></li>)}</ul>

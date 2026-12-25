@@ -426,3 +426,133 @@ end $$;
 revoke all on all functions in schema dnd from public;
 revoke all on function public.dnd_state(text, bigint), public.dnd_act(text, text, jsonb, bigint) from public;
 grant execute on function public.dnd_state(text, bigint), public.dnd_act(text, text, jsonb, bigint) to anon, authenticated;
+
+-- Boosts one character gives another, such as Bardic Inspiration. Each sits in the receiver's "used" list as
+-- "buff:kind": "giver's id|giver's name|die", so only that player and the DM see it, and a long rest clears it.
+create function public.dnd_buff(code text, a jsonb, lib bigint default 0) returns jsonb language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare g dnd.campaign; me dnd.player; giver dnd.player; q dnd.player; dm boolean; k text := a->>'kind'; die text;
+begin
+  select * into g from dnd.campaign where dm_hash = dnd.hash(code); dm := found;
+  if not dm then
+    select * into me from dnd.player z where dnd.tidy(z.code) = dnd.tidy(dnd_buff.code);
+    if not found then raise exception 'That code does not match a campaign.' using errcode = 'P0001', hint = 'code'; end if;
+  end if;
+  select * into g from dnd.campaign where id = coalesce(g.id, me.campaign_id) for update;
+  if k is null or k not in ('bardic', 'bless', 'guidance', 'help') then raise exception 'The app does not know that boost.'; end if;
+  select * into giver from dnd.player where id = case when dm then (a->>'player')::uuid else me.id end and campaign_id = g.id;
+  if not found then raise exception 'Pick a player first.'; end if;
+  if (a->>'off')::boolean then -- everything of this kind that this character handed out ends
+    update dnd.player set used = used - ('buff:' || k) where campaign_id = g.id and used->>('buff:' || k) like giver.id || '|%';
+  else
+    select * into q from dnd.player where id = (a->>'to')::uuid and campaign_id = g.id; if not found then raise exception 'That player is gone.'; end if;
+    die := case when k = 'help' then '' when k = 'bardic' and a->>'die' in ('d6', 'd8', 'd10', 'd12') then a->>'die' when k = 'bardic' then 'd6' else 'd4' end;
+    update dnd.player set used = used || jsonb_build_object('buff:' || k, giver.id || '|' || replace(giver.name, '|', ' ') || '|' || die) where id = q.id;
+    if q.id <> giver.id then
+      insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, 'buff', giver.name || case k when 'bardic' then ' gave you Bardic Inspiration (' || die || ').' when 'bless' then ' blessed you.' when 'guidance' then ' gave you Guidance.' else ' is helping you. You have Advantage.' end);
+    end if;
+  end if;
+  update dnd.campaign set rev = rev + 1 where id = g.id returning * into g;
+  begin perform realtime.send(jsonb_build_object('rev', g.rev), 'rev', 'dnd-' || g.topic, false); exception when others then null; end;
+  return public.dnd_state(code, lib);
+end $$;
+
+-- Help lasts until the helper's next turn starts.
+create function dnd.end_help() returns trigger language plpgsql set search_path = '' as $$
+begin
+  update dnd.player set used = used - 'buff:help' where campaign_id = new.id and used->>'buff:help' like (select f.player_id from dnd.foe f where f.id = new.turn) || '|%';
+  return new;
+end $$;
+create trigger end_help after update of turn on dnd.campaign for each row when (new.turn is distinct from old.turn and new.turn is not null) execute function dnd.end_help();
+
+revoke all on function dnd.end_help() from public;
+revoke all on function public.dnd_buff(text, jsonb, bigint) from public;
+grant execute on function public.dnd_buff(text, jsonb, bigint) to anon, authenticated;
+
+-- A player's roll landing on the tracker: damage or healing on the targets they picked, and marks such as Faerie Fire.
+-- Players may only reach creatures they can see in a running fight, never more than 1000 at a time, and every change
+-- is written where the DM sees it, with the hit points before and after. A mark is a condition: "name" or "name:caster".
+create function public.dnd_hit(code text, a jsonb, lib bigint default 0) returns jsonb language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare g dnd.campaign; me dnd.player; giver dnd.player; q dnd.player; f dnd.foe; dm boolean; x jsonb; v text;
+  n int; soak int; old int; mark text := a->>'mark'; tag text; heal boolean := coalesce((a->>'heal')::boolean, false); what text; shown text; msg text;
+begin
+  select * into g from dnd.campaign where dm_hash = dnd.hash(code); dm := found;
+  if not dm then
+    select * into me from dnd.player z where dnd.tidy(z.code) = dnd.tidy(dnd_hit.code);
+    if not found then raise exception 'That code does not match a campaign.' using errcode = 'P0001', hint = 'code'; end if;
+  end if;
+  select * into g from dnd.campaign where id = coalesce(g.id, me.campaign_id) for update;
+  select * into giver from dnd.player where id = case when dm then (a->>'player')::uuid else me.id end and campaign_id = g.id;
+  if not found then raise exception 'Pick a player first.'; end if;
+  if length(a::text) > 6000 or jsonb_array_length(coalesce(a->'hits', '[]')) > 30 or jsonb_array_length(coalesce(a->'on', '[]')) > 30 or jsonb_array_length(coalesce(a->'spent', '[]')) > 30 then raise exception 'That is too many at once.'; end if;
+  if mark is not null and mark not in ('faerie-fire', 'bane', 'guiding-bolt') then raise exception 'The app does not know that mark.'; end if;
+  what := coalesce(' with ' || nullif(left(a->>'what', 60), ''), '');
+
+  if (a->>'off')::boolean then -- this caster stopped holding their marks
+    update dnd.foe z set conditions = (select coalesce(jsonb_agg(c), '[]') from jsonb_array_elements_text(z.conditions) c where c not like '%:' || giver.id) where z.campaign_id = g.id;
+    update dnd.player z set conditions = (select coalesce(jsonb_agg(c), '[]') from jsonb_array_elements_text(z.conditions) c where c not like '%:' || giver.id) where z.campaign_id = g.id;
+  end if;
+  -- Guiding Bolt is used up by the next attack on its target.
+  update dnd.foe z set conditions = z.conditions - 'guiding-bolt' where z.campaign_id = g.id and coalesce(a->'spent', '[]') ? z.id::text and (dm or (g.fighting and not z.hidden));
+
+  for x in select * from jsonb_array_elements(coalesce(a->'hits', '[]')) loop
+    n := (x->>'by')::int; if n is null or n < 1 or n > 1000 then raise exception 'Enter an amount from 1 to 1000.'; end if;
+    select * into q from dnd.player where id = (x->>'id')::uuid and campaign_id = g.id;
+    if found then
+      old := q.hp;
+      if heal then
+        update dnd.player set hp = least(max_hp, hp + n), deaths = '{"ok":0,"bad":0}' where id = q.id returning * into q;
+        msg := q.name || ' regained ' || (q.hp - old) || ' HP from ' || giver.name || '.';
+      else
+        soak := least(q.temp, n);
+        update dnd.player set temp = temp - soak, hp = greatest(0, hp - n + soak) where id = q.id returning * into q;
+        msg := q.name || ' took ' || n || ' damage from ' || giver.name || case when q.hp = 0 and old > 0 then ' and is down at 0 HP.' else '.' end;
+        if q.hp > 0 and q.conditions ? 'concentrating' then msg := msg || ' Concentration save, DC ' || least(30, greatest(10, n / 2)) || '.'; end if;
+        if q.hp = 0 and q.conditions ? 'concentrating' then update dnd.player set conditions = conditions - 'concentrating' where id = q.id; msg := msg || ' Concentration ends.'; end if;
+      end if;
+      insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, case when q.id = giver.id then 'self' else 'hp' end, msg);
+    else
+      select * into f from dnd.foe z where z.id = (x->>'id')::uuid and z.campaign_id = g.id and z.kind = 'monster' and (dm or (g.fighting and not z.hidden));
+      if not found then raise exception 'That target is not in the fight.'; end if;
+      if heal then update dnd.foe set hp = least(greatest(hp, max_hp), hp + n) where id = f.id returning hp into old;
+      else soak := least(f.temp, n); update dnd.foe set temp = temp - soak, hp = hp - n + soak where id = f.id returning hp into old; end if;
+      insert into dnd.log (campaign_id, player_id, kind, text, dm_only) values (g.id, giver.id, 'roll', giver.name || case when heal then ' healed ' else ' hit ' end || f.name || ' for ' || n || what || ' (HP ' || f.hp || ' → ' || old || ').', true);
+    end if;
+  end loop;
+
+  if mark is not null then
+    tag := case when mark = 'guiding-bolt' then mark else mark || ':' || giver.id end;
+    for v in select * from jsonb_array_elements_text(coalesce(a->'on', '[]')) loop
+      msg := case mark when 'faerie-fire' then ' is lit by Faerie Fire. Attacks against it have Advantage.' when 'guiding-bolt' then ' is marked by Guiding Bolt. The next attack against it has Advantage.' else ' is under Bane, and takes a d4 off its attacks and saves.' end;
+      select * into q from dnd.player where id = v::uuid and campaign_id = g.id;
+      if found then
+        update dnd.player set conditions = (conditions - tag) || to_jsonb(tag) where id = q.id;
+        insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, 'buff', q.name || replace(replace(replace(msg, ' it ', ' you '), ' it.', ' you.'), ' its ', ' your '));
+      else
+        select * into f from dnd.foe z where z.id = v::uuid and z.campaign_id = g.id and z.kind = 'monster' and (dm or (g.fighting and not z.hidden));
+        if not found then raise exception 'That target is not in the fight.'; end if;
+        update dnd.foe set conditions = (conditions - tag) || to_jsonb(tag) where id = f.id;
+        shown := case when f.alias <> '' then f.alias else f.name end;
+        insert into dnd.log (campaign_id, kind, text) values (g.id, 'buff', shown || msg);
+      end if;
+    end loop;
+  end if;
+
+  update dnd.campaign set rev = rev + 1 where id = g.id returning * into g;
+  begin perform realtime.send(jsonb_build_object('rev', g.rev), 'rev', 'dnd-' || g.topic, false); exception when others then null; end;
+  return public.dnd_state(code, lib);
+end $$;
+
+-- Marks held by concentration go when the caster loses it.
+create function dnd.end_marks() returns trigger language plpgsql set search_path = '' as $$
+begin
+  update dnd.foe z set conditions = (select coalesce(jsonb_agg(c), '[]') from jsonb_array_elements_text(z.conditions) c where c not like '%:' || new.id) where z.campaign_id = new.campaign_id;
+  update dnd.player z set conditions = (select coalesce(jsonb_agg(c), '[]') from jsonb_array_elements_text(z.conditions) c where c not like '%:' || new.id) where z.campaign_id = new.campaign_id and z.id <> new.id;
+  return new;
+end $$;
+create trigger end_marks after update of conditions on dnd.player for each row when (old.conditions ? 'concentrating' and not new.conditions ? 'concentrating') execute function dnd.end_marks();
+
+revoke all on function dnd.end_marks() from public;
+revoke all on function public.dnd_hit(text, jsonb, bigint) from public;
+grant execute on function public.dnd_hit(text, jsonb, bigint) to anon, authenticated;

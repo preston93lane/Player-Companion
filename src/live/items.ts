@@ -27,6 +27,20 @@ export const isShield = (i: Item) => !!i.base && ARMOR.get(i.base)?.kind === 'sh
 export const isWeapon = (i: Item) => !!i.base && WEAPON.has(i.base)
 export const canWear = (i: Item) => isArmor(i) || isShield(i) || isWeapon(i) || ['ring', 'wand', 'staff', 'rod', 'wondrous', 'armor', 'weapon'].includes(i.kind)
 export const twoHanded = (i: Item) => !!i.base && !!WEAPON.get(i.base)?.props.includes('two-handed')
+export type Slot = 'head' | 'neck' | 'back' | 'chest' | 'arms' | 'hands' | 'waist' | 'feet' | 'ring' | 'main' | 'off'
+export const SLOT_NAME: Record<Slot, string> = { head: 'Head', neck: 'Neck', back: 'Cloak', chest: 'Armor', arms: 'Arms', hands: 'Gloves', waist: 'Belt', feet: 'Feet', ring: 'Ring', main: 'Main hand', off: 'Off hand' }
+const WORDS: [Slot, RegExp][] = [['head', /\b(helm|helmet|hat|cap|circlet|crown|headband|goggles|lenses|mask|hood|eyes of)\b/i], ['neck', /\b(amulet|necklace|periapt|pendant|brooch|medallion|talisman|scarab|collar)\b/i], ['back', /\b(cloak|cape|mantle|wings)\b/i], ['chest', /\b(robe|robes|vest|tunic|armor|breastplate)\b/i], ['arms', /\b(bracers?|bracelet|armbands?)\b/i], ['hands', /\b(gloves?|gauntlets?|mittens)\b/i], ['waist', /\b(belt|girdle|sash)\b/i], ['feet', /\b(boots?|slippers|shoes|sandals|greaves)\b/i]]
+/** Where on the body something goes. 'main' also covers anything held. Undefined for odds and ends such as a floating stone. */
+export function slotOf(i: Item): Slot | undefined {
+  if (isArmor(i)) return 'chest'
+  if (isShield(i)) return 'off'
+  if (isWeapon(i)) return 'main'
+  if (i.kind === 'ring' || /\bring\b/i.test(i.name)) return 'ring'
+  if (['wand', 'staff', 'rod', 'weapon'].includes(i.kind)) return 'main'
+  return WORDS.find(([, re]) => re.test(i.name))?.[0] ?? (i.kind === 'armor' ? 'chest' : undefined)
+}
+/** Only one of these can be worn at a time. */
+const ONE: Slot[] = ['head', 'back', 'arms', 'hands', 'feet']
 /** Magic that needs attunement does nothing until its holder is attuned. The weapon or armor underneath still works. */
 const awake = (h: Held) => !h.data.att || h.attuned
 /** What the rules engine needs to know about everything equipped. */
@@ -43,7 +57,8 @@ export function swapsOut(bag: Held[], next: Held): Held[] {
   if (isArmor(next.data)) return on.filter(h => isArmor(h.data))
   if (isShield(next.data)) { const w = hands.filter(h => isWeapon(h.data)); return [...hands.filter(h => isShield(h.data)), ...w.filter(h => twoHanded(h.data)), ...(w.filter(h => !twoHanded(h.data)).length > 1 ? [w.filter(h => !twoHanded(h.data)).at(-1)!] : [])] }
   if (isWeapon(next.data)) return twoHanded(next.data) ? hands : [...hands.filter(h => twoHanded(h.data)), ...(hands.filter(h => !twoHanded(h.data)).length > 1 ? [hands.filter(h => !twoHanded(h.data) && isWeapon(h.data)).at(-1)!] : [])]
-  return []
+  const at = slotOf(next.data)
+  return at && ONE.includes(at) ? on.filter(h => slotOf(h.data) === at) : []
 }
 /** The kit a new character starts with, as real items: the picks with rules behind them, then the odds and ends. */
 export function startingGear(c: Character, all: Item[]): { items: { data: Item; qty: number }[]; cp: number } {

@@ -40,7 +40,8 @@ export function useTable(first: string) {
   }, [code, take])
   const act: Act = useCallback(async (name, a = {}, undo) => {
     try {
-      take(await call('dnd_act', { code, act: name, a, lib: lib.current.rev }))
+      // Boosts between characters, and hits on their targets, have doors of their own.
+      take(await (name === 'buff' || name === 'hit' ? call('dnd_' + name, { code, a, lib: lib.current.rev }) : call('dnd_act', { code, act: name, a, lib: lib.current.rev })))
       if (undo) say({ text: undo.text, undo: () => { say(null); void act(undo.act, undo.a) } })
       return true
     } catch (e) {
