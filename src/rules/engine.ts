@@ -372,6 +372,8 @@ export function whenOf(line: string, text: string): When {
   if (/as a Magic action|take the Magic action|take a Magic action|as an action/i.test(text.slice(0, 500))) return 'action'
   return 'always'
 }
+/** Where the words alone would put a power in the wrong part of a turn. */
+const WHEN_IS: Record<string, When> = { 'cleric_channel-divinity': 'action', 'paladin_channel-divinity': 'bonus', 'monk_monks-focus': 'bonus', 'circle-of-the-land_natures-ward': 'always', 'warrior-of-the-open-hand_fleet-step': 'always' }
 const first = (t: string) => { const s = t.replace(/\*+|_/g, '').split('\n')[0].match(/^.*?[.!?](?=\s|$)/)?.[0] ?? t; return s.length > 150 ? s.slice(0, 147).replace(/\s\S*$/, '') + '…' : s }
 export const noteLevel = (k: string) => +(k.match(/^(?:subfeat|asi|style):(\d+)/)?.[1] ?? (k.startsWith('subclass') ? 3 : 1))
 const HIDE = /(ability-score-improvement|epic-boon|_spellcasting|memorize-spell)$/          // Memorize Spell only swaps prepared spells
@@ -385,7 +387,7 @@ export function maneuverSave(c: Character): Scored {
 const shoveDc = (c: Character, f: FeatHeld) => { const ab = f.id === 'telekinetic' && got(c, f.key + ':ab')[0] as Ab; return ab ? ` Strength save, DC ${casting(c, ab)!.dc.value}.` : '' }
 export function features(c: Character): Held[] {
   const out: Held[] = [], cl = D.classes[c.classId], sub = subclassId(c)
-  const add = (id: string, name: string, level: number, from: string, text: string, line = gist(id) ?? first(text)) => out.push({ id, name, level, from, line, text, when: whenOf(line, text), ...(id === 'college-of-glamour_mantle-of-inspiration' ? { spends: 'Bardic Inspiration' } : {}) })
+  const add = (id: string, name: string, level: number, from: string, text: string, line = gist(id) ?? first(text)) => out.push({ id, name, level, from, line, text, when: WHEN_IS[id] ?? (id.startsWith('sp_draconic-breath') ? 'action' : whenOf(line, text)), ...(id === 'college-of-glamour_mantle-of-inspiration' ? { spends: 'Bardic Inspiration' } : {}) })
   for (const f of cl.features) if (f.levels[0] <= c.level && !HIDE.test(f.id)) add(f.id, f.name, f.levels[0], cl.name, f.text)
   const mine = subclass(c)
   for (const f of mine?.features ?? []) if (f.levels[0] <= c.level) add(f.id, f.name, f.levels[0], mine!.name, f.text)
