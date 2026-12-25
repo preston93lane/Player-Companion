@@ -236,3 +236,11 @@ test('worn gear changes Armor Class, and gear in the bag does not', async () => 
   expect(ac(it('Lucky Helmet', { data: { name: 'Lucky Helmet', kind: 'armor', bonus: 1 } }))).toBe(12)
   expect(equipped([it('Leather Armor', { worn: false })])).toEqual([])
 })
+
+test('custom armor takes any Armor Class the DM types', async () => {
+  const { armorClass } = await import('../src/rules/engine'), { dressed } = await import('../src/live/Player'), { autofill } = await import('../src/rules/choices'), { blank } = await import('../src/rules/character')
+  const man = autofill({ ...blank(), id: 't', name: 'Test', classId: 'fighter', level: 4, species: 'orc', base: { str: 15, dex: 14, con: 13, int: 8, wis: 10, cha: 12 }, background: 'soldier', picks: { boost: ['str', 'str', 'con'], 'style:1': ['archery'] } })
+  const ac = (...on: object[]) => armorClass(dressed(man, on.map((d, i) => ({ id: `${i}`, player: 'x', item: null, data: { name: `Custom ${i}`, kind: 'armor', ...d }, qty: 1, worn: true, attuned: false, note: '' })) as any)).value
+  expect(ac({ base: 'plate-armor', bonus: 4 })).toBe(22); expect(ac({ base: 'plate-armor', bonus: -2 })).toBe(16)
+  expect(ac({ base: 'breastplate', bonus: 2 }, { bonus: 1 })).toBe(19); expect(ac({})).toBe(12)
+})

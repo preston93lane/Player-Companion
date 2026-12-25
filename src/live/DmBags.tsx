@@ -1,6 +1,7 @@
 import { useMemo, useState, type DragEvent, type HTMLAttributes, type ReactNode } from 'react'
 import { AddItem, wear } from './Bag'
 import type { DmProps } from './Dm'
+import { EditButton } from './DmItems'
 import { sound, Thing } from './DmParty'
 import { useOpened } from './DmFight'
 import { canWear, coins, copyOf, KINDS, realName, rowsOf, type Row } from './items'
@@ -49,10 +50,10 @@ function Stock({ hits, hand, ...p }: DmProps & { hits: Item[]; hand: Hand }) {
 /** Firefox will not drag a real button, so this is a box that acts like one. */
 const Press = ({ go, children, ...rest }: HTMLAttributes<HTMLDivElement> & { go: () => void; children: ReactNode }) => <div role="button" tabIndex={0} onClick={go} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go() } }} {...rest}>{children}</div>
 const Step = ({ n, max, set }: { n: number; max: number; set: (n: number) => void }) => <span className="step"><button aria-label="One less" disabled={n <= 1} onClick={() => set(n - 1)}>−</button><output>{n}</output><button aria-label="One more" disabled={n >= max} onClick={() => set(n + 1)}>+</button></span>
-function Give({ i, s, act, close }: DmProps & { i: Item }) {
-  const [n, setN] = useState(1), dm = (i as Row).lib?.dm, to = (player?: string) => { void act('add', { player, qty: n, ...fresh(i) }); close() }
+function Give({ i, ...p }: DmProps & { i: Item }) {
+  const { s, act, close } = p, [n, setN] = useState(1), dm = (i as Row).lib?.dm, to = (player?: string) => { void act('add', { player, qty: n, ...fresh(i) }); close() }
   return <>{(i as Row).as && <p className="asname">Players see: {(i as Row).as}</p>}<ItemFacts i={i} />{dm && (dm.hidden || dm.rules) && <div className="secret"><b>Only you see this</b>{dm.hidden && <p>{dm.hidden}</p>}{dm.rules && <p>{dm.rules}</p>}</div>}
-    <h3>How many?</h3><Step n={n} max={999} set={setN} /><h3>Give {n > 1 ? n : 'it'} to</h3><div className="filters">{s.players.map(x => <button key={x.id} className="filter" onClick={() => to(x.id)}>{x.name}</button>)}<button className="filter" onClick={() => to()}>Party loot</button></div></>
+    <h3>How many?</h3><Step n={n} max={999} set={setN} /><h3>Give {n > 1 ? n : 'it'} to</h3><div className="filters">{s.players.map(x => <button key={x.id} className="filter" onClick={() => to(x.id)}>{x.name}</button>)}<button className="filter" onClick={() => to()}>Party loot</button></div><EditButton item={(i as Row).lib?.id} {...p} /></>
 }
 function HowMany({ max, verb, go }: { max: number; verb: string; go: (n: number) => void }) {
   const [n, setN] = useState(max)

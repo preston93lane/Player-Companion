@@ -47,11 +47,11 @@ export function Money({ label, go, verb }: { label: string; verb: string; go: (c
 /** "Longsword, +1, rare" and what it does in a fight, without opening anything. */
 export function itemLine(i: Item) {
   const w = WEAPON.get(i.base ?? ''), a = ARMOR.get(i.base ?? '')
-  return [w ? `${w.dice}${i.bonus ? ` + ${i.bonus}` : ''} ${w.type.toLowerCase()}` : a ? (a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)} AC` : `AC ${a.base + (i.bonus ?? 0)}, ${a.kind}`) : KIND_ONE[i.kind] ?? i.kind, i.rarity && i.rarity !== 'mundane' ? i.rarity : '', i.att ? 'attunement' : ''].filter(Boolean).join(', ')
+  return [w ? `${w.dice}${i.bonus ? ` + ${i.bonus}` : ''} ${w.type.toLowerCase()}` : a ? (a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)} AC` : `AC ${a.base + (i.bonus ?? 0)}, ${a.kind}`) : i.kind === 'armor' && i.bonus ? `+${i.bonus} AC` : KIND_ONE[i.kind] ?? i.kind, i.rarity && i.rarity !== 'mundane' ? i.rarity : '', i.att ? 'attunement' : ''].filter(Boolean).join(', ')
 }
 /** The few facts that tell one item from another, as small tags. The first ones matter in a fight. */
 export function ItemChips({ i, more = [] }: { i: Item; more?: (string | false | null | undefined)[] }) {
-  const w = WEAPON.get(i.base ?? ''), a = ARMOR.get(i.base ?? ''), strong = [w && `${w.dice}${i.bonus ? ` + ${i.bonus}` : ''} ${w.type.toLowerCase()}`, a && (a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)} AC` : `AC ${a.base + (i.bonus ?? 0)}`), i.more && `+${i.more}`, i.ac && `+${i.ac} AC`, i.saves && `+${i.saves} saves`].filter(Boolean)
+  const w = WEAPON.get(i.base ?? ''), a = ARMOR.get(i.base ?? ''), strong = [w && `${w.dice}${i.bonus ? ` + ${i.bonus}` : ''} ${w.type.toLowerCase()}`, a && (a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)} AC` : `AC ${a.base + (i.bonus ?? 0)}`), i.more && `+${i.more}`, (i.ac || (i.kind === 'armor' && !a && i.bonus)) && `+${i.ac || i.bonus} AC`, i.saves && `+${i.saves} saves`].filter(Boolean)
   const plain = [a && a.kind !== 'shield' ? `${a.kind[0].toUpperCase()}${a.kind.slice(1)} armor` : KIND_ONE[i.kind] ?? i.kind, i.rarity && i.rarity !== 'mundane' && i.rarity[0].toUpperCase() + i.rarity.slice(1), i.att && 'Attunement'].filter(Boolean)
   return <span className="chips">{strong.map(x => <span key={x as string} className="strong">{x}</span>)}{plain.map(x => <span key={x as string}>{x}</span>)}{more.map(x => x && <span key={x} className="good">{x}</span>)}</span>
 }

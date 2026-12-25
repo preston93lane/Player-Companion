@@ -4,6 +4,7 @@ import { ask, int } from './Ask'
 import { importBackup } from './backup'
 import { AddItem, Gear, wear } from './Bag'
 import { conditionSheet, type DmProps } from './Dm'
+import { EditButton } from './DmItems'
 import { canWear, coins, copyOf, realName, rowsOf, sellsFor } from './items'
 import { useOpened } from './DmFight'
 import { Quick } from './Mine'
@@ -57,12 +58,13 @@ function Code({ x, act, close }: { x: Player; act: DmProps['act']; close: () => 
   return <><p className="code">{x.code}</p><p>On their phone or iPad, {x.name} opens this link, or opens the app and types the code. Adding the page to the Home Screen makes it work like an app.</p><input readOnly aria-label="Join link" value={link} onFocus={e => e.target.select()} />
     <button className="main wide" onClick={() => navigator.clipboard.writeText(link).then(() => setOk('Copied. Paste it into a message to them.'), () => setOk('Select the link above and copy it.'))}>Copy the link</button><p role="status">{ok}</p><button className="link" onClick={() => { void act('newcode', { player: x.id }); close() }}>Make a new code, so the old one stops working</button></>
 }
-export function Thing({ h, s, act, close }: DmProps & { h: Held }) {
-  const lib = s.library?.find(i => i.id === h.item), who = s.players.find(x => x.id === h.player), bag = s.inv.filter(i => i.player === h.player), run = (a: string, v: object) => { void act(a, v); close() }, [n, setN] = useState(1), qty = Math.min(n, h.qty), [at, setAt] = useState(''), shop = s.shops.find(x => x.id === at) ?? s.shops.find(x => x.open) ?? s.shops[0], worth = shop ? sellsFor(shop, h.data, qty) : 0
+export function Thing({ h, ...p }: DmProps & { h: Held }) {
+  const { s, act, close } = p, lib = s.library?.find(i => i.id === h.item), who = s.players.find(x => x.id === h.player), bag = s.inv.filter(i => i.player === h.player), run = (a: string, v: object) => { void act(a, v); close() }, [n, setN] = useState(1), qty = Math.min(n, h.qty), [at, setAt] = useState(''), shop = s.shops.find(x => x.id === at) ?? s.shops.find(x => x.open) ?? s.shops[0], worth = shop ? sellsFor(shop, h.data, qty) : 0
   return <>{lib?.dm.real && <p className="asname">Players see: {h.data.name}</p>}<ItemFacts i={h.data} />{lib && (lib.dm.hidden || lib.dm.rules) && <div className="secret"><b>Only you see this</b>{lib.dm.hidden && <p>{lib.dm.hidden}</p>}{lib.dm.rules && <p>{lib.dm.rules}</p>}</div>}{h.note && <p>Their note: {h.note}</p>}
     {h.qty > 1 && <><h3>How many?</h3><span className="step"><button aria-label="One less" disabled={qty <= 1} onClick={() => setN(qty - 1)}>−</button><output>{qty}</output><button aria-label="One more" disabled={qty >= h.qty} onClick={() => setN(qty + 1)}>+</button></span></>}
     <h3>Move {h.qty > 1 ? qty : 'it'} to</h3><div className="filters">{s.players.filter(x => x.id !== h.player).map(x => <button key={x.id} className="filter" onClick={() => run('give', { inv: h.id, qty, to: x.id })}>{x.name}</button>)}{h.player && <button className="filter" onClick={() => run('give', { inv: h.id, qty, to: null })}>Party loot</button>}</div>
     {who && <>{canWear(h.data) && <><h3>Equipped</h3><Gear bag={bag.filter(x => x.id === h.id)} act={(a, v, u) => a === 'wear' ? wear(bag, h, act, null, who.id) : act(a, v, u)} c={null} player={who.id} /></>}{shop && <><h3>Sell {h.qty > 1 ? qty : 'it'} to a shop</h3>{s.shops.length > 1 && <select aria-label="Which shop buys it" value={shop.id} onChange={e => setAt(e.target.value)}>{s.shops.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
       {worth > 0 && <button className="main wide" disabled={worth > (shop.cash ?? 0)} onClick={() => run('drop', { inv: h.id, qty, shop: shop.id, price: worth })}>Sell for {coins(worth)}</button>}<Money label="Another price" verb="Sell for" go={price => run('drop', { inv: h.id, qty, shop: shop.id, price })} /><p className="help">{shop.name} has {coins(shop.cash ?? 0)} left to spend.</p></>}</>}
+    <EditButton item={h.item} {...p} />
     <button className="quiet danger wide" onClick={() => { void act('drop', { inv: h.id, qty }, { text: `${h.data.name} taken away.`, act: 'add', a: { player: h.player ?? undefined, qty, ...(h.item ? { item: h.item } : { data: h.data }) } }); close() }}>Take {h.qty > 1 ? qty : 'it'} away</button></>
 }
