@@ -49,6 +49,10 @@ export function itemLine(i: Item) {
   const w = WEAPON.get(i.base ?? ''), a = ARMOR.get(i.base ?? '')
   return [w ? `${w.dice}${i.bonus ? ` + ${i.bonus}` : ''} ${w.type.toLowerCase()}` : a ? (a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)} AC` : `AC ${a.base + (i.bonus ?? 0)}, ${a.kind}`) : KIND_ONE[i.kind] ?? i.kind, i.rarity && i.rarity !== 'mundane' ? i.rarity : '', i.att ? 'attunement' : ''].filter(Boolean).join(', ')
 }
+/** The color of an item's rarity, as a class. */
+export const tint = (i: Item) => ' r-' + (i.rarity ?? 'common').replace(' ', '-')
+/** Long words get smaller letters, so a square never splits Quarterstaff in two. */
+export const snug = (name: string) => { const n = Math.max(...name.split(/[\s-]+/).map(w => w.length)); return n > 10 ? ' snugger' : n > 8 ? ' snug' : '' }
 /** The few facts that tell one item from another, as small tags. The first ones matter in a fight. */
 export function ItemChips({ i, more = [] }: { i: Item; more?: (string | false | null | undefined)[] }) {
   const w = WEAPON.get(i.base ?? ''), a = ARMOR.get(i.base ?? ''), strong = [w && `${w.dice}${i.bonus ? ` + ${i.bonus}` : ''} ${w.type.toLowerCase()}`, a && (a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)} AC` : `AC ${a.base + (i.bonus ?? 0)}`), i.more && `+${i.more}`, i.ac && `+${i.ac} AC`, i.saves && `+${i.saves} saves`].filter(Boolean)
