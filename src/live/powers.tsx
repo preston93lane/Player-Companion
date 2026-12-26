@@ -1,10 +1,11 @@
+import { itemVs, usesKey, working } from './magic'
 import { useState } from 'react'
 import type { Character } from '../rules/character'
 import { abilities, features, mod, resources, slots } from '../rules/engine'
 import { boons, boost, spendBoons } from './boons'
 import { checks } from './checks'
 import { Roller } from './Roller'
-import type { Act, Player, Used } from './types'
+import type { Held, Act, Player, Used } from './types'
 
 /** Features and species traits that change what the screen does, rather than only being read. */
 export const knows = (c: Character | null, id: string) => !!c && features(c).some(f => f.id === id)
@@ -16,11 +17,13 @@ export const shieldAC = (used: Used | undefined, fighting: boolean) => fighting 
 /** Concentration saves still to roll, as their DCs. The database adds one for every hit taken while concentrating. */
 export const conSaves = (me: Pick<Player, 'used' | 'conditions'>) => me.conditions.includes('concentrating') ? String(me.used?.conc ?? '').split(',').map(Number).filter(n => n > 0) : []
 
-export function ConSave({ me, c, players, dc, more, act }: { me: Player; c: Character | null; players: Player[]; dc: number; more: number[]; act: Act }) {
+export function ConSave({ bag, me, c, players, dc, more, act }: { bag: Held[]; me: Player; c: Character | null; players: Player[]; dc: number; more: number[]; act: Act }) {
   const save = checks(c, me).find(x => x.id === 'save:con')!, given = boons(me, players), b = boost(given, 'save', { conditions: me.conditions, turn: me.used?.turn, ability: 'con' })
   const tell = (text: string) => void act('roll', { text })
+  const ward = bag.find(h => working(h) && h.data.fx?.keepConc && Number(me.used?.[usesKey(h)] ?? 0) < (h.data.fx.uses?.n ?? 1))
   return <><p>You were hit while concentrating. Roll <b>{dc} or higher</b> to keep your spell.</p>
-    <Roller ask={{ title: save.title, hit: save.hit, adv: Math.min(1, save.adv + +b.adv), note: [save.note, ...b.why].filter(Boolean).join(' '), extras: [], auto: b.auto, offer: b.offer, luck: lucky(c) }} tell={tell} done={(used, r) => {
+    {ward && <button className="quiet wide" onClick={() => { void act('used', { set: { [usesKey(ward)]: Number(me.used?.[usesKey(ward)] ?? 0) + 1, conc: more.length ? more.join(',') : null } }); tell(`keeps concentrating with ${ward.data.name}.`) }}>Keep it without rolling ({ward.data.name})</button>}
+    <Roller ask={{ title: save.title, hit: save.hit, adv: Math.min(1, save.adv + +b.adv), note: [save.note, ...b.why].filter(Boolean).join(' '), extras: [], auto: b.auto, offer: b.offer, luck: lucky(c), versus: itemVs(bag, me.used, 'save') }} tell={tell} done={(used, r) => {
       const kept = r.total !== undefined && r.total >= dc
       void act('used', { set: { ...spendBoons(given, 'save', used), conc: kept && more.length ? more.join(',') : null } })
       tell(kept ? 'keeps concentrating.' : 'loses concentration.')
@@ -68,13 +71,13 @@ export type SaveDue = { ab: string; dc: number; by: number; half: boolean; what:
 /** Saving throws the DM is waiting on. */
 export const savesDue = (me: Pick<Player, 'used'>): SaveDue[] => { try { const l = JSON.parse(String(me.used?.saves || '[]')); return Array.isArray(l) ? l : [] } catch { return [] } }
 /** Roll one, and whatever damage it leaves applies itself. */
-export function SaveAsk({ me, c, players, due, act }: { me: Player; c: Character | null; players: Player[]; due: SaveDue[]; act: Act }) {
+export function SaveAsk({ bag, me, c, players, due, act }: { bag: Held[]; me: Player; c: Character | null; players: Player[]; due: SaveDue[]; act: Act }) {
   const q = due[0], save = checks(c, me).find(x => x.id === 'save:' + q.ab)!, given = boons(me, players), b = boost(given, 'save', { conditions: me.conditions, turn: me.used?.turn, ability: q.ab })
   // Paralyzed, stunned and the like fail Strength and Dexterity saves whatever the die says.
   const helpless = (q.ab === 'str' || q.ab === 'dex') && ['paralyzed', 'petrified', 'stunned', 'unconscious'].some(x => me.conditions.includes(x))
   const tell = (text: string) => void act('roll', { text })
   return <><p><b>{save.title}, DC {q.dc}</b>{q.what ? ` against ${q.what}` : ''}.{q.by > 0 && ` Fail: ${q.by} damage. Save: ${q.half ? Math.floor(q.by / 2) : 'none'}.`}</p>
-    <Roller ask={{ title: save.title, hit: save.hit, adv: Math.min(1, save.adv + +b.adv), note: [save.note, ...b.why].filter(Boolean).join(' '), extras: [], auto: b.auto, offer: b.offer, luck: lucky(c), versus: versus(c) }} tell={tell} done={(used, r) => {
+    <Roller ask={{ title: save.title, hit: save.hit, adv: Math.min(1, save.adv + +b.adv), note: [save.note, ...b.why].filter(Boolean).join(' '), extras: [], auto: b.auto, offer: b.offer, luck: lucky(c), versus: [...versus(c), ...itemVs(bag, me.used, 'save')] }} tell={tell} done={(used, r) => {
       const passed = !helpless && r.total !== undefined && r.total >= q.dc, take = passed ? q.half ? Math.floor(q.by / 2) : 0 : q.by
       void act('used', { set: { ...spendBoons(given, 'save', used), saves: due.length > 1 ? JSON.stringify(due.slice(1)) : null } })
       if (q.by) tell(`${passed ? 'saves' : 'fails'}${take ? ` and takes ${take}` : ' and takes nothing'}.`); else tell(passed ? 'saves.' : 'fails the save.')

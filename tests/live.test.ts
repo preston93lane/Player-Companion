@@ -98,9 +98,9 @@ test('giving things and money, and the party loot', async () => {
   await expect(as(b, 'money', { by: -1e6 })).rejects.toThrow(/only has/); expect(who(await see(), b).cp).toBe(590)
 })
 test('attunement stops at three', async () => {
-  for (const n of ['A', 'B', 'C', 'D']) await as(b, 'add', { data: { name: n } })
+  for (const n of ['A', 'B', 'C', 'D']) await as(b, 'add', { data: { name: n, att: true } })
   const l = (await see(b)).inv.filter((i: any) => i.player === b.id && 'ABCD'.includes(i.data.name))
-  for (const i of l.slice(0, 3)) await as(b, 'item', { inv: i.id, attuned: true }); await expect(as(b, 'item', { inv: l[3].id, attuned: true })).rejects.toThrow(/three/)
+  for (const i of l.slice(0, 3)) await as(b, 'rest', { long: false, used: {}, attune: i.id }); await expect(as(b, 'rest', { long: false, used: {}, attune: l[3].id })).rejects.toThrow()
 })
 test('the fight: order, turns, skipping the dead, rounds, and ending a turn', async () => {
   await dm('foes', { list: [{ name: 'Goblin', max_hp: 7, init: 10 }, { name: 'Goblin', max_hp: 7, init: 5 }] }); await dm('gather')
@@ -156,7 +156,7 @@ test('money reads the way people type it', () => {
   for (const [t, n] of [['12', 1200], ['1 gp 5 sp', 150], ['3sp', 30], ['2.5 gp', 250], ['1,000 gp', 100000], ['lots', undefined]] as const) expect(readCoins(t)).toBe(n)
 })
 
-const PLAYER = ['hp', 'temp', 'conditions', 'used', 'deaths', 'rest', 'money', 'pay', 'buy', 'give', 'drop', 'item', 'wear', 'add', 'stats', 'sheet', 'init', 'endturn', 'roll']
+const PLAYER = ['hp', 'temp', 'conditions', 'used', 'deaths', 'rest', 'money', 'pay', 'buy', 'give', 'drop', 'item', 'wear', 'add', 'stats', 'sheet', 'init', 'endturn', 'roll', 'strike']
 test('every action that is not on the short player list is refused by the database itself', async () => {
   const sql = readFileSync('db/live.sql', 'utf8'), body = sql.slice(sql.indexOf('function public.dnd_act'), sql.indexOf('-- Adds to a matching stack')), all = [...body.matchAll(/^  when ('.*?') then/gm)].flatMap(m => [...m[1].matchAll(/'(\w+)'/g)].map(x => x[1])), before = JSON.stringify({ ...(await see()), now: 0 })
   const dmOnly = all.filter(x => !PLAYER.includes(x)); expect(dmOnly.length).toBeGreaterThan(20); expect(dmOnly).toEqual(expect.arrayContaining(['newdmcode', 'selfserve', 'foes', 'saveitem', 'shop', 'sethp']))
@@ -329,4 +329,27 @@ test('the DM can change what a hit did, settle group saves, and gets a recap', a
   await dm('end', { clear: true }); const recap = (await see()).log[0].data.recap
   expect(recap.players.find((x: any) => x.id === p.id)).toMatchObject({ dealt: 25, biggest: 10, taken: 5 })
   await dm('delplayer', { player: p.id })
+})
+test('magic item effects, curses, short rest attunement and loot packs', async () => {
+  await dm('end', { clear: true })
+  let s = await dm('player', { name: 'Ash', max_hp: 30 }); const p = s.players.find((x: any) => x.name === 'Ash')
+  s = await dm('saveitem', { data: { name: 'Bad Knife', kind: 'weapon', base: 'dagger', att: true }, dm: { fx: { hit: [{ dice: '2d1', type: 'poison', save: { ab: 'con', dc: 30 } }, { dice: '3', type: 'piercing', beat: 6 }] }, curse: { text: 'It bites.', stuck: true, nat1: { dice: '4', type: 'poison', unattune: true } } } })
+  const item = s.library.find((x: any) => x.data.name === 'Bad Knife').id
+  s = await dm('add', { player: p.id, item }); const inv = s.inv.find((x: any) => x.data.name === 'Bad Knife').id, held = async () => (await see(p)).inv.find((x: any) => x.id === inv)
+  await expect(as(p, 'item', { inv, attuned: true })).rejects.toThrow(/short rest/)
+  await as(p, 'rest', { long: false, used: {}, attune: inv }); expect((await held()).attuned).toBe(true)
+  await dm('foes', { list: [{ name: 'Rat', max_hp: 40, ac: 10 }] }); await dm('gather'); const rat = (await see()).foes.find((f: any) => f.name === 'Rat').id, hp = async () => (await see()).foes.find((f: any) => f.id === rat).hp
+  await as(p, 'strike', { inv, total: 12, nat: 10, targets: [rat] }); expect(await hp()).toBe(38)
+  await as(p, 'strike', { inv, total: 16, nat: 14, targets: [rat] }); expect(await hp()).toBe(33)
+  expect(JSON.stringify(await see(p))).not.toContain('It bites')
+  await as(p, 'item', { inv, attuned: false }); expect(await held()).toMatchObject({ attuned: true, data: { curse: 'It bites.' } })
+  await dm('curse', { item, on: false }); expect((await held()).data.curse).toBeUndefined()
+  const before = who(await see(p), p).hp; await as(p, 'strike', { inv, total: 9, nat: 1, targets: [] }); expect(await held()).toMatchObject({ attuned: false, data: { curse: 'It bites.' } }); expect(before - who(await see(p), p).hp).toBe(4)
+  await as(p, 'strike', { inv, total: 30, nat: 19, targets: [rat] }); expect(await hp()).toBe(33)
+  await expect(as(p, 'pack', { id: 'x', name: 'x', items: [] })).rejects.toThrow(/Only the DM/)
+  await dm('pack', { id: 'k1', name: 'Hoard', cp: 1001, items: [{ item, qty: 1 }, { data: { name: 'Rope', kind: 'gear' }, qty: 2 }] })
+  const n = (await see()).players.length; await dm('givepack', { id: 'k1' }); const after = await see()
+  expect(after.inv.filter((x: any) => !x.player && ['Bad Knife', 'Rope'].includes(x.data.name)).map((x: any) => x.qty).sort()).toEqual([1, 2])
+  expect(after.players.reduce((t: number, x: any) => t + x.cp, 0) - s.players.reduce((t: number, x: any) => t + x.cp, 0)).toBe(1001); expect(n).toBeGreaterThan(0)
+  expect(JSON.stringify(await see(p))).not.toContain('Hoard'); await dm('delpack', { id: 'k1' }); expect((await see()).packs).toEqual([]); await dm('delplayer', { player: p.id })
 })

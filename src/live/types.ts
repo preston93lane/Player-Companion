@@ -6,10 +6,25 @@ export type Item = {
   base?: string                    // the SRD weapon or armor it counts as
   bonus?: number                   // to attack and damage, or to AC for armor and shields
   ac?: number; saves?: number; bare?: boolean   // worn magic such as a Ring of Protection; bare means only without armor or a shield
+  dice?: string                    // a weapon's own damage dice, when not the usual ones for its base
+  swap?: { dice: string; on: 'hit' | 'miss' | 'nat1' | 'nat20' | 'attack' | 'hitmiss' }   // a damage die that changes during play
   more?: string                    // extra dice on a hit, such as "2d6 fire"
+  fx?: ItemFx                      // what it does by itself, when players know
+  curse?: string                   // set once a curse has shown itself
+}
+/** One thing an item with uses can do. With atk, dmg or save it opens a roll. */
+export type ItemAct = { name: string; cost?: number; atk?: boolean; dmg?: string; save?: { ab: string; dc: number; half: boolean }; hurt?: string; note?: string }
+export type ItemFx = {
+  hit?: { dice: string; type: string; beat?: number; save?: { ab: string; dc: number } }[]
+  vs?: { on: 'save' | 'check' | 'init'; label: string }[]
+  uses?: { n: number; rest: 'short' | 'long'; label?: string; acts?: ItemAct[] }
+  note?: string
+  drink?: { on: 'save' | 'check' | 'init'; label: string }[]
+  coat?: { dice: string; type: string; lasts?: boolean }   // lasts: until the next rest instead of one hit
+  keepConc?: boolean               // one use keeps a spell you would have lost
 }
 /** real is the true name of an item that players know by another one. Their name for it is the item's own name. */
-export type DmNotes = { real?: string; hidden?: string; rules?: string; value?: string; where?: string; holder?: string; quest?: string; section?: string; source?: string; mon?: Monster }
+export type DmNotes = { real?: string; hidden?: string; rules?: string; value?: string; fx?: ItemFx; curse?: { text?: string; stuck?: boolean; nat1?: { dice: string; type: string; unattune?: boolean } }; where?: string; holder?: string; quest?: string; section?: string; source?: string; mon?: Monster }
 export type LibItem = { id: string; data: Item; dm: DmNotes }
 export type Held = { id: string; player: string | null; item?: string | null; data: Item; qty: number; worn: boolean; attuned: boolean; note: string }
 /** free marks a spell cast without a slot; sk is its spell and src where it comes from. */
@@ -46,9 +61,11 @@ export type LogLine = { id: number; at: string; player: string | null; kind: str
 export type Saved = { id: string; name: string; foes: Partial<Foe>[] }
 /** The area attack lying on the 3D map this turn. who holds player ids and creature ids. */
 export type Area = { id: string; shape: 'circle' | 'cone' | 'line' | 'square' | 'area'; feet: number; who: string[] }
+export type PackRow = { item?: string; data?: Item; qty: number }
+export type Pack = { id: string; name: string; cp: number; items: PackRow[] }
 export type State = {
   role: 'dm' | 'player'; campaign: string; selfServe: boolean; newCode?: string; topic: string; rev: number; libRev: number; me: string | null; now: string; round: number; turn: string | null; fighting: boolean
-  players: Player[]; inv: Held[]; shops: Shop[]; foes: Foe[]; log: LogLine[]; area?: Area | null; map?: { on: boolean; seen: string | null }; mapKey?: string; saved?: Saved[]; loot?: Record<string, LootScene>; library?: LibItem[]
+  players: Player[]; inv: Held[]; shops: Shop[]; foes: Foe[]; log: LogLine[]; area?: Area | null; map?: { on: boolean; seen: string | null }; mapKey?: string; saved?: Saved[]; packs?: Pack[]; loot?: Record<string, LootScene>; library?: LibItem[]
 }
 export type Line = [name: string, text: string]
 export type Monster = {

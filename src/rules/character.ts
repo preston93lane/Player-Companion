@@ -2,7 +2,7 @@ import type { Ab } from './meta'
 export type Scores = Record<Ab, number>
 export type Entry = { name: string; text: string; uses?: number }
 /** One thing worn or held. `id` is an SRD weapon or armor. `bonus` is a magic weapon's or armor's plus; `ac` and `saves` are for things like a Ring of Protection. */
-export type Worn = { id?: string; name?: string; bonus?: number; ac?: number; saves?: number }
+export type Worn = { id?: string; name?: string; dice?: string; bonus?: number; ac?: number; saves?: number }
 /** Everything the player decided. Every number on the sheet is worked out from this. */
 export type Character = {
   id: string; name: string; classId: string; level: number

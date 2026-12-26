@@ -1,0 +1,45 @@
+import { useState } from 'react'
+import { casting } from '../rules/engine'
+import type { Character } from '../rules/character'
+import type { Aim } from './aim'
+import { attunable, drunk, coating, says, shows, usesKey, working } from './magic'
+import { Roller } from './Roller'
+import { Section } from './parts'
+import type { Act, Held, ItemAct, Player, Used } from './types'
+
+/** Items that do something: what to remember, what has uses left, and what can be drunk or smeared on a blade. */
+export function MagicItems({ me, c, bag, act, show, close, use, aim, tell }: { me: Player; c: Character | null; bag: Held[]; act: Act; show: (s: { title: string; body: React.ReactNode }) => void; close: () => void; use: (set: Record<string, unknown>) => void; aim?: (many: boolean, what: string) => Aim; tell: (t: string, extra?: object) => void }) {
+  const list = bag.filter(h => shows(h.data) && (h.data.curse || h.data.fx?.drink || h.data.fx?.coat || working(h))), used: Used = me.used ?? {}, now = drunk(used), oil = coating(used)
+  if (!list.length && !now.length && !oil) return null
+  const spend = (h: Held) => Number(used[usesKey(h)] ?? 0)
+  const run = (h: Held, a: ItemAct) => {
+    const cost = a.cost ?? 1, pay = () => use({ [usesKey(h)]: spend(h) + cost }), lands = a.atk || a.dmg
+    if (!lands) { pay(); tell(`uses ${a.name} (${h.data.name}).`); if (a.hurt) void act('hp', { by: -roll(a.hurt) }); close(); return show({ title: a.name, body: <><p>{a.note ?? 'Done. Your DM has been told.'}</p><button className="main wide" onClick={close}>Done</button></> }) }
+    const aiming = aim?.(!!a.save, a.name); if (aiming && a.save) aiming.save = a.save
+    show({ title: a.name, body: <Roller ask={{ title: a.name, aim: aiming, hit: a.atk ? (c ? casting(c)?.hit.value ?? 4 : 4) : undefined, dc: a.save ? `${a.save.ab.toUpperCase()} save, DC ${a.save.dc}` : undefined, dmg: a.dmg, note: a.note, extras: [] }} tell={tell} done={() => { pay(); close() }} /> })
+  }
+  const drink = (h: Held) => { const f = h.data.fx!; use(f.coat ? { coat: JSON.stringify({ ...f.coat, name: h.data.name }) } : { drunk: JSON.stringify([...now, ...(f.drink ?? []).map(d => ({ ...d, name: h.data.name }))]) }); void act('drop', { inv: h.id, qty: 1, why: 'used' }) }
+  return <Section title="Your magic items" keep="magic">
+    {oil && <p className="lasting"><b>{oil.name}.</b> Your weapon is coated: +{oil.dice} {oil.type} on {oil.lasts ? 'every hit until you rest' : 'your next hit'}. <button className="link" onClick={() => use({ coat: null })}>Wiped off</button></p>}
+    {now.map(d => <p key={d.name + d.label} className="lasting"><b>{d.name}.</b> Advantage: {d.label}, until you rest.</p>)}
+    {list.map(h => { const f = h.data.fx, u = f?.uses, left = u ? Math.max(0, u.n - spend(h)) : 0
+      return <div key={h.id} className="magic"><p><b>{h.data.name}</b>{h.qty > 1 && ` ×${h.qty}`}{u && <span className="help"> {left} of {u.n} left, back on a {u.rest} rest</span>}</p>
+        {h.data.curse && <p className="reason">Cursed: {h.data.curse}</p>}
+        {f && working(h) && says(f).map(t => <p key={t} className="help">{t}</p>)}
+        {u && working(h) && <div className="filters">{(u.acts?.length ? u.acts : [{ name: u.label || 'Use it' }]).map(a => <button key={a.name} className="filter" disabled={left < (a.cost ?? 1)} onClick={() => run(h, a)}>{a.name}{(a.cost ?? 1) > 1 && <small> {a.cost} charges</small>}</button>)}</div>}
+        {(f?.drink || f?.coat) && <div className="filters"><button className="filter" onClick={() => drink(h)}>{f.coat ? 'Coat your weapon' : 'Drink one'}</button></div>}</div> })}
+  </Section>
+}
+const roll = (dice: string) => { const m = dice.match(/(\d*)d(\d+)/); return m ? Array.from({ length: +m[1] || 1 }, () => 1 + Math.floor(Math.random() * +m[2])).reduce((a, b) => a + b, 0) : +dice || 0 }
+
+/** A short rest is when something new gets attuned, one at a time. */
+export function AttunePick({ bag, pick, set }: { bag: Held[]; pick: string; set: (id: string) => void }) {
+  const can = attunable(bag), full = bag.filter(h => h.attuned).length >= 3
+  if (!can.length) return null
+  return <><h3>Attune to something <small>{bag.filter(h => h.attuned).length} of 3 used</small></h3>
+    {full ? <p className="help">You are attuned to three items. End one from your bag first.</p> : <div className="filters">{can.map(h => <button key={h.id} className="filter" aria-pressed={pick === h.id} onClick={() => set(pick === h.id ? '' : h.id)}>{h.data.name}</button>)}</div>}</>
+}
+export function PlainRest({ bag, go }: { bag: Held[]; go: (attune: string) => void }) {
+  const [pick, setPick] = useState('')
+  return <><p>One hour. Short-rest powers come back. You can also spend Hit Dice to heal: roll them, then add the healing at the top of this screen.</p><AttunePick bag={bag} pick={pick} set={setPick} /><button className="main wide" onClick={() => go(pick)}>Take a short rest</button></>
+}

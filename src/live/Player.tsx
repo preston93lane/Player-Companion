@@ -1,3 +1,4 @@
+import { swapped } from './magic'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pop } from '../ui/bits'
 import type { Character } from '../rules/character'
@@ -19,7 +20,7 @@ export const statsOf = (c: Character, plusAC = 0) => ({ name: c.name, line: `Lev
 export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>; leave: () => void }) {
   const { state, act, note, say, away } = table, s = state!, me = s.players.find(p => p.id === s.me)!, bag = useMemo(() => s.inv.filter(i => i.player === me.id), [s.inv, me.id])
   const [tab, setTab] = useState('play'), sheet = useSheet(), [bagTab, setBagTab] = useState('mine')
-  const c = useMemo(() => me.sheet ? dressed(me.sheet, bag) : null, [me.sheet, bag])
+  const c = useMemo(() => me.sheet ? dressed(me.sheet, swapped(bag, me.used)) : null, [me.sheet, bag, me.used])
   // The DM's screen shows numbers the sheet works out, so send them whenever they move.
   const plus = shieldAC(me.used, s.fighting), now = c && JSON.stringify(statsOf(c, plus)), sent = useRef('')
   useEffect(() => { if (!now || sent.current === now) return; const t = JSON.parse(now); if ((Object.keys(t) as (keyof Player)[]).some(k => me[k] !== t[k])) { sent.current = now; void act('stats', t) } }, [now, me, act])
@@ -31,8 +32,8 @@ export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>
   const soon = s.fighting && at >= 0 && order.length > 1 && order[(at + 1) % order.length].player_id === me.id
   useEffect(() => { if (!soon) return; say({ text: 'You’re up next. Get ready.' }); try { navigator.vibrate?.([60, 60, 60]) } catch { /* not on this phone */ } }, [soon, say])
   const asked = savesDue(me), [skipped, setSkipped] = useState(''), key = JSON.stringify(asked)
-  const conc = asked.length && skipped !== key ? { title: 'Roll a saving throw', body: <SaveAsk key={key} me={me} c={c} players={s.players} due={asked} act={act} /> }
-    : due.length > 0 && later !== due.join() ? { title: 'Keep concentrating?', body: <ConSave key={due.join()} me={me} c={c} players={s.players} dc={due[0]} more={due.slice(1)} act={act} /> } : null
+  const conc = asked.length && skipped !== key ? { title: 'Roll a saving throw', body: <SaveAsk bag={bag} key={key} me={me} c={c} players={s.players} due={asked} act={act} /> }
+    : due.length > 0 && later !== due.join() ? { title: 'Keep concentrating?', body: <ConSave bag={bag} key={due.join()} me={me} c={c} players={s.players} dc={due[0]} more={due.slice(1)} act={act} /> } : null
   useEffect(() => { setArea(s.area ?? null); return () => setArea(null) }, [s.area])
   // Tell the player about things that happened to them: damage, loot, their turn, a shop opening.
   const heard = useRef(s.log[0]?.id ?? 0)

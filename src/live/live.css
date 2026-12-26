@@ -152,3 +152,13 @@ body:has(.ghost) .live-toast { opacity: .2; pointer-events: none }
 .dm-log li .fix { margin-left: 8px; min-height: 0; font-size: 14px }
 .recap table { width: 100%; border-collapse: collapse } .recap th, .recap td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right } .recap th:first-child, .recap td:first-child { text-align: left }
 .groupsave .res { display: flex; align-items: center; gap: 10px } .groupsave .res > span { flex: 1; min-width: 0 } .groupsave .res > button { flex: none; width: auto }
+
+/* Item effects */
+.magic + .magic { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px }
+.magic p { margin: 2px 0 }
+.effects summary { cursor: pointer; font-weight: 700; min-height: 36px }
+.fxrow { border-bottom: 1px solid var(--line); padding-bottom: 8px }
+.effects .check { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; margin: 8px 0 }
+.effects .check input { width: 22px; height: 22px; min-height: 0; flex: none; margin: 0 }
+.dicebox > span { display: block; margin-bottom: 2px } .dicebox > div { display: flex; gap: 6px } .dicebox input { width: 4.5em; min-width: 0 } .dicebox select { width: 6em }
+.itemform .swaps { display: flex; flex-direction: row; align-items: center; gap: 10px } .itemform .swaps input { width: 22px; height: 22px; min-height: 0; flex: none; margin: 0 }

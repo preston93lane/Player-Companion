@@ -380,7 +380,7 @@ export function attacks(c: Character): Attack[] {
   const plus = (n: number) => n ? ` ${n < 0 ? '−' : '+'} ${Math.abs(n)}` : ''
   const lone = freeHands(c) > 0, armed = equipped(c).filter(x => WEAPON.has(x.id ?? ''))
   armed.forEach((held, i) => {
-    const w = WEAPON.get(held.id!)!, magic = held.bonus ?? 0
+    const usual = WEAPON.get(held.id!)!, w = held.dice ? { ...usual, dice: held.dice, two: '' } : usual, magic = held.bonus ?? 0
     const monk = die > 0 && !w.ranged && (!w.martial || w.props.includes('light')), blade = inv.includes('pact-of-the-blade') && !w.ranged
     const can: Ab[] = w.ranged ? ['dex'] : ['str']
     if (w.props.includes('finesse')) can.push(w.ranged ? 'str' : 'dex')
