@@ -4,6 +4,7 @@ import type { Character } from '../rules/character'
 import { abilities, features, mod, resources, slots } from '../rules/engine'
 import { boons, boost, spendBoons } from './boons'
 import { checks } from './checks'
+import { toss } from './dice'
 import { Roller } from './Roller'
 import type { Held, Act, Player, Used } from './types'
 
@@ -37,7 +38,7 @@ export function Mantle({ c, me, players, left, go }: { c: Character; me: Player;
   if (!left) return <p className="reason">No Bardic Inspiration left.</p>
   return <><h3>Who gets it? <small>up to {most}</small></h3>
     <div className="filters targets">{players.filter(p => p.id !== me.id).map(p => <button key={p.id} className="filter ally" aria-pressed={to.includes(p.id)} disabled={!to.includes(p.id) && to.length >= most} onClick={() => setTo(to.includes(p.id) ? to.filter(x => x !== p.id) : [...to, p.id])}>{p.name}</button>)}</div>
-    <div className="throw"><button className="main" onClick={() => setN(String(1 + Math.floor(Math.random() * die)))}>Roll the d{die}</button><label>or type your d{die}<input inputMode="numeric" value={n} placeholder={`1–${die}`} onChange={e => setN(e.target.value.replace(/\D/g, '').slice(0, 2))} /></label></div>
+    <div className="throw"><button className="main" onClick={() => { const v = 1 + Math.floor(Math.random() * die); toss([{ of: die, v }], () => setN(String(v))) }}>Roll the d{die}</button><label>or type your d{die}<input inputMode="numeric" value={n} placeholder={`1–${die}`} onChange={e => setN(e.target.value.replace(/\D/g, '').slice(0, 2))} /></label></div>
     {ok && <p className="result" role="status"><b>{2 * +n}</b><span>temporary hit points for each of them</span></p>}
     <button className="main wide" disabled={!ok || !to.length} onClick={() => go(to, 2 * +n)}>Give it <small>Bonus action, one Bardic Inspiration ({left} left)</small></button></>
 }
