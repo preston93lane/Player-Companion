@@ -53,7 +53,7 @@ create table dnd.saved (
   name text not null, foes jsonb not null, unique (campaign_id, name));
 create table dnd.log (
   id bigserial primary key, campaign_id uuid not null references dnd.campaign on delete cascade, at timestamptz not null default now(),
-  player_id uuid references dnd.player on delete cascade, kind text not null, text text not null, dm_only boolean not null default false);
+  player_id uuid references dnd.player on delete cascade, kind text not null, text text not null, dm_only boolean not null default false, data jsonb); -- data is what the DM's screen needs to change or finish something; players never get it
 create index on dnd.player (campaign_id); create index on dnd.item (campaign_id); create index on dnd.inv (campaign_id, player_id); create index on dnd.inv (player_id); create index on dnd.inv (item_id);
 create index on dnd.shop (campaign_id); create index on dnd.stock (shop_id); create index on dnd.stock (item_id); create index on dnd.foe (player_id); create index on dnd.log (campaign_id, id desc); create index on dnd.log (player_id);
 do $$ declare t text; begin foreach t in array array['campaign','player','item','inv','shop','stock','foe','saved','log'] loop execute format('alter table dnd.%I enable row level security', t); end loop; end $$;
@@ -70,6 +70,27 @@ create function dnd.coins(cp bigint) returns text language sql immutable set sea
 create function dnd.new_campaign(title text) returns text language plpgsql set search_path = '' as $$
 declare c text := dnd.new_code(16);
 begin insert into dnd.campaign (name, dm_hash) values (title, dnd.hash(c)); return c; end $$;
+
+-- Damage (below zero) or healing on one creature of this campaign, saying exactly what moved so it can be taken back.
+create function dnd.deal(gid uuid, target uuid, n int) returns jsonb language plpgsql set search_path = '' as $$
+declare p dnd.player; q dnd.player; f dnd.foe; soak int; now_ int; dc int;
+begin
+  select * into p from dnd.player where id = target and campaign_id = gid;
+  if found then
+    soak := case when n < 0 then least(p.temp, -n) else 0 end;
+    update dnd.player set temp = temp - soak, hp = greatest(0, least(max_hp, hp + n + soak)), deaths = case when n > 0 then '{"ok":0,"bad":0}'::jsonb else deaths end where id = p.id returning * into q;
+    if n < 0 and p.conditions ? 'concentrating' then
+      if q.hp = 0 then update dnd.player set conditions = conditions - 'concentrating', used = used - 'conc' where id = p.id;
+      else dc := least(30, greatest(10, -n / 2)); update dnd.player set used = used || jsonb_build_object('conc', left(concat_ws(',', used->>'conc', dc), 60)) where id = p.id; end if;
+    end if;
+    return jsonb_build_object('to', p.id, 'player', true, 'name', p.name, 'dhp', q.hp - p.hp, 'dtemp', -soak, 'ended', q.hp = 0 and p.conditions ? 'concentrating');
+  end if;
+  select * into f from dnd.foe z where z.id = target and z.campaign_id = gid and z.kind = 'monster';
+  if not found then return null; end if;
+  soak := case when n < 0 then least(f.temp, -n) else 0 end;
+  update dnd.foe set temp = temp - soak, hp = hp + n + soak where id = f.id returning hp into now_;
+  return jsonb_build_object('to', f.id, 'player', false, 'name', f.name, 'dhp', now_ - f.hp, 'dtemp', -soak, 'was', f.hp, 'hp', now_);
+end $$;
 
 create function public.dnd_state(code text, lib bigint default 0) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare g dnd.campaign; me dnd.player; dm boolean;
@@ -94,7 +115,7 @@ begin
         else jsonb_build_object('id', f.id, 'kind', f.kind, 'player_id', f.player_id, 'name', case when f.kind = 'monster' and f.alias <> '' then f.alias else f.name end, 'init', f.init, 'conditions', f.conditions,
           'state', case when f.kind <> 'monster' then '' when f.hp <= 0 then 'down' when f.hp * 2 <= f.max_hp then 'bloodied' when f.hp < f.max_hp then 'hurt' else 'fresh' end) end
         order by f.ord), '[]') from dnd.foe f where f.campaign_id = g.id and (dm or (g.fighting and not f.hidden))),
-    'log', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'at', l.at, 'player', l.player_id, 'kind', l.kind, 'text', l.text) order by l.id desc), '[]')
+    'log', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'at', l.at, 'player', l.player_id, 'kind', l.kind, 'text', l.text, 'data', case when dm then l.data end) order by l.id desc), '[]')
         from (select * from dnd.log l where l.campaign_id = g.id and (dm or (not l.dm_only and (l.player_id is null or l.player_id = me.id))) order by l.id desc limit case when dm then 120 else 30 end) l))
     || jsonb_build_object('area', case when dm then g.area when g.fighting then g.area || jsonb_build_object('who', (select coalesce(jsonb_agg(w), '[]') from jsonb_array_elements_text(g.area->'who') w where not exists (select 1 from dnd.foe f where f.id = w::uuid and f.hidden))) end)
     || case when dm then jsonb_build_object('map', jsonb_build_object('on', g.map_hash is not null, 'seen', g.map_seen), 'loot', g.loot, 'saved', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'name', v.name, 'foes', v.foes) order by v.name), '[]') from dnd.saved v where v.campaign_id = g.id)) else '{}' end
@@ -153,7 +174,8 @@ begin
       else
         soak := case when n < 0 then least(f.temp, -n) else 0 end;
         update dnd.foe set temp = temp - soak, hp = hp + n + soak where id = f.id; -- a creature may go below 0 or above its maximum; the DM decides what that means
-        insert into dnd.log (campaign_id, kind, text, dm_only) values (g.id, 'hp', f.name || case when n < 0 then ' took ' || -n || ' damage.' else ' healed ' || n || '.' end, true);
+        insert into dnd.log (campaign_id, kind, text, dm_only, data) values (g.id, 'hp', f.name || case when n < 0 then ' took ' || -n || ' damage.' else ' healed ' || n || '.' end, true,
+          jsonb_build_object('hit', jsonb_build_object('to', f.id, 'player', false, 'name', f.name, 'n', n, 'dhp', n + soak, 'dtemp', -soak, 'fight', g.fighting, 'from', (select z.player_id from dnd.foe z where z.id = g.turn))));
       end if;
     end if;
     if pid is not null then
@@ -165,9 +187,11 @@ begin
       if n < 0 and p.hp > 0 and p.conditions ? 'concentrating' then msg := msg || ' Concentration save, DC ' || least(30, greatest(10, -n / 2)) || '.';
         update dnd.player set used = used || jsonb_build_object('conc', left(concat_ws(',', used->>'conc', least(30, greatest(10, -n / 2))), 60)) where id = pid; end if; -- their app asks them to roll it
       if p.hp = 0 and p.conditions ? 'concentrating' then update dnd.player set conditions = conditions - 'concentrating', used = used - 'conc' where id = pid; msg := msg || ' Concentration ends.'; end if;
-      insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, case when dm then 'hp' else 'self' end, p.name || msg);
+      insert into dnd.log (campaign_id, player_id, kind, text, data) values (g.id, pid, case when dm then 'hp' else 'self' end, p.name || msg,
+        jsonb_build_object('hit', jsonb_build_object('to', pid, 'player', true, 'name', p.name, 'n', n, 'dhp', p.hp - old, 'dtemp', -soak, 'fight', g.fighting, 'from', (select z.id from dnd.player z where z.id::text = a->>'from' and z.campaign_id = g.id))));
     end if;
   when 'sethp' then -- also how the DM undoes a hit
+    if (a->>'undo')::boolean then update dnd.log set data = data - 'hit' where id = (select max(l.id) from dnd.log l where l.campaign_id = g.id and l.data->'hit'->>'to' = coalesce(a->>'foe', a->>'player')); end if;
     if a ? 'foe' then update dnd.foe set hp = (a->>'hp')::int, temp = greatest(0, coalesce((a->>'temp')::int, temp)) where id = (a->>'foe')::uuid and campaign_id = g.id;
     else update dnd.player set hp = greatest(0, least(max_hp, (a->>'hp')::int)), temp = greatest(0, coalesce((a->>'temp')::int, temp)), conditions = coalesce(a->'conditions', conditions), deaths = coalesce(a->'deaths', deaths) where id = pid; end if;
   when 'temp' then update dnd.player set temp = greatest(0, least(9999, (a->>'to')::int)) where id = pid returning * into q;
@@ -403,9 +427,20 @@ begin
     end if;
     delete from dnd.foe where id = (a->>'id')::uuid and campaign_id = g.id;
   when 'end' then
+    x := null;
+    if g.fighting then
+      with h as (select l.data->'hit' v from dnd.log l where l.campaign_id = g.id and l.data->'hit'->>'fight' = 'true'
+          and l.id > coalesce((select max(e.id) from dnd.log e where e.campaign_id = g.id and e.kind = 'turn' and e.text = 'The fight is over.'), 0))
+      select jsonb_build_object('recap', jsonb_build_object('rounds', g.round, 'players', coalesce(jsonb_agg(jsonb_build_object('id', z.id, 'name', z.name, 'hp', z.hp, 'max_hp', z.max_hp,
+          'dealt', (select coalesce(sum(-(v->>'n')::int), 0) from h where v->>'from' = z.id::text and v->>'player' = 'false' and (v->>'n')::int < 0),
+          'biggest', (select coalesce(max(-(v->>'n')::int), 0) from h where v->>'from' = z.id::text and v->>'player' = 'false' and (v->>'n')::int < 0),
+          'healed', (select coalesce(sum((v->>'dhp')::int), 0) from h where v->>'from' = z.id::text and (v->>'n')::int > 0),
+          'taken', (select coalesce(sum(-(v->>'n')::int), 0) from h where v->>'to' = z.id::text and (v->>'n')::int < 0)) order by z.ord), '[]'))) into x
+      from dnd.player z where z.campaign_id = g.id and exists (select 1 from dnd.foe y where y.campaign_id = g.id and y.player_id = z.id);
+    end if;
     update dnd.campaign set fighting = false, turn = null, round = 1 where id = g.id; delete from dnd.foe where campaign_id = g.id and ((a->>'clear')::boolean or kind = 'player');
     update dnd.player z set used = z.used - 'turn' where z.campaign_id = g.id;
-    insert into dnd.log (campaign_id, kind, text) values (g.id, 'turn', 'The fight is over.');
+    insert into dnd.log (campaign_id, kind, text, data) values (g.id, 'turn', 'The fight is over.', x);
   when 'savefight' then
     -- The whole board as it stands. Players are kept by name with their hit points, never with their bag or sheet.
     insert into dnd.saved (campaign_id, name, foes) values (g.id, coalesce(nullif(left(a->>'name', 80), ''), 'Encounter'), coalesce(a->'foes', (select coalesce(jsonb_agg((to_jsonb(z) - 'campaign_id' - 'id' - 'ord') || case when y.id is null then '{}' else jsonb_build_object('hp', y.hp, 'max_hp', y.max_hp, 'ac', y.ac, 'conditions', y.conditions) end order by z.ord), '[]') from dnd.foe z left join dnd.player y on y.id = z.player_id where z.campaign_id = g.id)))
@@ -414,7 +449,62 @@ begin
   when 'loot' then -- one loot scene by name; null removes it
     if coalesce(a->>'name', '') = '' then raise exception 'Give it a name.'; end if;
     update dnd.campaign set loot = case when jsonb_typeof(a->'table') = 'object' then loot || jsonb_build_object(a->>'name', a->'table') else loot - (a->>'name') end where id = g.id;
-  when 'roll' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'roll', p.name || ' ' || left(coalesce(a->>'text', ''), 160));
+  when 'roll' then
+    x := null;
+    if jsonb_typeof(a->'miss') = 'object' then x := jsonb_build_object('miss', jsonb_build_object('to', left(a->'miss'->>'to', 36), 'from', pid, 'what', left(a->'miss'->>'what', 60), 'fight', g.fighting)); end if;
+    if jsonb_typeof(a->'ask') = 'object' then
+      if a->'ask'->>'ab' not in ('str', 'dex', 'con', 'int', 'wis', 'cha') or jsonb_typeof(a->'ask'->'to') is distinct from 'array' or jsonb_array_length(a->'ask'->'to') > 30 then raise exception 'That save is not readable.'; end if;
+      x := jsonb_build_object('ask', jsonb_build_object('ab', a->'ask'->>'ab', 'dc', greatest(1, least(40, (a->'ask'->>'dc')::int)), 'by', greatest(0, least(1000, (a->'ask'->>'by')::int)), 'half', coalesce((a->'ask'->>'half')::boolean, false), 'what', left(a->'ask'->>'what', 60),
+        'to', (select coalesce(jsonb_agg(left(z, 36)), '[]') from jsonb_array_elements_text(a->'ask'->'to') z)));
+    end if;
+    insert into dnd.log (campaign_id, player_id, kind, text, data) values (g.id, pid, 'roll', p.name || ' ' || left(coalesce(a->>'text', ''), 160), x);
+  when 'save' then -- the DM settles a group save: monsters' damage lands now, and players are asked to roll on their phones
+    if jsonb_array_length(coalesce(a->'foes', '[]')) > 40 or jsonb_array_length(coalesce(a->'players', '[]')) > 20 then raise exception 'That is too many at once.'; end if;
+    if a->>'ab' not in ('str', 'dex', 'con', 'int', 'wis', 'cha') then raise exception 'Pick which save.'; end if;
+    tid := null;
+    if a ? 'log' then
+      update dnd.log set data = data || '{"done":true}' where id = (a->>'log')::bigint and campaign_id = g.id and data ? 'ask' and not data ? 'done' returning player_id into tid;
+      if not found then raise exception 'That save was already settled.'; end if;
+    end if;
+    note_ := coalesce(' from ' || nullif(left(a->>'what', 60), ''), '');
+    for x in select * from jsonb_array_elements(coalesce(a->'foes', '[]')) loop
+      n := greatest(0, least(1000, coalesce((x->>'by')::int, 0))); if n = 0 then continue; end if;
+      x := dnd.deal(g.id, (x->>'id')::uuid, -n); if x is null or (x->>'player')::boolean then continue; end if;
+      insert into dnd.log (campaign_id, player_id, kind, text, dm_only, data) values (g.id, tid, 'hp', (x->>'name') || ' took ' || n || ' damage' || note_ || ' (HP ' || (x->>'was') || ' → ' || (x->>'hp') || ').', true,
+        jsonb_build_object('hit', x || jsonb_build_object('n', -n, 'from', tid, 'fight', g.fighting)));
+    end loop;
+    for q in select z.* from dnd.player z where z.campaign_id = g.id and coalesce(a->'players', '[]') ? z.id::text loop
+      update dnd.player set used = used || jsonb_build_object('saves', (coalesce(nullif(used->>'saves', '')::jsonb, '[]') || jsonb_build_array(jsonb_build_object('ab', a->>'ab', 'dc', greatest(1, least(40, (a->>'dc')::int)), 'by', greatest(0, least(1000, coalesce((a->>'by')::int, 0))), 'half', coalesce((a->>'half')::boolean, false), 'what', left(coalesce(a->>'what', ''), 60), 'from', tid)))::text) where id = q.id and length(coalesce(used->>'saves', '')) < 3000;
+      insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, 'hp', q.name || ', roll a saving throw.');
+    end loop;
+  when 'fix' then -- the DM changes what a hit did: who it landed on, whether it landed, and how much
+    select l.data into x from dnd.log l where l.id = (a->>'log')::bigint and l.campaign_id = g.id and (l.data ? 'hit' or l.data ? 'miss');
+    if not found then raise exception 'That one can no longer be changed.'; end if;
+    n := greatest(0, least(1000, coalesce((a->>'by')::int, 0))); tid := (a->>'to')::uuid;
+    if not exists (select 1 from dnd.player z where z.id = tid and z.campaign_id = g.id) and not exists (select 1 from dnd.foe z where z.id = tid and z.campaign_id = g.id and z.kind = 'monster') then raise exception 'Pick who it was aimed at.'; end if;
+    order_ids := array[tid];
+    if x ? 'hit' then
+      x := x->'hit'; order_ids := order_ids || (x->>'to')::uuid;
+      if (x->>'player')::boolean then update dnd.player set hp = greatest(0, least(max_hp, hp - (x->>'dhp')::int)), temp = greatest(0, temp - (x->>'dtemp')::int), used = used - 'conc',
+          conditions = case when (x->>'ended')::boolean then (conditions - 'concentrating') || '["concentrating"]' else conditions end where id = (x->>'to')::uuid and campaign_id = g.id;
+      else update dnd.foe set hp = hp - (x->>'dhp')::int, temp = greatest(0, temp - (x->>'dtemp')::int) where id = (x->>'to')::uuid and campaign_id = g.id; end if;
+      x := x || jsonb_build_object('heal', (x->>'n')::int > 0);
+    else x := x->'miss'; end if;
+    note_ := (select z.name from dnd.player z where z.id = nullif(x->>'from', '')::uuid and z.campaign_id = g.id);
+    at_ := case when coalesce((x->>'heal')::boolean, false) then n else -n end;
+    if n > 0 then
+      x := dnd.deal(g.id, tid, at_) || jsonb_build_object('n', at_, 'from', x->'from', 'what', x->'what', 'fight', x->'fight');
+      msg := (x->>'name') || case when at_ > 0 then ' regained ' || n || ' HP' else ' took ' || n || ' damage' end || coalesce(' from ' || note_, '') || ' (corrected).';
+      x := jsonb_build_object('hit', x);
+    else
+      msg := coalesce(note_ || '’s attack', 'The attack') || ' missed ' || coalesce((select z.name from dnd.player z where z.id = tid), (select z.name from dnd.foe z where z.id = tid)) || ' (corrected).';
+      x := jsonb_build_object('miss', jsonb_build_object('to', tid, 'from', x->'from', 'what', x->'what', 'fight', x->'fight', 'heal', coalesce((x->>'heal')::boolean, false)));
+    end if;
+    select z.id into pid from dnd.player z where z.id = tid;
+    update dnd.log set text = msg, data = x, player_id = coalesce(pid, nullif(coalesce(x->'hit', x->'miss')->>'from', '')::uuid), dm_only = pid is null where id = (a->>'log')::bigint;
+    for q in select z.* from dnd.player z where z.campaign_id = g.id and z.id = any(order_ids) loop
+      insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, 'hp', q.name || ' has ' || q.hp || ' of ' || q.max_hp || ' HP after the DM’s correction.');
+    end loop;
   when 'say' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'say', left(coalesce(a->>'text', ''), 400));
   else raise exception 'The app does not know how to do that.';
   end case;
@@ -524,6 +614,7 @@ begin
     if buffer then -- temporary hit points, such as Mantle of Inspiration, only ever go to players and do not stack
       if q.id is null then raise exception 'Only players can be given temporary HP.'; end if;
       update dnd.player set temp = greatest(temp, n) where id = q.id;
+      soak := 0;
       insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, case when q.id = giver.id then 'self' else 'hp' end, q.name || ' received ' || n || ' temporary HP from ' || giver.name || what || '.');
     elsif q.id is not null then
       old := q.hp;
@@ -538,13 +629,15 @@ begin
           update dnd.player set used = used || jsonb_build_object('conc', left(concat_ws(',', used->>'conc', least(30, greatest(10, n / 2))), 60)) where id = q.id; end if;
         if q.hp = 0 and q.conditions ? 'concentrating' then update dnd.player set conditions = conditions - 'concentrating', used = used - 'conc' where id = q.id; msg := msg || ' Concentration ends.'; end if;
       end if;
-      insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, case when q.id = giver.id then 'self' else 'hp' end, msg);
+      insert into dnd.log (campaign_id, player_id, kind, text, data) values (g.id, q.id, case when q.id = giver.id then 'self' else 'hp' end, msg,
+        jsonb_build_object('hit', jsonb_build_object('to', q.id, 'player', true, 'name', q.name, 'n', case when heal then n else -n end, 'dhp', q.hp - old, 'dtemp', case when heal then 0 else -soak end, 'from', giver.id, 'what', a->>'what', 'fight', g.fighting)));
     else
       select * into f from dnd.foe z where z.id = (x->>'id')::uuid and z.campaign_id = g.id and z.kind = 'monster' and (dm or (g.fighting and not z.hidden));
       if not found then raise exception 'That target is not in the fight.'; end if;
       if heal then update dnd.foe set hp = least(greatest(hp, max_hp), hp + n) where id = f.id returning hp into old;
       else soak := least(f.temp, n); update dnd.foe set temp = temp - soak, hp = hp - n + soak where id = f.id returning hp into old; end if;
-      insert into dnd.log (campaign_id, player_id, kind, text, dm_only) values (g.id, giver.id, 'roll', giver.name || case when heal then ' healed ' else ' hit ' end || f.name || ' for ' || n || what || ' (HP ' || f.hp || ' → ' || old || ').', true);
+      insert into dnd.log (campaign_id, player_id, kind, text, dm_only, data) values (g.id, giver.id, 'roll', giver.name || case when heal then ' healed ' else ' hit ' end || f.name || ' for ' || n || what || ' (HP ' || f.hp || ' → ' || old || ').', true,
+        jsonb_build_object('hit', jsonb_build_object('to', f.id, 'player', false, 'name', f.name, 'n', case when heal then n else -n end, 'dhp', old - f.hp, 'dtemp', case when heal then 0 else -soak end, 'from', giver.id, 'what', a->>'what', 'fight', g.fighting)));
     end if;
   end loop;
 

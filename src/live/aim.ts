@@ -4,7 +4,7 @@ import type { Area, State } from './types'
 /** Someone a roll can be pointed at. adv says why attacks on them have Advantage, and note what else to know. */
 export type Target = { id: string; name: string; ally: boolean; adv: string[]; note: string[] }
 /** area says the spell covers a space, so whoever the 3D map shows inside it starts out picked. */
-export type Aim = { heal: boolean; many: boolean; area?: boolean; targets: Target[]; pre?: string[]; mark?: 'guiding-bolt'; sculpt?: number; send: (hits: { id: string; by: number }[], at: string[]) => void }
+export type Aim = { heal: boolean; many: boolean; area?: boolean; targets: Target[]; pre?: string[]; mark?: 'guiding-bolt'; sculpt?: number; save?: { ab: string; dc: number; half: boolean }; send: (hits: { id: string; by: number }[], at: string[]) => void }
 const OPEN: Record<string, string> = { 'faerie-fire': 'Faerie Fire', 'guiding-bolt': 'Guiding Bolt', restrained: 'Restrained', stunned: 'Stunned', paralyzed: 'Paralyzed', unconscious: 'Unconscious', blinded: 'Blinded', petrified: 'Petrified' }
 function look(id: string, name: string, ally: boolean, conditions: string[]): Target {
   const c = conditions.map(x => x.split(':')[0])
