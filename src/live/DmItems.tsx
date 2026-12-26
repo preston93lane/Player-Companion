@@ -3,6 +3,7 @@ import { D } from '../rules/data'
 import { readItems } from './csv'
 import type { DmProps } from './Dm'
 import { DmScribe } from './DmScribe'
+import { Effects } from './DmEffects'
 import { coins, copyOf, isArmor, KINDS, RARITIES, readCoins, rowsOf, type Row } from './items'
 import { ItemFacts, itemLine, useFind } from './parts'
 import type { DmNotes, Item } from './types'
@@ -34,6 +35,8 @@ function Detail({ i, s, act, say, edit }: DmProps & { i: Row; edit: (i: Row, cop
     {s.shops.length > 0 && <><h3>Put it on sale in</h3><div className="filters">{s.shops.map(x => <button key={x.id} className="filter" disabled={x.stock.some(k => k.data.name === (i.as ?? i.name))} onClick={() => void act('stock', { shop: x.id, items: [{ ...what, price: i.cp ?? readCoins(dm.value ?? '') ?? 0, qty: i.lib ? 1 : null }] }).then(ok => ok && say(`${i.name} is on the shelf at ${x.name}. Check its price under Shops.`))}>{x.name}</button>)}</div></>}
     <h3>What players see</h3><p className="asname">{i.as ?? i.name}</p><ItemFacts i={i} />{!i.text && !i.revealed && <p className="help">No description.</p>}
     {i.lib && <><div className="secret"><b>Only you see this</b>{dm.real && <p>Its real name is <strong>{dm.real}</strong>.</p>}{dm.hidden && <p>{dm.hidden}</p>}{dm.rules && <p>{dm.rules}</p>}<dl className="facts">{names.map(k => dm[k] && <div key={k}><dt>{label[k]}</dt><dd>{dm[k]}</dd></div>)}</dl>{!dm.real && !dm.hidden && !dm.rules && <p className="help">No hidden notes.</p>}</div>
+      {dm.fx && <div className="filters"><button className="filter" onClick={() => void act('saveitem', { id: i.lib!.id, data: { ...i.lib!.data, fx: dm.fx }, dm: { ...dm, fx: undefined }, tell: 'yes' }).then(ok => ok && say('They can now see and use what it does.'))}>Let players use what it does</button></div>}
+      {dm.curse && <div className="filters"><button className="filter" onClick={() => void act('curse', { item: i.lib!.id, on: !i.curse }).then(ok => ok && say(i.curse ? 'The curse is hidden again.' : 'The curse is revealed.'))}>{i.curse ? 'Hide the curse again' : 'Reveal the curse'}</button></div>}
       {!open ? <button className="quiet wide" onClick={() => setOpen(true)}>{i.revealed ? 'Change what you revealed' : 'Reveal its secret'}</button> : <div className="part"><label className="field">What players will read<textarea rows={5} value={text} onChange={e => setText(e.target.value)} /></label>{i.as && <label className="check"><input type="checkbox" checked={named} onChange={e => setNamed(e.target.checked)} /> Also show them its real name, {i.name}</label>}<p className="help">Trim anything meant for you before you send it. Whoever holds the item gets a notice.</p><div className="filters"><button className="main" onClick={() => { void act('saveitem', { id: i.lib!.id, data: { ...i.lib!.data, revealed: text.trim() || undefined, ...(named ? { name: i.name } : {}) }, ...(named ? { dm: { ...dm, real: undefined } } : {}), tell: text.trim() || named ? 'yes' : 'no' }).then(ok => ok && say(text.trim() || named ? 'Revealed.' : 'Hidden again.')); setOpen(false) }}>{text.trim() || named ? 'Reveal this' : 'Reveal nothing'}</button><button className="quiet" onClick={() => setOpen(false)}>Cancel</button></div></div>}</>}
     <div className="filters">{i.lib && <button className="filter" onClick={() => edit(i)}>Edit</button>}<button className="filter" onClick={() => edit(i, true)}>Copy and change it</button>{i.lib && <button className="filter danger" onClick={() => void act('delitem', { id: i.lib!.id }, { text: `${i.name} deleted from your items. Copies in bags stay.`, act: 'saveitem', a: { data: i.lib!.data, dm: i.lib!.dm } })}>Delete</button>}</div></div></section>
 }
@@ -54,6 +57,7 @@ export function Form({ i, dm = {}, save, done = 'Save item' }: { i?: Item; dm?: 
     {cp === undefined && <p className="reason">Type the price like 12 gp 5 sp.</p>}
     <button type="button" className="filter" aria-pressed={!!v.att} onClick={() => put({ att: !v.att })}>Needs attunement</button>
     <label className="field">What players read<textarea rows={4} value={v.text ?? ''} onChange={e => put({ text: e.target.value || undefined })} /></label><label className="field">Hidden until you reveal it<textarea rows={3} value={n.hidden ?? ''} onChange={e => setN({ ...n, hidden: e.target.value || undefined })} /></label><label className="field">Your rules and notes<textarea rows={3} value={n.rules ?? ''} onChange={e => setN({ ...n, rules: e.target.value || undefined })} /></label>
+    <Effects v={v} n={n} put={put} setN={setN} />
     <button className="main wide" disabled={!v.name.trim() || cp === undefined}>{done}</button></form>
 }
 const TABLE: Record<string, string> = { pocket: 'Pocket trash', salvage: 'Salvage', minor: 'Minor cache', major: 'Major hoard' }

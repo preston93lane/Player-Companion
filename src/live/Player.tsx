@@ -31,8 +31,8 @@ export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>
   const soon = s.fighting && at >= 0 && order.length > 1 && order[(at + 1) % order.length].player_id === me.id
   useEffect(() => { if (!soon) return; say({ text: 'You’re up next. Get ready.' }); try { navigator.vibrate?.([60, 60, 60]) } catch { /* not on this phone */ } }, [soon, say])
   const asked = savesDue(me), [skipped, setSkipped] = useState(''), key = JSON.stringify(asked)
-  const conc = asked.length && skipped !== key ? { title: 'Roll a saving throw', body: <SaveAsk key={key} me={me} c={c} players={s.players} due={asked} act={act} /> }
-    : due.length > 0 && later !== due.join() ? { title: 'Keep concentrating?', body: <ConSave key={due.join()} me={me} c={c} players={s.players} dc={due[0]} more={due.slice(1)} act={act} /> } : null
+  const conc = asked.length && skipped !== key ? { title: 'Roll a saving throw', body: <SaveAsk bag={bag} key={key} me={me} c={c} players={s.players} due={asked} act={act} /> }
+    : due.length > 0 && later !== due.join() ? { title: 'Keep concentrating?', body: <ConSave bag={bag} key={due.join()} me={me} c={c} players={s.players} dc={due[0]} more={due.slice(1)} act={act} /> } : null
   useEffect(() => { setArea(s.area ?? null); return () => setArea(null) }, [s.area])
   // Tell the player about things that happened to them: damage, loot, their turn, a shop opening.
   const heard = useRef(s.log[0]?.id ?? 0)

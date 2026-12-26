@@ -1,3 +1,4 @@
+import { says } from './magic'
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Callout, Pop, Rules, type Sheet } from '../ui/bits'
 import { WEAPON, ARMOR, D } from '../rules/data'
@@ -66,7 +67,7 @@ export function ItemFacts({ i }: { i: Item }) {
     <div className="callouts">{w && <Callout value={w.dice + plus} name={`${w.type} damage`} help={[w.two && `${w.two}${plus} in two hands.`, 'Your ability modifier is added on top.', i.bonus && `Also adds ${i.bonus} to hit.`].filter(Boolean).join(' ')} />}
       {a && <Callout value={a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)}` : a.base + (i.bonus ?? 0)} name="Armor Class" help={[a.kind === 'shield' ? 'Added while you hold it.' : a.kind === 'light' ? 'Plus your Dexterity.' : a.kind === 'medium' ? 'Plus your Dexterity, 2 at most.' : 'Dexterity adds nothing.', a.str && `Needs Strength ${a.str}.`].filter(Boolean).join(' ')} />}</div>
     {w && <dl className="spell-facts">{w.props.length > 0 && <div><dt>Properties</dt><dd>{w.props.map(p => p.replace(/-/g, ' ')).join(', ').replace(/^./, c => c.toUpperCase())}</dd></div>}{w.range !== '5' && <div><dt>Range</dt><dd>{w.range} feet</dd></div>}{!!i.wt && <div><dt>Weight</dt><dd>{i.wt} lb</dd></div>}<div><dt>Mastery</dt><dd>{w.mastery}<small>{MASTERY_LINE[w.mastery] ?? D.masteries[w.mastery]}</small></dd></div></dl>}
-    {i.text && <Rules text={i.text} />}{i.revealed && <div className="reveal"><b>What you have learned</b><Rules text={i.revealed} /></div>}</div>
+    {i.text && <Rules text={i.text} />}{i.curse && <p className="reason"><b>Cursed.</b> {i.curse}</p>}{i.fx && says(i.fx).map(t => <p key={t} className="help">{t}</p>)}{i.revealed && <div className="reveal"><b>What you have learned</b><Rules text={i.revealed} /></div>}</div>
 }
 /** Search over a list of items, showing the best matches first. */
 export function useFind(list: Item[] | null, kind = '', rarity = '') {

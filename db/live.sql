@@ -13,7 +13,8 @@ create table dnd.campaign (
   self_serve boolean not null default false, -- whether players may add gold and items to their own bags
   loot jsonb not null default '{}', -- the DM's loot scenes by name, with private notes; never sent to players
   map_hash text unique, map_seen timestamptz, -- the 3D map's own key, and when it last looked
-  area jsonb); -- the area attack lying on the 3D map this turn: {id, shape, feet, who: [player and foe ids]}
+  area jsonb, -- the area attack lying on the 3D map this turn: {id, shape, feet, who: [player and foe ids]}
+  packs jsonb not null default '[]'); -- loot the DM has bundled ahead of time; never sent to players
 create table dnd.player (
   id uuid primary key default gen_random_uuid(), campaign_id uuid not null references dnd.campaign on delete cascade,
   name text not null, code text not null unique, line text not null default '',
@@ -92,6 +93,25 @@ begin
   return jsonb_build_object('to', f.id, 'player', false, 'name', f.name, 'dhp', now_ - f.hp, 'dtemp', -soak, 'was', f.hp, 'hp', now_);
 end $$;
 
+-- "2d6+3" thrown here, for effects the player's own screen must not know about.
+create function dnd.dice(t text) returns int language plpgsql volatile set search_path = '' as $$
+declare m text[] := regexp_match(coalesce(t, ''), '^\s*(\d{0,2})d(\d{1,3})\s*(?:\+\s*(\d{1,3}))?'); n int;
+begin
+  if m is null then return coalesce((regexp_match(coalesce(t, ''), '^\s*(\d{1,3})'))[1]::int, 0); end if;
+  select coalesce(sum(1 + floor(random() * m[2]::int)::int), 0) into n from generate_series(1, coalesce(nullif(m[1], '')::int, 1));
+  return n + coalesce(m[3]::int, 0);
+end $$;
+
+-- Shows a curse to whoever holds the thing.
+create function dnd.reveal_curse(gid uuid, iid uuid) returns void language plpgsql set search_path = '' as $$
+declare t dnd.item;
+begin
+  update dnd.item set data = data || jsonb_build_object('curse', coalesce(nullif(dm->'curse'->>'text', ''), 'It is cursed.')) where id = iid and campaign_id = gid and dm ? 'curse' returning * into t;
+  if not found then return; end if;
+  update dnd.inv set data = t.data where item_id = iid; update dnd.stock set data = t.data where item_id = iid;
+  update dnd.campaign set lib_rev = lib_rev + 1 where id = gid;
+end $$;
+
 create function public.dnd_state(code text, lib bigint default 0) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare g dnd.campaign; me dnd.player; dm boolean;
 begin
@@ -118,7 +138,7 @@ begin
     'log', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'at', l.at, 'player', l.player_id, 'kind', l.kind, 'text', l.text, 'data', case when dm then l.data end) order by l.id desc), '[]')
         from (select * from dnd.log l where l.campaign_id = g.id and (dm or (not l.dm_only and (l.player_id is null or l.player_id = me.id))) order by l.id desc limit case when dm then 120 else 30 end) l))
     || jsonb_build_object('area', case when dm then g.area when g.fighting then g.area || jsonb_build_object('who', (select coalesce(jsonb_agg(w), '[]') from jsonb_array_elements_text(g.area->'who') w where not exists (select 1 from dnd.foe f where f.id = w::uuid and f.hidden))) end)
-    || case when dm then jsonb_build_object('map', jsonb_build_object('on', g.map_hash is not null, 'seen', g.map_seen), 'loot', g.loot, 'saved', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'name', v.name, 'foes', v.foes) order by v.name), '[]') from dnd.saved v where v.campaign_id = g.id)) else '{}' end
+    || case when dm then jsonb_build_object('map', jsonb_build_object('on', g.map_hash is not null, 'seen', g.map_seen), 'loot', g.loot, 'packs', g.packs, 'saved', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'name', v.name, 'foes', v.foes) order by v.name), '[]') from dnd.saved v where v.campaign_id = g.id)) else '{}' end
     || case when dm and lib is distinct from g.lib_rev then jsonb_build_object('library', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'data', t.data, 'dm', t.dm) order by t.data->>'name'), '[]') from dnd.item t where t.campaign_id = g.id)) else '{}' end;
 end $$;
 
@@ -141,7 +161,7 @@ begin
   if length(a::text) > (case when dm then 400000 else 60000 end) then raise exception 'That is too much to save at once.'; end if;
   -- One change at a time per campaign, so two taps can never spend the same coin or sell the same sword.
   select * into g from dnd.campaign where id = coalesce(g.id, me.campaign_id) for update;
-  if not dm and act not in ('hp', 'temp', 'conditions', 'used', 'deaths', 'rest', 'money', 'pay', 'buy', 'give', 'drop', 'item', 'wear', 'add', 'stats', 'sheet', 'init', 'endturn', 'roll') then
+  if not dm and act not in ('hp', 'temp', 'conditions', 'used', 'deaths', 'rest', 'money', 'pay', 'buy', 'give', 'drop', 'item', 'wear', 'add', 'stats', 'sheet', 'init', 'endturn', 'roll', 'strike') then
     raise exception 'Only the DM can do that.'; end if;
   if not dm and not g.self_serve and (act = 'add' or (act = 'money' and (a->>'by')::bigint > 0)) then raise exception 'Your DM hands out gold and items. Ask them to add it.'; end if;
   pid := case when dm then (a->>'player')::uuid else me.id end;
@@ -211,6 +231,13 @@ begin
   when 'rest' then -- the app works out which uses come back, and sends what is still spent
     update dnd.player set used = coalesce(a->'used', '{}'), hp = case when (a->>'long')::boolean then max_hp else hp end, temp = case when (a->>'long')::boolean then 0 else temp end,
       deaths = '{"ok":0,"bad":0}' where id = pid;
+    if a ? 'attune' and not coalesce((a->>'long')::boolean, false) then -- one item can be attuned during a short rest
+      select * into i from dnd.inv where id = (a->>'attune')::uuid and campaign_id = g.id and player_id = pid and not attuned and data->>'att' = 'true';
+      if not found then raise exception 'That item has moved.'; end if;
+      if (select count(*) from dnd.inv where player_id = pid and attuned) >= 3 then raise exception 'Already attuned to three items. End one first.'; end if;
+      update dnd.inv set attuned = true where id = i.id;
+      insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'self', p.name || ' attuned to ' || (i.data->>'name') || '.');
+    end if;
     insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'self', p.name || case when (a->>'long')::boolean then ' finished a long rest.' else ' finished a short rest.' end);
 
   -- Money and things -------------------------------------------------------
@@ -244,6 +271,11 @@ begin
     if not found then raise exception 'That item has moved.'; end if; n := least(n, i.qty);
     if act = 'item' then
       if (a->>'attuned')::boolean and not i.attuned and (select count(*) from dnd.inv where player_id = i.player_id and attuned) >= 3 then raise exception 'Already attuned to three items. End one first.'; end if;
+      if not dm and (a->>'attuned')::boolean and not i.attuned then raise exception 'Attune to it during a short rest.'; end if;
+      if not dm and not (a->>'attuned')::boolean and i.attuned and exists (select 1 from dnd.item t where t.id = i.item_id and (t.dm->'curse'->>'stuck')::boolean) then -- a curse that holds on
+        perform dnd.reveal_curse(g.id, i.item_id); a := a - 'attuned';
+        insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, i.player_id, 'hp', 'Something will not let you let go of ' || (i.data->>'name') || '.');
+      end if;
       update dnd.inv set worn = coalesce((a->>'worn')::boolean, worn), attuned = coalesce((a->>'attuned')::boolean, attuned), note = left(coalesce(a->>'note', note), 600) where id = i.id;
     else
       if act = 'give' then
@@ -505,6 +537,79 @@ begin
     for q in select z.* from dnd.player z where z.campaign_id = g.id and z.id = any(order_ids) loop
       insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, 'hp', q.name || ' has ' || q.hp || ' of ' || q.max_hp || ' HP after the DM’s correction.');
     end loop;
+  when 'strike' then -- what a magic weapon does by itself after an attack: extra damage on a hit, and a curse that bites on a natural 1
+    select * into i from dnd.inv where id = (a->>'inv')::uuid and campaign_id = g.id and player_id = pid;
+    if found then select * into it from dnd.item where id = i.item_id and campaign_id = g.id; end if;
+    if it.id is not null and (i.attuned or coalesce(i.data->>'att', '') <> 'true') then
+      if (a->>'nat')::int = 1 then
+        x := it.dm->'curse'->'nat1';
+        if x is not null then
+          n := dnd.dice(x->>'dice');
+          if n > 0 then perform dnd.deal(g.id, pid, -n); end if;
+          if (x->>'unattune')::boolean then update dnd.inv set attuned = false where id = i.id; end if;
+          perform dnd.reveal_curse(g.id, it.id);
+          insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'hp', (i.data->>'name') || '’s curse: ' || p.name
+            || case when n > 0 then ' takes ' || n || ' ' || coalesce(x->>'type', '') || ' damage' else ' feels it bite' end || case when (x->>'unattune')::boolean then ' and is no longer attuned to it' else '' end || '.');
+        end if;
+      else
+        for tid in select v::uuid from jsonb_array_elements_text(coalesce(a->'targets', '[]')) v limit 10 loop
+          for x in select * from jsonb_array_elements(coalesce(it.dm->'fx'->'hit', it.data->'fx'->'hit', '[]')) loop
+            select * into f from dnd.foe z where z.id = tid and z.campaign_id = g.id and z.kind = 'monster';
+            exit when not found;
+            continue when x ? 'beat' and coalesce((a->>'total')::int, 0) - f.ac < (x->>'beat')::int;
+            if x ? 'save' then -- the monster's own save, rolled here
+              old := 1 + floor(random() * 20)::int + coalesce((f.data->'save'->>(x->'save'->>'ab'))::int,
+                floor(((f.data->'ab'->>(case x->'save'->>'ab' when 'str' then 0 when 'dex' then 1 when 'con' then 2 when 'int' then 3 when 'wis' then 4 else 5 end))::int - 10) / 2.0)::int, 0);
+              continue when old >= (x->'save'->>'dc')::int;
+            end if;
+            n := dnd.dice(x->>'dice'); continue when n <= 0;
+            x := jsonb_build_object('type', coalesce(x->>'type', ''), 'deal', dnd.deal(g.id, f.id, -n));
+            insert into dnd.log (campaign_id, player_id, kind, text, dm_only, data) values (g.id, pid, 'hp', f.name || ' took ' || n || ' ' || (x->>'type') || ' damage from ' || (i.data->>'name') || ' (HP ' || (x->'deal'->>'was') || ' → ' || (x->'deal'->>'hp') || ').', true,
+              jsonb_build_object('hit', (x->'deal') || jsonb_build_object('n', -n, 'from', pid, 'fight', g.fighting)));
+            insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'self', (i.data->>'name') || ' adds ' || n || ' ' || (x->>'type') || ' damage to ' || coalesce(nullif(f.alias, ''), f.name) || '.');
+          end loop;
+        end loop;
+      end if;
+    end if;
+  when 'curse' then -- the DM shows or hides a curse
+    select * into it from dnd.item where id = (a->>'item')::uuid and campaign_id = g.id and dm ? 'curse'; if not found then raise exception 'That item has no curse.'; end if;
+    if (a->>'on')::boolean then
+      perform dnd.reveal_curse(g.id, it.id);
+      insert into dnd.log (campaign_id, player_id, kind, text) select distinct g.id, player_id, 'loot', 'You learn that ' || (it.data->>'name') || ' is cursed.' from dnd.inv where item_id = it.id and player_id is not null;
+    else
+      update dnd.item set data = data - 'curse' where id = it.id returning * into it;
+      update dnd.inv set data = it.data where item_id = it.id; update dnd.stock set data = it.data where item_id = it.id;
+      update dnd.campaign set lib_rev = lib_rev + 1 where id = g.id;
+    end if;
+  when 'pack' then -- a bundle of loot the DM builds ahead of time
+    if coalesce(a->>'id', '') = '' or coalesce(a->>'name', '') = '' then raise exception 'Give the pack a name.'; end if;
+    if jsonb_typeof(a->'items') is distinct from 'array' or jsonb_array_length(a->'items') > 100 then raise exception 'That pack is too big.'; end if;
+    x := jsonb_build_object('id', left(a->>'id', 40), 'name', left(a->>'name', 60), 'cp', greatest(0, least(100000000, coalesce((a->>'cp')::bigint, 0))), 'items', a->'items');
+    update dnd.campaign set packs = case when exists (select 1 from jsonb_array_elements(packs) z where z->>'id' = x->>'id')
+      then (select jsonb_agg(case when z->>'id' = x->>'id' then x else z end order by o) from jsonb_array_elements(packs) with ordinality as t(z, o))
+      else packs || x end where id = g.id;
+  when 'delpack' then update dnd.campaign set packs = (select coalesce(jsonb_agg(z order by o), '[]') from jsonb_array_elements(packs) with ordinality as t(z, o) where z->>'id' <> a->>'id') where id = g.id;
+  when 'givepack' then -- to one player, or with nobody named: things to the party loot and coins split between everyone
+    select z into x from jsonb_array_elements(g.packs) z where z->>'id' = a->>'id'; if not found then raise exception 'That pack is gone.'; end if;
+    tid := (a->>'to')::uuid;
+    if tid is not null then select * into q from dnd.player where id = tid and campaign_id = g.id; if not found then raise exception 'That player is gone.'; end if; end if;
+    msg := '';
+    for it.id, it.data, n in select t.id, coalesce(t.data, z->'data'), greatest(1, least(999, coalesce((z->>'qty')::int, 1))) from jsonb_array_elements(x->'items') with ordinality as r(z, o) left join dnd.item t on t.id = (z->>'item')::uuid and t.campaign_id = g.id order by o loop
+      continue when coalesce(it.data->>'name', '') = '';
+      perform dnd.put(g.id, tid, it.id, it.data, n);
+      msg := concat_ws(', ', nullif(msg, ''), case when n > 1 then n || ' × ' else '' end || (it.data->>'name'));
+    end loop;
+    if msg <> '' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, tid, 'loot', coalesce(q.name, 'The party loot') || ' received ' || msg || '.'); end if;
+    cost := (x->>'cp')::bigint;
+    if cost > 0 then
+      select count(*) into old from dnd.player where campaign_id = g.id;
+      at_ := 0;
+      for q in select z.* from dnd.player z where z.campaign_id = g.id and (tid is null or z.id = tid) order by z.ord loop
+        n := case when tid is null then cost / old + case when at_ < cost % old then 1 else 0 end else cost end; at_ := at_ + 1;
+        update dnd.player set cp = cp + n where id = q.id;
+        insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, 'loot', q.name || ' received ' || dnd.coins(n) || '.');
+      end loop;
+    end if;
   when 'say' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'say', left(coalesce(a->>'text', ''), 400));
   else raise exception 'The app does not know how to do that.';
   end case;

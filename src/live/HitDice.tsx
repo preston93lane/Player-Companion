@@ -1,8 +1,9 @@
+import { AttunePick } from './Magic'
 import { useState } from 'react'
 import type { Character } from '../rules/character'
 import { D } from '../rules/data'
 import { abilities, mod, sign } from '../rules/engine'
-import type { Player } from './types'
+import type { Held, Player } from './types'
 
 /** How many Hit Dice this character has, how big they are and how many are still to spend. */
 export function hitDice(c: Character, used: Player['used']) {
@@ -13,7 +14,8 @@ export function hitDice(c: Character, used: Player['used']) {
 export const healed = (rolls: number[], con: number) => rolls.reduce((s, r) => s + Math.max(1, r + con), 0)
 
 /** A short rest: roll Hit Dice here one at a time, or type what your own dice came to. */
-export function ShortRest({ me, c, go }: { me: Player; c: Character; go: (dice: number, heal: number) => void }) {
+export function ShortRest({ me, c, bag, go }: { me: Player; c: Character; bag: Held[]; go: (dice: number, heal: number, attune: string) => void }) {
+  const [attune, setAttune] = useState('')
   const h = hitDice(c, me.used), [rolls, setRolls] = useState<number[]>([]), [own, setOwn] = useState(false), [n, setN] = useState(1), [total, setTotal] = useState('')
   const count = own ? (total ? n : 0) : rolls.length, sum = +total, ok = !own || !total || sum >= n && sum <= n * h.die
   const heal = !count || !ok ? 0 : own ? Math.max(count, sum + count * h.con) : healed(rolls, h.con), back = Math.min(heal, me.max_hp - me.hp)
@@ -31,6 +33,7 @@ export function ShortRest({ me, c, go }: { me: Player; c: Character; go: (dice: 
           {rolls.length > 0 && <div className="dice">{rolls.map((r, i) => <span key={i} className="die">{r}<small>d{h.die}</small></span>)}</div>}</>}
     </>}
     {heal > 0 && <p className="result" role="status"><b>+{back}</b><span>hit points, to {me.hp + back}{heal > back ? '. That fills you up.' : ''}</span></p>}
-    <button className="main wide" disabled={!ok} onClick={() => go(heal ? count : 0, heal)}>{heal ? `Rest and heal ${back}` : 'Rest without healing'}</button>
+    <AttunePick bag={bag} pick={attune} set={setAttune} />
+    <button className="main wide" disabled={!ok} onClick={() => go(heal ? count : 0, heal, attune)}>{heal ? `Rest and heal ${back}` : 'Rest without healing'}</button>
   </div>
 }

@@ -7,6 +7,7 @@ import { DmFight } from './DmFight'
 import { DmItems } from './DmItems'
 import { DmParty, sound } from './DmParty'
 import { DmShops } from './DmShops'
+import { DmPacks } from './DmPacks'
 import { DmBestiary, DmSpells } from './DmBrowse'
 import { DmHomebrew } from './DmHomebrew'
 import { DmLoot } from './DmLoot'
@@ -18,7 +19,7 @@ import type { Act, Item, LogData, State } from './types'
 import type { Sheet } from '../ui/bits'
 
 export type DmProps = { s: State; act: Act; show: (s: Sheet) => void; close: () => void; say: (text: string) => void; srd: Item[] | null; drafts: Drafts; go: (t: Tab) => void }
-const TABS = [['fight', 'Fight'], ['party', 'Party'], ['bags', 'Bags'], ['bestiary', 'Bestiary'], ['spells', 'Spells'], ['homebrew', 'Homebrew'], ['loot', 'Loot'], ['items', 'Items'], ['shops', 'Shops']] as const
+const TABS = [['fight', 'Fight'], ['party', 'Party'], ['bags', 'Bags'], ['bestiary', 'Bestiary'], ['spells', 'Spells'], ['homebrew', 'Homebrew'], ['loot', 'Loot'], ['items', 'Items'], ['shops', 'Shops'], ['packs', 'Packs']] as const
 type Tab = typeof TABS[number][0]
 export function DmApp({ table, leave }: { table: ReturnType<typeof useTable>; leave: () => void }) {
   const { state, act, note, say, away } = table, s = state!, sheet = useSheet(), srd = useLoad(srdItems)
@@ -47,7 +48,7 @@ export function DmApp({ table, leave }: { table: ReturnType<typeof useTable>; le
   return <div className="dm">
     <header className="dm-top"><h1>{s.campaign}</h1><nav aria-label="Main">{TABS.map(([id, n]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>{n}{id === 'items' && drafts.list.length ? ` (${drafts.list.length} new)` : ''}{id === 'fight' && s.fighting ? ` (round ${s.round})` : ''}</button>)}</nav>
       <p>{away ? 'Reconnecting…' : s.players.length ? `${here} of ${s.players.length} players here` : ''} <button className="link" onClick={() => sheet.show({ title: s.campaign, body: <><p>Your DM code opens this side on any computer. Keep it to yourself.</p><label className="field">Campaign name<input defaultValue={s.campaign} onBlur={e => e.target.value.trim() && e.target.value !== s.campaign && void act('rename', { name: e.target.value.trim() })} /></label><button className="quiet wide" onClick={() => sheet.show({ title: 'Replace your DM code?', body: <><p>Do this if anyone may have seen it. The old code stops working at once, on every computer. Player codes stay the same.</p><button className="main wide" onClick={() => void act('newdmcode')}>Make a new DM code</button></> })}>Replace my DM code</button><button className="quiet wide" onClick={() => sheet.show({ title: 'The 3D map', body: <MapLink s={s} act={act} close={sheet.close} /> })}>Connect the 3D map</button><button className="quiet wide" onClick={leave}>Sign out on this computer</button></> })}>Campaign</button></p></header>
-    <div className={'dm-body' + (tab === 'fight' ? '' : ' full') + (tab === 'bags' ? ' edge' : '')}><main><Guard key={tab} name="This screen">{tab === 'fight' ? <DmFight {...p} /> : tab === 'party' ? <DmParty {...p} /> : tab === 'bags' ? <DmBags {...p} /> : tab === 'items' ? <DmItems {...p} /> : tab === 'shops' ? <DmShops {...p} /> : tab === 'bestiary' ? <DmBestiary {...p} /> : tab === 'spells' ? <DmSpells {...p} /> : tab === 'homebrew' ? <DmHomebrew {...p} /> : <DmLoot {...p} />}</Guard></main>
+    <div className={'dm-body' + (tab === 'fight' ? '' : ' full') + (tab === 'bags' ? ' edge' : '')}><main><Guard key={tab} name="This screen">{tab === 'fight' ? <DmFight {...p} /> : tab === 'party' ? <DmParty {...p} /> : tab === 'bags' ? <DmBags {...p} /> : tab === 'items' ? <DmItems {...p} /> : tab === 'shops' ? <DmShops {...p} /> : tab === 'packs' ? <DmPacks {...p} /> : tab === 'bestiary' ? <DmBestiary {...p} /> : tab === 'spells' ? <DmSpells {...p} /> : tab === 'homebrew' ? <DmHomebrew {...p} /> : <DmLoot {...p} />}</Guard></main>
       {tab === 'fight' && <aside className="panel dm-log"><h2>What just happened</h2><div className="panel-body"><Say act={act} s={s} /><ol>{s.log.slice(0, 60).map(l => <li key={l.id} className={`k-${l.kind}${fresh.has(l.id) ? ' fresh' : ''}`}><span>{unmask(l.text, s.library)}{(l.data?.hit || l.data?.miss) && <button className="link fix" onClick={() => sheet.show({ title: 'Change what happened', body: <FixHit s={s} line={l} act={act} close={sheet.close} /> })}>Change</button>}{l.data?.recap && <button className="link fix" onClick={() => recap(l.data!.recap!)}>See the recap</button>}</span><time dateTime={l.at}>{new Date(l.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></li>)}</ol>{!s.log.length && <p className="help">Damage, purchases, rolls and handouts show up here as they happen.</p>}</div></aside>}</div>
     {sheet.pop}<Toast note={note} close={() => say(null)} />
   </div>
