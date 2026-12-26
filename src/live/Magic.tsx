@@ -4,6 +4,7 @@ import type { Character } from '../rules/character'
 import type { Aim } from './aim'
 import { attunable, drunk, coating, says, shows, usesKey, working } from './magic'
 import { Roller } from './Roller'
+import { toss } from './dice'
 import { Section } from './parts'
 import type { Act, Held, ItemAct, Player, Used } from './types'
 
@@ -14,7 +15,7 @@ export function MagicItems({ me, c, bag, act, show, close, use, aim, tell }: { m
   const spend = (h: Held) => Number(used[usesKey(h)] ?? 0)
   const run = (h: Held, a: ItemAct) => {
     const cost = a.cost ?? 1, pay = () => use({ [usesKey(h)]: spend(h) + cost }), lands = a.atk || a.dmg
-    if (!lands) { pay(); tell(`uses ${a.name} (${h.data.name}).`); if (a.hurt) void act('hp', { by: -roll(a.hurt) }); close(); return show({ title: a.name, body: <><p>{a.note ?? 'Done. Your DM has been told.'}</p><button className="main wide" onClick={close}>Done</button></> }) }
+    if (!lands) { pay(); tell(`uses ${a.name} (${h.data.name}).`); close(); const l = a.hurt ? roll(a.hurt) : []; return toss(l, () => { if (l.length) void act('hp', { by: -l.reduce((s, x) => s + x.v, 0) }); show({ title: a.name, body: <><p>{a.note ?? 'Done. Your DM has been told.'}</p><button className="main wide" onClick={close}>Done</button></> }) }) }
     const aiming = aim?.(!!a.save, a.name); if (aiming && a.save) aiming.save = a.save
     show({ title: a.name, body: <Roller ask={{ title: a.name, aim: aiming, hit: a.atk ? (c ? casting(c)?.hit.value ?? 4 : 4) : undefined, dc: a.save ? `${a.save.ab.toUpperCase()} save, DC ${a.save.dc}` : undefined, dmg: a.dmg, note: a.note, extras: [] }} tell={tell} done={() => { pay(); close() }} /> })
   }
@@ -30,7 +31,7 @@ export function MagicItems({ me, c, bag, act, show, close, use, aim, tell }: { m
         {(f?.drink || f?.coat) && <div className="filters"><button className="filter" onClick={() => drink(h)}>{f.coat ? 'Coat your weapon' : 'Drink one'}</button></div>}</div> })}
   </Section>
 }
-const roll = (dice: string) => { const m = dice.match(/(\d*)d(\d+)/); return m ? Array.from({ length: +m[1] || 1 }, () => 1 + Math.floor(Math.random() * +m[2])).reduce((a, b) => a + b, 0) : +dice || 0 }
+const roll = (dice: string) => { const m = dice.match(/(\d*)d(\d+)/); return m ? Array.from({ length: +m[1] || 1 }, () => ({ of: +m[2], v: 1 + Math.floor(Math.random() * +m[2]) })) : +dice ? [{ of: 1, v: +dice }] : [] }   // a flat number is a die with one side, which is never drawn
 
 /** A short rest is when something new gets attuned, one at a time. */
 export function AttunePick({ bag, pick, set }: { bag: Held[]; pick: string; set: (id: string) => void }) {
