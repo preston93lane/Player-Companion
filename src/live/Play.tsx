@@ -20,6 +20,7 @@ import { Bar, Conditions, Pips, Section, Star, condName, useMinimized } from './
 import { Paper } from './Paper'
 import { readDice, Roller, type Extra, type Rolled } from './Roller'
 import { Menu, SLOT, type Slot } from './Menu'
+import { toss } from './dice'
 import { attacked, attacksLeft, attacksPer, dashes, did, lasting, spent, unready } from './turn'
 import type { Act, Counter, Held, Player, State, Turn, Used } from './types'
 
@@ -79,7 +80,7 @@ function Fight({ s, me, c, bag, act, show, close, foe, mine, turn, move, pick, p
   const wait = i < 0 ? 0 : (mineAt - i + order.length) % order.length
   const todo = [!turn.action && 'action', pending, !turn.bonus && 'bonus action', left > 0 && `${left} ft of movement`].filter(Boolean)
   if (foe.init === null) return <Section title="Roll initiative" className="now"><p>Roll a d20. The app adds your {sign(me.init_bonus ?? 0)}.{itemVs(bag, me.used, 'init').map(x => ` Advantage from ${x}: roll twice, keep the higher.`)}</p><form className="throw" onSubmit={e => { e.preventDefault(); if (+t) void act('init', { total: +t + (me.init_bonus ?? 0) }) }}>
-    <button type="button" className="main" onClick={() => { const die = () => { const v = 1 + Math.floor(Math.random() * 20); return v === 1 && lucky(c) ? 1 + Math.floor(Math.random() * 20) : v }, v = itemVs(bag, me.used, 'init').length ? Math.max(die(), die()) : die(); void act('init', { total: v + (me.init_bonus ?? 0) }) }}>Roll for me</button><label>or type your d20<input inputMode="numeric" placeholder="1–20" value={t} onChange={e => setT(e.target.value.replace(/\D/g, '').slice(0, 2) && String(Math.min(20, +e.target.value.replace(/\D/g, '').slice(0, 2))))} /></label>{+t > 0 && <button className="main">Use {+t + (me.init_bonus ?? 0)}</button>}</form></Section>
+    <button type="button" className="main" onClick={() => { const die = () => { const v = 1 + Math.floor(Math.random() * 20); return v === 1 && lucky(c) ? 1 + Math.floor(Math.random() * 20) : v }, l = itemVs(bag, me.used, 'init').length ? [die(), die()] : [die()], v = Math.max(...l); toss(l.map((x, i) => ({ of: 20, v: x, out: i !== l.indexOf(v) })), () => void act('init', { total: v + (me.init_bonus ?? 0) })) }}>Roll for me</button><label>or type your d20<input inputMode="numeric" placeholder="1–20" value={t} onChange={e => setT(e.target.value.replace(/\D/g, '').slice(0, 2) && String(Math.min(20, +e.target.value.replace(/\D/g, '').slice(0, 2))))} /></label>{+t > 0 && <button className="main">Use {+t + (me.init_bonus ?? 0)}</button>}</form></Section>
   const Tile = ({ k, n }: { k: Slot; n: string }) => <button className={'eco' + (turn[k] ? ' spent' : '')} aria-haspopup="dialog" aria-label={`${SLOT[k]}: ${turn[k] ? 'used' : 'not used yet'}. See your choices.`} onClick={() => pick(k)}><b>{n}</b><small>{turn[k] ? 'Used' : 'Choose'}</small></button>
   return <Section title={mine ? 'Your turn' : !s.turn ? 'Waiting to start' : wait === 1 ? 'You are next' : `${wait} turns until yours`} side={<span className="help">Round {s.round}</span>} className={mine ? 'now' : wait === 1 ? 'soon' : ''} keep={mine ? undefined : 'fight'}>
     <ol className="order">{s.foes.map(f => <li key={f.id} className={(f.id === s.turn ? 'on' : '') + (f.state === 'down' ? ' down' : '')} aria-current={f.id === s.turn ? 'true' : undefined}><b>{f.player_id === me.id ? 'You' : f.name}</b>{(f.state && f.state !== 'fresh' || f.conditions.length > 0) && <small>{[f.state !== 'fresh' && HEALTH[f.state ?? ''], ...f.conditions.map(condName)].filter(Boolean).join(', ')}</small>}</li>)}</ol>
@@ -282,7 +283,7 @@ function Fold({ title, why, open, flip, panel, keep, children }: { title: string
 /** Spend a die on one maneuver, and see what it rolled and what the enemy has to beat. */
 function UseManeuver({ c, id, left, go }: { c: Character; id: string; left: number; go: (text: string) => void }) {
   const m = MANEUVER.get(id)!, [got, setGot] = useState<number | 'own' | null>(null), free = !left && c.level >= 15, die = free ? 8 : superiority(c.level).die, dc = maneuverSave(c).value
-  const use = (own: boolean) => { const v = own ? 'own' as const : 1 + Math.floor(Math.random() * die); setGot(v); go(`uses ${m.name}${own ? '' : ` and rolls ${v} on the d${die}`}.${m.save ? ` ${abName(m.save)} save, DC ${dc}.` : ''}`) }
+  const use = (own: boolean) => { const v = own ? 'own' as const : 1 + Math.floor(Math.random() * die); toss(v === 'own' ? [] : [{ of: die, v }], () => { setGot(v); go(`uses ${m.name}${own ? '' : ` and rolls ${v} on the d${die}`}.${m.save ? ` ${abName(m.save)} save, DC ${dc}.` : ''}`) }) }
   return <>{got === null ? left || free ? <div className="stack"><button className="main" onClick={() => use(false)}>Use it and roll the d{die} ({free ? 'free' : `${left} left`})</button><button className="quiet" onClick={() => use(true)}>Use it, I’ll roll my own d{die}</button></div> : <p className="reason">No superiority dice left. They come back after a short or long rest.</p>
     : <p className="cast" role="status">{got === 'own' ? `Used. Roll your d${die}.` : <>You rolled <b>{got}</b> on the d{die}.</>}</p>}
     {m.save && <ManeuverSave c={c} />}<Rules text={m.text} /></>
@@ -304,7 +305,7 @@ function Own({ own, set }: { own: Counter[]; set: (o: Counter[]) => void }) {
 /** What is still spent after a rest. */
 export function afterRest(used: Used, c: Character | null, long: boolean): Used {
   // Heroic Inspiration stays until it is spent, and a human wakes up with it.
-  const dies = Object.fromEntries(Object.entries(used).filter(([k]) => k.startsWith('swap:')))   // a changed die waits for the next attack, rest or no rest
+  const dies = Object.fromEntries(Object.entries(used).filter(([k]) => k === 'dice' || k.startsWith('swap:')))   // how their dice look is theirs for good, and a changed die waits for the next attack, rest or no rest
   if (long) return { ...dies, ...(used.own ? { own: used.own.map(o => ({ ...o, u: 0 })) } : {}), ...(used.insp || c?.species === 'human' ? { insp: true } : {}) }
   const out: Used = { ...used }; delete out.turn
   delete out.vex

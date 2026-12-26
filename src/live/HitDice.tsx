@@ -1,5 +1,6 @@
 import { AttunePick } from './Magic'
 import { useState } from 'react'
+import { toss } from './dice'
 import type { Character } from '../rules/character'
 import { D } from '../rules/data'
 import { abilities, mod, sign } from '../rules/engine'
@@ -29,7 +30,7 @@ export function ShortRest({ me, c, bag, go }: { me: Player; c: Character; bag: H
       {own ? <><div className="count"><span>How many d{h.die}?</span><button aria-label="One die fewer" disabled={n <= 1} onClick={() => setN(n - 1)}>−</button><output>{n}</output><button aria-label="One die more" disabled={n >= h.left} onClick={() => setN(n + 1)}>+</button></div>
         <label className="field">What did {n === 1 ? 'it' : 'they'} add up to, before Constitution?<input inputMode="numeric" value={total} placeholder={`${n} to ${n * h.die}`} onChange={e => setTotal(e.target.value.replace(/\D/g, '').slice(0, 3))} /></label>
         {!ok && <p className="reason">{n}d{h.die} comes to between {n} and {n * h.die}.</p>}</>
-        : <><button className="quiet wide" disabled={rolls.length >= h.left || me.hp + heal >= me.max_hp} onClick={() => setRolls([...rolls, 1 + Math.floor(Math.random() * h.die)])}>{rolls.length ? 'Roll another' : 'Roll a'} d{h.die}</button>
+        : <><button className="quiet wide" disabled={rolls.length >= h.left || me.hp + heal >= me.max_hp} onClick={() => { const v = 1 + Math.floor(Math.random() * h.die); toss([{ of: h.die, v }], () => setRolls([...rolls, v])) }}>{rolls.length ? 'Roll another' : 'Roll a'} d{h.die}</button>
           {rolls.length > 0 && <div className="dice">{rolls.map((r, i) => <span key={i} className="die">{r}<small>d{h.die}</small></span>)}</div>}</>}
     </>}
     {heal > 0 && <p className="result" role="status"><b>+{back}</b><span>hit points, to {me.hp + back}{heal > back ? '. That fills you up.' : ''}</span></p>}

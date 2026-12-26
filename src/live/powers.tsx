@@ -1,9 +1,12 @@
+import { condsIn } from './moves'
+import { condName } from './parts'
 import { itemVs, usesKey, working } from './magic'
 import { useState } from 'react'
 import type { Character } from '../rules/character'
 import { abilities, features, mod, resources, slots } from '../rules/engine'
 import { boons, boost, spendBoons } from './boons'
 import { checks } from './checks'
+import { toss } from './dice'
 import { Roller } from './Roller'
 import type { Held, Act, Player, Used } from './types'
 
@@ -37,7 +40,7 @@ export function Mantle({ c, me, players, left, go }: { c: Character; me: Player;
   if (!left) return <p className="reason">No Bardic Inspiration left.</p>
   return <><h3>Who gets it? <small>up to {most}</small></h3>
     <div className="filters targets">{players.filter(p => p.id !== me.id).map(p => <button key={p.id} className="filter ally" aria-pressed={to.includes(p.id)} disabled={!to.includes(p.id) && to.length >= most} onClick={() => setTo(to.includes(p.id) ? to.filter(x => x !== p.id) : [...to, p.id])}>{p.name}</button>)}</div>
-    <div className="throw"><button className="main" onClick={() => setN(String(1 + Math.floor(Math.random() * die)))}>Roll the d{die}</button><label>or type your d{die}<input inputMode="numeric" value={n} placeholder={`1–${die}`} onChange={e => setN(e.target.value.replace(/\D/g, '').slice(0, 2))} /></label></div>
+    <div className="throw"><button className="main" onClick={() => { const v = 1 + Math.floor(Math.random() * die); toss([{ of: die, v }], () => setN(String(v))) }}>Roll the d{die}</button><label>or type your d{die}<input inputMode="numeric" value={n} placeholder={`1–${die}`} onChange={e => setN(e.target.value.replace(/\D/g, '').slice(0, 2))} /></label></div>
     {ok && <p className="result" role="status"><b>{2 * +n}</b><span>temporary hit points for each of them</span></p>}
     <button className="main wide" disabled={!ok || !to.length} onClick={() => go(to, 2 * +n)}>Give it <small>Bonus action, one Bardic Inspiration ({left} left)</small></button></>
 }
@@ -75,12 +78,15 @@ export function SaveAsk({ bag, me, c, players, due, act }: { bag: Held[]; me: Pl
   const q = due[0], save = checks(c, me).find(x => x.id === 'save:' + q.ab)!, given = boons(me, players), b = boost(given, 'save', { conditions: me.conditions, turn: me.used?.turn, ability: q.ab })
   // Paralyzed, stunned and the like fail Strength and Dexterity saves whatever the die says.
   const helpless = (q.ab === 'str' || q.ab === 'dex') && ['paralyzed', 'petrified', 'stunned', 'unconscious'].some(x => me.conditions.includes(x))
-  const tell = (text: string) => void act('roll', { text })
-  return <><p><b>{save.title}, DC {q.dc}</b>{q.what ? ` against ${q.what}` : ''}.{q.by > 0 && ` Fail: ${q.by} damage. Save: ${q.half ? Math.floor(q.by / 2) : 'none'}.`}</p>
+  const tell = (text: string) => void act('roll', { text }), conds = condsIn(q.what), what = q.what.replace(/ ?\(fail: [^)]*\)$/, '') || 'it'
+  return <><p><b>{save.title}, DC {q.dc}</b>{q.what ? ` against ${what}` : ''}.{conds.length > 0 && ` Fail: ${conds.map(condName).join(', ')}.`}{q.by > 0 && ` Fail: ${q.by} damage. Save: ${q.half ? Math.floor(q.by / 2) : 'none'}.`}</p>
     <Roller ask={{ title: save.title, hit: save.hit, adv: Math.min(1, save.adv + +b.adv), note: [save.note, ...b.why].filter(Boolean).join(' '), extras: [], auto: b.auto, offer: b.offer, luck: lucky(c), versus: [...versus(c), ...itemVs(bag, me.used, 'save')] }} tell={tell} done={(used, r) => {
       const passed = !helpless && r.total !== undefined && r.total >= q.dc, take = passed ? q.half ? Math.floor(q.by / 2) : 0 : q.by
       void act('used', { set: { ...spendBoons(given, 'save', used), saves: due.length > 1 ? JSON.stringify(due.slice(1)) : null } })
-      if (q.by) tell(`${passed ? 'saves' : 'fails'}${take ? ` and takes ${take}` : ' and takes nothing'}.`); else tell(passed ? 'saves.' : 'fails the save.')
+      const falls = passed ? [] : conds, so = falls.length ? ` Now ${falls.map(condName).join(' and ')}.` : ''
+      // Before the damage: dropping to 0 hit points ends concentration, and a list sent afterwards would bring it back.
+      if (falls.some(k => !me.conditions.includes(k))) void act('conditions', { list: [...new Set([...me.conditions, ...falls])] })
+      if (q.by) tell(`${passed ? 'saves' : 'fails'}${take ? ` and takes ${take}` : ' and takes nothing'}.${so}`); else tell(passed ? 'saves.' : 'fails the save.' + so)
       if (take) void act('hp', { by: -take, from: q.from ?? null })
     }} /></>
 }

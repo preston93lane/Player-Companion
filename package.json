@@ -12,18 +12,21 @@
   },
   "dependencies": {
     "@fontsource/alegreya-sans": "^5.3.1",
+    "@fontsource/libre-baskerville": "^6.0.0",
     "@fontsource/marcellus": "^5.3.1",
     "@supabase/realtime-js": "^2.121.0",
     "jspdf": "^4.2.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
-    "@types/node": "^26.6.12",
     "@fontsource/atkinson-hyperlegible": "^5.3.1",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^6.4.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",

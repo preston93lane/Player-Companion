@@ -6,6 +6,7 @@ import { Builder } from '../ui/Builder'
 import { LevelUp } from '../ui/LevelUp'
 import { Choices, Stats, Vitals } from '../ui/SheetView'
 import { load, readBackup } from '../ui/store'
+import { YourDice } from './DicePick'
 import { Edit, Section } from './parts'
 import { SLOT } from './PcSheet'
 import { dressed, statsOf } from './Player'
@@ -41,6 +42,7 @@ export function Mine({ me, c: worn, bag, act, show, leave, campaign }: Props) {
       <div className="stack"><button className="main" onClick={() => keep({ draft: { ...blank(), name: me.name }, step: 'class' })}>Build it, step by step</button>{here.map(x => <button key={x.id} className="quiet" onClick={() => void sit(x)}>Use {x.name}, level {x.level} {className(x).toLowerCase()}, from this device</button>)}</div>
       <details><summary>I have a backup from another device</summary><label className="field">Paste it here<textarea rows={4} value={paste} onChange={e => { setPaste(e.target.value); setBad(false) }} /></label>{bad && <p className="reason">That is not a backup from this app. Copy the whole text, from the first bracket to the last.</p>}<button className="quiet wide" disabled={!paste.trim()} onClick={() => { try { void sit(readBackup(paste.trim())[0]) } catch { setBad(true) } }}>Use this backup</button></details></Section>
     <Section title="Or keep your paper sheet"><p className="help">Fill these in and your DM’s screen, your hit points, your bag and the shops all work.</p><Quick me={me} save={a => void act('stats', a)} /></Section>
+    <YourDice me={me} act={act} show={show} />
     <Leave campaign={campaign} leave={leave} /></>
   const props = { c, tab, setTab, set: save, show, home: () => undefined, levelUp: () => undefined, live: true }
   return <>
@@ -50,6 +52,7 @@ export function Mine({ me, c: worn, bag, act, show, leave, campaign }: Props) {
     {tab === 'stats' ? <div className="cols"><Stats {...props} remove={() => undefined} backup={() => undefined} /></div> : <Choices {...props} c={raw} back={raw.before ? () => save(JSON.parse(raw.before!)) : undefined}
       remove={() => { clearTimeout(timer.current); wait.current = null; setLocal(null); void act('sheet', { sheet: null }, { text: `${raw.name}’s sheet is off the table.`, act: 'sheet', a: { sheet: bare(raw) } }) }}
       backup={() => show({ title: 'Backup', body: <><p>Copy this text and keep it somewhere safe.</p><textarea readOnly rows={6} value={JSON.stringify([bare(raw)])} onFocus={e => e.target.select()} /></> })} />}
+    <YourDice me={me} act={act} show={show} />
     <Leave campaign={campaign} leave={leave} /></>
 }
 export function Quick({ me, save }: { me: Player; save: (a: object) => void }) {
