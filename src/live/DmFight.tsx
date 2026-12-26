@@ -9,6 +9,8 @@ import { bigList, crText, homebrew, rollHp } from './monsters'
 import { CONDITIONS, Edit, Star, condName, useLoad } from './parts'
 import { PcSheet, Traits, slotSum } from './PcSheet'
 import { dressed } from './Player'
+import { dmDice, saveDmDice, toss } from './dice'
+import { diceSheet } from './DicePick'
 import { LairSheet, MonsterSheet, OffTurn } from './DmTurn'
 import { readMoves } from './moves'
 import { guardOf, sameGuard } from './harm'
@@ -34,9 +36,11 @@ export function DmFight(p: DmProps) {
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof Element && e.target.closest('input,textarea,select,button,dialog,summary')) return; if (e.key === 'n') void act('next'); if (e.key === 'b') void act('back') }; addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [act])
   // A creature's turn starting brings back its action and Reaction, and rolls for anything that recharges.
   const now = s.foes.find(f => f.id === s.turn), sheet = now && block(now)
-  useEffect(() => { if (!now || now.kind === 'player') return; const next = startTurn(spentOf(now.id), s.round, sheet ? readMoves(sheet, [...sheet.traits ?? [], ...sheet.actions ?? [], ...sheet.bonus ?? [], ...sheet.reactions ?? []]) : []); if (next !== spentOf(now.id)) setSpent(now.id, () => next) }, [now?.id, s.round, !!sheet])   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!now || now.kind === 'player') return; const next = startTurn(spentOf(now.id), s.round, sheet ? readMoves(sheet, [...sheet.traits ?? [], ...sheet.actions ?? [], ...sheet.bonus ?? [], ...sheet.reactions ?? []]) : []); if (next === spentOf(now.id)) return; setSpent(now.id, () => next); toss(Object.values(next.back).map(v => ({ of: 6, v })), () => undefined) }, [now?.id, s.round, !!sheet])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!s.turn) for (const f of s.foes) if (spentOf(f.id).round !== undefined) setSpent(f.id, endFight) }, [s.turn, s.foes])
-  const hp = () => { const list = s.foes.filter(f => f.kind === 'monster' && block(f)?.hd).map(f => ({ id: f.id, hp: rollHp(block(f)!.hd, 0) })).filter(x => x.hp); if (!list.length) return say('No hit dice found.'); void act('foehp', { list }).then(ok => ok && say(`Rolled HP for ${list.length}.`)) }
+  const hp = () => { const dice: { of: number; v: number }[] = [], list = s.foes.filter(f => f.kind === 'monster' && block(f)?.hd).map(f => ({ id: f.id, hp: rollHp(block(f)!.hd, 0, dice) })).filter(x => x.hp); if (!list.length) return say('No hit dice found.'); toss(dice, () => void act('foehp', { list }).then(ok => ok && say(`Rolled HP for ${list.length}.`))) }
+  // The table rolls initiative itself, so these dice show what it rolled.
+  const [inits, setInits] = useState(0); useEffect(() => { if (inits) toss(s.foes.flatMap(f => f.kind === 'monster' && f.roll ? [{ of: 20, v: f.roll }] : []), () => undefined) }, [inits])   // eslint-disable-line react-hooks/exhaustive-deps
   const copy = () => { const t = `## Combat Encounter (Round ${s.round})\n\n| Init | Name | HP | AC | Notes |\n| :--- | :--- | :--- | :--- | :--- |\n` + s.foes.map(f => { const x = who(s, f); return `| ${f.init ?? 0} | ${f.name} | ${f.kind === 'lair' ? '-' : `${x?.hp ?? f.hp}/${x?.max_hp ?? f.max_hp}`} | ${f.kind === 'lair' ? '-' : x?.ac ?? f.ac} | ${(f.notes ?? '').replace(/\n/g, ' ')} |\n` }).join(''); navigator.clipboard.writeText(t).then(() => say('Encounter copied.'), () => show({ title: 'Copy this text', body: <textarea readOnly rows={10} value={t} onFocus={e => e.target.select()} /> })) }
   const player = () => ask(p, 'New player', [{ k: 'name', label: 'Name' }, { k: 'ac', label: 'AC', type: 'number', value: 14 }, { k: 'hp', label: 'Max HP', type: 'number', value: 20 }, { k: 'ib', label: 'Initiative bonus', type: 'number', value: 0 }, ...['str', 'dex', 'con', 'int', 'wis', 'cha'].map(k => ({ k, label: k.toUpperCase(), type: 'number' as const, value: 10 })), { k: 'pp', label: 'Passive Perception', type: 'number', value: 10 }, { k: 'pi', label: 'Passive Insight', type: 'number', value: 10 }, { k: 'pv', label: 'Passive Investigation', type: 'number', value: 10 }, { k: 'sdc', label: 'Spell save DC (blank if none)', type: 'number' }], 'Add player', d => {
     if (!d.name.trim()) return; const sc = Object.fromEntries(['str', 'dex', 'con', 'int', 'wis', 'cha'].map(k => [k, int(d[k], 10)]))
@@ -64,7 +68,7 @@ export function DmFight(p: DmProps) {
   const waiting = s.fighting ? s.foes.filter(f => f.kind === 'player' && f.init === null) : []
   return <>
     <div className="dm-bar track"><span className="round">Round <b>{s.round}</b></span><button title="Back to round 1, no active turn" onClick={() => void act('resetround')}>↺ Reset round</button>
-      <button className="main" onClick={() => s.foes.length && void act('next')}>⏭ Next turn</button><button title="Rolls for the monsters. Players are asked on their phones." onClick={() => void act('rollinit', { all: true })}>🎲 Init</button><button title="Rolls each monster’s hit dice" onClick={hp}>🎲 HP</button><button onClick={() => s.foes.length && void act('sort')}>⬇ Sort</button><button onClick={copy}>📋 Export</button>
+      <button className="main" onClick={() => s.foes.length && void act('next')}>⏭ Next turn</button><button title="Rolls for the monsters. Players are asked on their phones." onClick={() => void act('rollinit', { all: true }).then(ok => ok && setInits(n => n + 1))}>🎲 Init</button><button title="Rolls each monster’s hit dice" onClick={hp}>🎲 HP</button><button onClick={() => s.foes.length && void act('sort')}>⬇ Sort</button><button onClick={copy}>📋 Export</button><button title="How your dice look, and whether they’re thrown on screen" onClick={() => show(diceSheet(dmDice(), saveDmDice))}>🎲 Your dice</button>
       <Picker list={mon.list} busy={mon.busy} add={m => void act('foes', { list: [pack(m)] })} say={say} />
       <button title="One saving throw for many at once" onClick={() => groupSave()}>🛡 Group save</button>
       <button onClick={player}>+ Player</button><button onClick={party}>+ Party</button><button onClick={custom}>+ Custom</button><button onClick={() => void act('foes', { list: [{ name: 'Lair Action', kind: 'lair', init: 20 }] })}>+ Lair</button>

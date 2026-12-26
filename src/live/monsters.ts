@@ -27,4 +27,4 @@ let big: Promise<Monster[]> | undefined
 export const bigList = () => big ??= kept().catch(() => undefined).then(k => { if (!k?.list.length) return download(); if (Date.now() - k.at > 6048e5) void download().catch(() => undefined); return k.list }).catch(e => { big = undefined; throw e })
 export const homebrew = (l: LibItem[]) => l.filter(i => i.dm.mon).map(i => ({ ...i.dm.mon!, id: 'own:' + i.id, src: 'Homebrew' }))
 export const crText = (n = 0) => n === .125 ? '1/8' : n === .25 ? '1/4' : n === .5 ? '1/2' : String(n)
-export function rollHp(hd = '', fallback = 1) { const m = hd.replace(/\s/g, '').match(/^(\d+)d(\d+)([+-]\d+)?$/); if (!m) return fallback; let t = +(m[3] ?? 0); for (let i = 0; i < +m[1]; i++) t += 1 + Math.floor(Math.random() * +m[2]); return Math.max(1, t) }
+export function rollHp(hd = '', fallback = 1, seen: { of: number; v: number }[] = []) { const m = hd.replace(/\s/g, '').match(/^(\d+)d(\d+)([+-]\d+)?$/); if (!m) return fallback; let t = +(m[3] ?? 0); for (let i = 0; i < +m[1]; i++) { const v = 1 + Math.floor(Math.random() * +m[2]); t += v; seen.push({ of: +m[2], v }) } return Math.max(1, t) }

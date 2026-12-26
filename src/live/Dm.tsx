@@ -13,6 +13,7 @@ import { DmHomebrew } from './DmHomebrew'
 import { DmLoot } from './DmLoot'
 import { FixHit, Recap } from './DmAfter'
 import { statsOf } from './Player'
+import { dmDice, setDice } from './dice'
 import { shieldAC } from './powers'
 import { useDrafts, type Drafts } from './scribe'
 import type { Act, Item, LogData, State } from './types'
@@ -29,6 +30,7 @@ export function DmApp({ table, leave }: { table: ReturnType<typeof useTable>; le
   useEffect(() => { if (s.newCode) sheet.show({ title: 'Your new DM code', body: <><p className="code small-code">{s.newCode}</p><p>Save it now. It is only shown this once. The old code has stopped working everywhere, and this computer is already using the new one.</p></> }) }, [s.newCode])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (s.mapKey) sheet.show({ title: 'Your map key', body: <MapKey code={s.mapKey} /> }) }, [s.mapKey])   // eslint-disable-line react-hooks/exhaustive-deps
   const p: DmProps = { s, act, show: sheet.show, close: sheet.close, say: text => say({ text }), srd, drafts, go }
+  useEffect(() => { setDice(dmDice()); return () => setDice(null) }, [])
   // Things players do that the DM would otherwise miss while looking at another screen.
   const heard = useRef(s.log[0]?.id ?? 0)
   useEffect(() => { const fresh = s.log.filter(l => l.id > heard.current && (l.kind === 'roll' || l.kind === 'self' || l.kind === 'shop') && l.player); heard.current = Math.max(heard.current, s.log[0]?.id ?? 0); if (fresh.length) setNew(new Set(fresh.map(l => l.id))) }, [s.log])
