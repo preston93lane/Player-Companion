@@ -1,3 +1,4 @@
+import { swapped } from './magic'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pop } from '../ui/bits'
 import type { Character } from '../rules/character'
@@ -19,7 +20,7 @@ export const statsOf = (c: Character, plusAC = 0) => ({ name: c.name, line: `Lev
 export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>; leave: () => void }) {
   const { state, act, note, say, away } = table, s = state!, me = s.players.find(p => p.id === s.me)!, bag = useMemo(() => s.inv.filter(i => i.player === me.id), [s.inv, me.id])
   const [tab, setTab] = useState('play'), sheet = useSheet(), [bagTab, setBagTab] = useState('mine')
-  const c = useMemo(() => me.sheet ? dressed(me.sheet, bag) : null, [me.sheet, bag])
+  const c = useMemo(() => me.sheet ? dressed(me.sheet, swapped(bag, me.used)) : null, [me.sheet, bag, me.used])
   // The DM's screen shows numbers the sheet works out, so send them whenever they move.
   const plus = shieldAC(me.used, s.fighting), now = c && JSON.stringify(statsOf(c, plus)), sent = useRef('')
   useEffect(() => { if (!now || sent.current === now) return; const t = JSON.parse(now); if ((Object.keys(t) as (keyof Player)[]).some(k => me[k] !== t[k])) { sent.current = now; void act('stats', t) } }, [now, me, act])

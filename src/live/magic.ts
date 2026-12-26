@@ -13,6 +13,14 @@ export const drunk = (used: Used | undefined): Drunk[] => read<Drunk[]>(used?.dr
 export const coating = (used: Used | undefined) => read<{ name: string; dice: string; type: string; lasts?: boolean } | null>(used?.coat, null)
 function read<T>(v: unknown, or: T): T { try { return typeof v === 'string' ? JSON.parse(v) : or } catch { return or } }
 export const usesKey = (h: Held) => `item:${h.id}:${h.data.fx?.uses?.rest ?? 'long'}`
+export const swapKey = (h: Held) => `swap:${h.id}`
+/** The bag as it stands now: a weapon whose die has changed carries its other one. */
+export const swapped = (bag: Held[], used: Used | undefined) => bag.map(h => h.data.swap && used?.[swapKey(h)] ? { ...h, data: { ...h.data, dice: h.data.swap.dice } } : h)
+/** Whether the other die is in force after this attack. */
+export function swapAfter(on: NonNullable<Item['swap']>['on'], now: boolean, landed: boolean, nat: number | undefined): boolean {
+  if (on === 'hitmiss') return landed
+  return on === 'attack' || (on === 'hit' && landed) || (on === 'miss' && !landed) || (on === 'nat1' && nat === 1) || (on === 'nat20' && nat === 20) ? !now : now
+}
 export const attunable = (bag: Held[]) => bag.filter(h => h.data.att && !h.attuned)
 /** Whether there is anything for the Play screen to show about this item. */
 export const shows = (i: Item) => !!(i.fx || i.curse)

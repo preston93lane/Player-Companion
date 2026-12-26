@@ -6,6 +6,8 @@ export type Item = {
   base?: string                    // the SRD weapon or armor it counts as
   bonus?: number                   // to attack and damage, or to AC for armor and shields
   ac?: number; saves?: number; bare?: boolean   // worn magic such as a Ring of Protection; bare means only without armor or a shield
+  dice?: string                    // a weapon's own damage dice, when not the usual ones for its base
+  swap?: { dice: string; on: 'hit' | 'miss' | 'nat1' | 'nat20' | 'attack' | 'hitmiss' }   // a damage die that changes during play
   more?: string                    // extra dice on a hit, such as "2d6 fire"
   fx?: ItemFx                      // what it does by itself, when players know
   curse?: string                   // set once a curse has shown itself

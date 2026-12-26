@@ -14,7 +14,7 @@ import { boons, boost, spendBoons, startAt, BOON, type Boon, type BoonKind } fro
 import { CheckPad } from './Check'
 import { ArcaneRecovery, canRecover, Font, knows, lucky, MajestyBack, Mantle } from './powers'
 import { hitDice, ShortRest } from './HitDice'
-import { coating, itemVs } from './magic'
+import { coating, itemVs, swapAfter, swapKey } from './magic'
 import { MagicItems, PlainRest } from './Magic'
 import { Bar, Conditions, Pips, Section, Star, condName, useMinimized } from './parts'
 import { Paper } from './Paper'
@@ -147,6 +147,8 @@ function movesOf({ s, me, c, bag, act, show, close, use, tell, insp, given, now 
       const target = r.at.map(t => t.name).join(', '), hurt = r.landed && r.dealt !== 0
       if (a.hit && v && (!r.at.length || r.at.some(t => t.id === v.id))) set.vex = null
       if (a.mastery === 'Vex' && r.rolled && hurt) set.vex = `${fight ? s.round : 0}|${r.at[0]?.id ?? ''}|${target}`
+      const w = held(a)
+      if (w?.data.swap && (!w.data.att || w.attuned) && a.hit && r.rolled) { const was = !!now().used[swapKey(w)], is = swapAfter(w.data.swap.on, was, r.landed && r.nat !== 1, r.nat); if (is !== was) set[swapKey(w)] = is ? true : null }
       if (oil && !oil.lasts && r.landed && used.some(e => e.label === oil.name)) set.coat = null
       // The item's own effects, curse included, are worked out by the database, which knows the target's AC.
       const h = held(a); if (h && a.hit && r.rolled && (h.data.att || h.data.rarity || h.data.fx)) void act('strike', { inv: h.id, total: r.total, nat: r.nat, targets: r.landed ? r.at.map(t => t.id) : [] })
@@ -302,7 +304,8 @@ function Own({ own, set }: { own: Counter[]; set: (o: Counter[]) => void }) {
 /** What is still spent after a rest. */
 export function afterRest(used: Used, c: Character | null, long: boolean): Used {
   // Heroic Inspiration stays until it is spent, and a human wakes up with it.
-  if (long) return { ...(used.own ? { own: used.own.map(o => ({ ...o, u: 0 })) } : {}), ...(used.insp || c?.species === 'human' ? { insp: true } : {}) }
+  const dies = Object.fromEntries(Object.entries(used).filter(([k]) => k.startsWith('swap:')))   // a changed die waits for the next attack, rest or no rest
+  if (long) return { ...dies, ...(used.own ? { own: used.own.map(o => ({ ...o, u: 0 })) } : {}), ...(used.insp || c?.species === 'human' ? { insp: true } : {}) }
   const out: Used = { ...used }; delete out.turn
   delete out.vex
   delete out.conc; delete out.majesty; delete out.saves; delete out.coat; delete out.drunk

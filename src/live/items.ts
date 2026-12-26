@@ -48,7 +48,7 @@ export function equipped(bag: Held[]) {
   const on = bag.filter(h => h.worn), covered = on.some(h => isArmor(h.data) || isShield(h.data))
   const adds = (i: Item) => i.ac ?? (i.kind === 'armor' && !i.base ? i.bonus : undefined)          // a helmet has no armor underneath, so its bonus is all it gives
   return on.filter(h => h.data.base || awake(h)).filter(h => h.data.base || adds(h.data) || h.data.saves).map(h => ({
-    ...(h.data.base ? { id: h.data.base } : {}), name: h.data.name, ...(awake(h) ? { ...(h.data.bonus ? { bonus: h.data.bonus } : {}), ...(adds(h.data) && !(h.data.bare && covered) ? { ac: adds(h.data) } : {}), ...(h.data.saves ? { saves: h.data.saves } : {}) } : {}),
+    ...(h.data.base ? { id: h.data.base } : {}), name: h.data.name, ...(h.data.dice && awake(h) ? { dice: h.data.dice } : {}), ...(awake(h) ? { ...(h.data.bonus ? { bonus: h.data.bonus } : {}), ...(adds(h.data) && !(h.data.bare && covered) ? { ac: adds(h.data) } : {}), ...(h.data.saves ? { saves: h.data.saves } : {}) } : {}),
   }))
 }
 /** What has to come off when this goes on: other armor for armor, and whatever fills the hands it needs. */

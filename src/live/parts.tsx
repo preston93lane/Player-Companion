@@ -49,7 +49,7 @@ export function Money({ label, go, verb }: { label: string; verb: string; go: (c
 /** "Longsword, +1, rare" and what it does in a fight, without opening anything. */
 export function itemLine(i: Item) {
   const w = WEAPON.get(i.base ?? ''), a = ARMOR.get(i.base ?? '')
-  return [w ? `${w.dice}${i.bonus ? ` + ${i.bonus}` : ''} ${w.type.toLowerCase()}` : a ? (a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)} AC` : `AC ${a.base + (i.bonus ?? 0)}, ${a.kind}`) : i.kind === 'armor' && i.bonus ? `+${i.bonus} AC` : KIND_ONE[i.kind] ?? i.kind, i.rarity && i.rarity !== 'mundane' ? i.rarity : '', i.att ? 'attunement' : ''].filter(Boolean).join(', ')
+  return [w ? `${i.dice ?? w.dice}${i.bonus ? ` + ${i.bonus}` : ''} ${w.type.toLowerCase()}` : a ? (a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)} AC` : `AC ${a.base + (i.bonus ?? 0)}, ${a.kind}`) : i.kind === 'armor' && i.bonus ? `+${i.bonus} AC` : KIND_ONE[i.kind] ?? i.kind, i.rarity && i.rarity !== 'mundane' ? i.rarity : '', i.att ? 'attunement' : ''].filter(Boolean).join(', ')
 }
 /** The color of an item's rarity, as a class. */
 export const tint = (i: Item) => ' r-' + (i.rarity ?? 'common').replace(' ', '-')
@@ -57,14 +57,14 @@ export const tint = (i: Item) => ' r-' + (i.rarity ?? 'common').replace(' ', '-'
 export const snug = (name: string) => { const n = Math.max(...name.split(/[\s-]+/).map(w => w.length)); return n > 10 ? ' snugger' : n > 8 ? ' snug' : '' }
 /** The few facts that tell one item from another, as small tags. The first ones matter in a fight. */
 export function ItemChips({ i, more = [] }: { i: Item; more?: (string | false | null | undefined)[] }) {
-  const w = WEAPON.get(i.base ?? ''), a = ARMOR.get(i.base ?? ''), strong = [w && `${w.dice}${i.bonus ? ` + ${i.bonus}` : ''} ${w.type.toLowerCase()}`, a && (a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)} AC` : `AC ${a.base + (i.bonus ?? 0)}`), i.more && `+${i.more}`, (i.ac || (i.kind === 'armor' && !a && i.bonus)) && `+${i.ac || i.bonus} AC`, i.saves && `+${i.saves} saves`].filter(Boolean)
+  const w = WEAPON.get(i.base ?? ''), a = ARMOR.get(i.base ?? ''), strong = [w && `${i.dice ?? w.dice}${i.bonus ? ` + ${i.bonus}` : ''} ${w.type.toLowerCase()}`, a && (a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)} AC` : `AC ${a.base + (i.bonus ?? 0)}`), i.more && `+${i.more}`, (i.ac || (i.kind === 'armor' && !a && i.bonus)) && `+${i.ac || i.bonus} AC`, i.saves && `+${i.saves} saves`].filter(Boolean)
   const plain = [a && a.kind !== 'shield' ? `${a.kind[0].toUpperCase()}${a.kind.slice(1)} armor` : KIND_ONE[i.kind] ?? i.kind, i.rarity && i.rarity !== 'mundane' && i.rarity[0].toUpperCase() + i.rarity.slice(1), i.att && 'Attunement'].filter(Boolean)
   return <span className="chips">{strong.map(x => <span key={x as string} className="strong">{x}</span>)}{plain.map(x => <span key={x as string}>{x}</span>)}{more.map(x => x && <span key={x} className="good">{x}</span>)}</span>
 }
 export function ItemFacts({ i }: { i: Item }) {
   const w = WEAPON.get(i.base ?? ''), a = ARMOR.get(i.base ?? ''), plus = i.bonus ? ` + ${i.bonus}` : ''
   return <div className="facts-block"><ItemChips i={i} />
-    <div className="callouts">{w && <Callout value={w.dice + plus} name={`${w.type} damage`} help={[w.two && `${w.two}${plus} in two hands.`, 'Your ability modifier is added on top.', i.bonus && `Also adds ${i.bonus} to hit.`].filter(Boolean).join(' ')} />}
+    <div className="callouts">{w && <Callout value={(i.dice ?? w.dice) + plus} name={`${w.type} damage`} help={[w.two && `${w.two}${plus} in two hands.`, 'Your ability modifier is added on top.', i.bonus && `Also adds ${i.bonus} to hit.`].filter(Boolean).join(' ')} />}
       {a && <Callout value={a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)}` : a.base + (i.bonus ?? 0)} name="Armor Class" help={[a.kind === 'shield' ? 'Added while you hold it.' : a.kind === 'light' ? 'Plus your Dexterity.' : a.kind === 'medium' ? 'Plus your Dexterity, 2 at most.' : 'Dexterity adds nothing.', a.str && `Needs Strength ${a.str}.`].filter(Boolean).join(' ')} />}</div>
     {w && <dl className="spell-facts">{w.props.length > 0 && <div><dt>Properties</dt><dd>{w.props.map(p => p.replace(/-/g, ' ')).join(', ').replace(/^./, c => c.toUpperCase())}</dd></div>}{w.range !== '5' && <div><dt>Range</dt><dd>{w.range} feet</dd></div>}{!!i.wt && <div><dt>Weight</dt><dd>{i.wt} lb</dd></div>}<div><dt>Mastery</dt><dd>{w.mastery}<small>{MASTERY_LINE[w.mastery] ?? D.masteries[w.mastery]}</small></dd></div></dl>}
     {i.text && <Rules text={i.text} />}{i.curse && <p className="reason"><b>Cursed.</b> {i.curse}</p>}{i.fx && says(i.fx).map(t => <p key={t} className="help">{t}</p>)}{i.revealed && <div className="reveal"><b>What you have learned</b><Rules text={i.revealed} /></div>}</div>
