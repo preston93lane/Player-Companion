@@ -163,6 +163,9 @@ body:has(.ghost) .live-toast { opacity: .2; pointer-events: none }
 .effects .check input { width: 22px; height: 22px; min-height: 0; flex: none; margin: 0 }
 .dicebox > span { display: block; margin-bottom: 2px } .dicebox > div { display: flex; gap: 6px } .dicebox input { width: 4.5em; min-width: 0 } .dicebox select { width: 6em }
 .itemform .swaps { display: flex; flex-direction: row; align-items: center; gap: 10px } .itemform .swaps input { width: 22px; height: 22px; min-height: 0; flex: none; margin: 0 }
+
+/* Backups */
+.file.center { justify-content: center }
 /* The 3D dice. A throw covers the screen for a moment, above an open pop-up too, and a tap skips it. */
 .dice-toss { position: fixed; inset: 0; z-index: 60; background: rgb(4 4 8 / .5); touch-action: none; cursor: pointer } .dice-toss canvas { display: block }
 .dice-show { display: block; width: 100%; height: 218px; border-radius: 6px; background: radial-gradient(circle at 50% 35%, #2a2833, var(--deep)) } .dice-row { display: block; width: 100%; height: 96px }

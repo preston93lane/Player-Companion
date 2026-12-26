@@ -1,12 +1,12 @@
 import { RealtimeClient } from '@supabase/realtime-js'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Act, LibItem, State } from './types'
+import type { Act, Backup, LibItem, State } from './types'
 
 // The publishable key is meant to be public. It opens nothing by itself: every call also needs a campaign code.
 const LIVE = import.meta.env.VITE_LOCAL ? { url: '', key: 'local' } : { url: 'https://jspnmcweqzzeliqiznxb.supabase.co', key: 'sb_publishable_cae3KiTtABkKza2cuLvF8A_6piOwHTT' }
 export class Refused extends Error { constructor(m: string, public code = false) { super(m) } }
-async function call(fn: string, body: object): Promise<State> {
-  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 12000)
+async function call<T = State>(fn: string, body: object, wait = 12000): Promise<T> {
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), wait)
   try {
     const r = await fetch(`${LIVE.url}/rest/v1/rpc/${fn}`, { method: 'POST', signal: stop.signal, headers: { 'Content-Type': 'application/json', apikey: LIVE.key }, body: JSON.stringify(body) })
     const j = await r.json().catch(() => null)
@@ -50,6 +50,12 @@ export function useTable(first: string) {
       return false
     }
   }, [code, take])
+  /** Backups, for the DM. A restore also brings the new state of the table with it. */
+  const vault = useCallback(async (a: object) => {
+    const r = await call<{ backups?: Backup[]; data?: unknown; safe?: string; state?: State }>('dnd_backup', { code, a, lib: lib.current.rev }, 45000)
+    if (r.state) take(r.state)
+    return r
+  }, [code, take])
   useEffect(() => { void pull() }, [pull])
   useEffect(() => {
     const beat = setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - last.current > (listening.current ? 40000 : 2500)) void pull() }, 1000)
@@ -66,5 +72,5 @@ export function useTable(first: string) {
     return () => { listening.current = false; void rt.disconnect() }
   }, [topic, pull])
   useEffect(() => { if (!note) return; const t = setTimeout(() => say(null), note.undo || note.bad ? 8000 : 5000); return () => clearTimeout(t) }, [note])
-  return { state, act, note, say, away, gone }
+  return { state, act, vault, note, say, away, gone }
 }
