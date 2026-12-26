@@ -9,7 +9,8 @@ export type Attack = Hurt & { hit: number }
 export type Save = Hurt & { ab: string; dc: number; half: boolean }
 /** at is the lowest d6 that brings it back at the start of the creature's turn. */
 export type Limit = { n: number; at?: number }
-export type Move = { name: string; title: string; text: string; atk?: Attack; save?: Save; dmg?: Hurt; limit?: Limit; cost: number }
+/** spell marks a real spell, which Magic Resistance helps against. */
+export type Move = { name: string; title: string; text: string; atk?: Attack; save?: Save; dmg?: Hurt; limit?: Limit; cost: number; spell?: boolean }
 
 const AB = 'str|dex|con|int|wis|cha', ABILITY = '(str(?:ength)?|dex(?:terity)?|con(?:stitution)?|int(?:elligence)?|wis(?:dom)?|cha(?:risma)?)'
 const TYPES = 'acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder'
@@ -68,10 +69,18 @@ export const readMoves = (m: Monster, l: Line[] = []): Move[] => l.map(readMove)
 /** Moves such as "makes one Rend attack" borrow the roll of the action they name. */
 export const borrowed = (m: Move, from: Move[]) => m.atk || m.save || m.dmg ? [] : from.filter(a => a !== m && (a.atk || a.save || a.dmg) && a.title.length > 2 && new RegExp(`\\b(?:makes?|uses?|using)\\b[^.]*\\b${a.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`, 'i').test(m.text))
 const COUNT: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 }
-/** How many attacks its Multiattack gives it, when it says a plain number. */
+/** How many attacks its Multiattack gives it, when it says a plain number. "One Bite attack and two Claw attacks" is three, and "two Claw attacks or two Bow attacks" is two. */
 export function attacksOf(m: Monster) {
   const t = m.actions?.find(a => /^multiattack/i.test(a[0]))?.[1]; if (!t) return 1
-  const n = plain(t).match(/\b(one|two|three|four|five|six|seven|eight)\b[^.]*?\battacks?\b|\battacks (twice|three times|four times)/i); return n ? COUNT[n[1]?.toLowerCase()] ?? ({ twice: 2, 'three times': 3, 'four times': 4 } as Record<string, number>)[n[2]?.toLowerCase()] : undefined
+  for (const s of plain(t).split(/(?<=\.)\s+/)) {
+    if (/\breplace\b|\binstead\b|\bas many\b/i.test(s)) continue
+    let sum = 0, best = 0, end = 0
+    for (const x of s.matchAll(/\b(one|two|three|four|five|six|seven|eight)\b(?:(?!\b(?:one|two|three|four|five|six|seven|eight)\b)[^.:;])*?\battacks?\b|\battacks (twice|three times|four times)/gi)) {
+      const n = COUNT[x[1]?.toLowerCase()] ?? ({ twice: 2, 'three times': 3, 'four times': 4 } as Record<string, number>)[x[2].toLowerCase()]
+      sum = /\bor\b/i.test(s.slice(end, x.index)) ? n : sum + n; best = Math.max(best, sum); end = x.index + x[0].length; if (s[end] === ':') break
+    }
+    if (best) return best
+  }
 }
 
 /** One row of a caster's list: "1/Day Each: Fireball, Fly" or "3rd level (3 slots): haste". each means every spell has its own uses. */
@@ -88,7 +97,7 @@ export function readCasting(l: Line[]): Casting | undefined {
 /** A spell as something to roll with this creature's numbers. A cantrip grows with the creature's challenge rating. */
 export function spellMove(x: Spell, c: Casting, cr = 0): Move {
   const up = x.lv ? 1 : cr >= 17 ? 4 : cr >= 11 ? 3 : cr >= 5 ? 2 : 1, list: Dmg[] = x.dice && !/regain|restor/i.test(x.text.slice(0, 400)) ? [{ dice: x.dice.replace(/\s+/g, '').replace(/^\d+/, n => String(+n * up)), type: x.dtype[0] ?? '' }] : [], conds = conditions(x.text.split(/at the end of each/i)[0])
-  const base: Move = { name: x.name, title: x.name, text: x.text, cost: 1 }
+  const base: Move = { name: x.name, title: x.name, text: x.text, cost: 1, spell: true }
   return x.atk && c.hit !== undefined ? { ...base, atk: { hit: c.hit, list, conds, maybe: false } } : x.save && c.dc ? { ...base, save: { ab: x.save, dc: c.dc, list, half: /half (?:as much|the|damage)/i.test(x.text), conds, maybe: false } } : list.length ? { ...base, dmg: { list, conds: [], maybe: false } } : base
 }
 

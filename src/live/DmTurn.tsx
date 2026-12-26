@@ -5,11 +5,13 @@ import { Rules } from '../ui/bits'
 import type { Spell } from '../rules/data'
 import type { Character } from '../rules/character'
 import { look } from './aim'
+import { BASICS } from './basics'
 import type { DmProps } from './Dm'
 import { GroupSave } from './DmSave'
 import { attacksOf, borrowed, LAIR, readCasting, readLines, readMove, readMoves, sayDice, SETS, spellMove, spellsIn, sumOf, throwDamage, type Dmg, type Move, type Thrown } from './moves'
 import { CONDITIONS, condName, Pips } from './parts'
-import { recharge, setSpent, useSpent, type Spent } from './spent'
+import { attackLeans, beats, costOf, counts, meaning, stuck, tucked, type Cost, type Lean } from './remind'
+import { LEG, setSpent, spentOf, useAllSpent, useSpent, type Spent } from './spent'
 import { StatBlock } from './StatBlock'
 import type { Foe, Line, Monster, Player } from './types'
 
@@ -19,9 +21,12 @@ type Go = (m: Move, spend: () => void, at?: string[]) => void
 const d20 = () => 1 + Math.floor(Math.random() * 20)
 const plus = (n: number) => n < 0 ? `− ${-n}` : `+ ${n}`
 const cap = (t: string) => t.replace(/^./, c => c.toUpperCase())
-/** What one tap on a move spends. from is the part of the stat block it sits in. */
-function spend(id: string, from: string, m: Move, key = m.name) {
-  setSpent(id, ({ back: { [key]: _, ...back }, ...s }) => ({ ...s, back, last: m.name, ...(m.limit || key !== m.name ? { used: { ...s.used, [key]: (s.used[key] ?? 0) + 1 } } : {}), ...(from === 'legendary' ? { leg: s.leg + m.cost } : from === 'reactions' ? { react: true } : from === 'actions' && m.atk ? { atk: s.atk + 1 } : {}) }))
+/** Many legendary actions can't be repeated before the creature's next turn. */
+const ONCE = /can.t take this action again until/i
+/** What one tap on a move spends. of is how many attacks its action holds, when that is known. */
+function spend(id: string, cost: Cost, m: Move, key = m.name, of?: number) {
+  setSpent(id, ({ back: { [key]: _, ...back }, ...s }) => ({ ...s, back, last: m.name, ...(ONCE.test(m.text) ? { on: [...s.on ?? [], `done>${m.name}`] } : {}), ...(m.limit || key !== m.name ? { used: { ...s.used, [key]: (s.used[key] ?? 0) + 1 } } : {}),
+    ...(cost === 'legendary' ? { leg: s.leg + m.cost } : cost === 'reaction' ? { react: true } : cost === 'bonus' ? { bonus: true } : cost === 'action' ? { action: true } : cost === 'attack' ? { atk: s.atk + 1, action: s.action || of !== undefined && s.atk + 1 >= of } : {}) }))
 }
 
 /** The buttons a move has: an attack, a saving throw, or plain damage. */
@@ -29,55 +34,90 @@ function Tap({ m, off, go }: { m: Move; off?: boolean; go: () => void }) {
   const dice = sayDice((m.atk ?? m.save ?? m.dmg)?.list ?? []); if (!m.atk && !m.save && !m.dmg) return null
   return <button className="tap" disabled={off} onClick={go}>{m.atk ? <>Attack <b>{sign(m.atk.hit)}</b></> : m.save ? <>{abName(m.save.ab)} save <b>DC {m.save.dc}</b></> : <>Damage</>}{dice && <small>{dice}</small>}</button>
 }
-function Row({ id, m, from, spent, go, others = [], cast, children }: { id: string; m: Move; from: string; spent: Spent; go: Go; others?: Move[]; cast?: (x: Spell) => Move; children?: ReactNode }) {
-  const used = spent.used[m.name] ?? 0, out = !!m.limit && used >= m.limit.n, rolled = spent.back[m.name], from_ = borrowed(m, others), spells = cast ? spellsIn(m).map(cast).filter(v => v.atk || v.save || v.dmg) : [], pay = () => spend(id, from, m)
+function Row({ id, m, cost, of, spent, go, others = [], cast, children }: { id: string; m: Move; cost: Cost; of?: number; spent: Spent; go: Go; others?: Move[]; cast?: (x: Spell) => Move; children?: ReactNode }) {
+  const used = spent.used[m.name] ?? 0, done = !!spent.on?.includes(`done>${m.name}`), out = done || !!m.limit && used >= m.limit.n, rolled = spent.back[m.name], from_ = borrowed(m, others), spells = cast ? spellsIn(m).map(cast).filter(v => v.atk || v.save || v.dmg) : [], pay = () => spend(id, cost, m, m.name, of)
   return <div className={'mv' + (out ? ' out' : '')}><div className="mv-top"><b>{m.title || 'Lair action'}</b>{m.cost > 1 && <small>costs {m.cost}</small>}
     {m.limit && <Pips max={m.limit.n} used={used} label={m.title} set={n => setSpent(id, s => ({ ...s, used: { ...s.used, [m.name]: n } }))} />}
-    {m.limit?.at && (out || rolled) ? <small>{rolled ? `Rolled ${rolled}: ${out ? 'not back yet' : 'it’s back'}` : `Comes back on ${m.limit.at === 6 ? 'a 6' : `${m.limit.at} to 6`}`}</small> : null}
+    {done && <small>used until its next turn</small>}{m.limit?.at && (out || rolled) ? <small>{rolled ? `Rolled ${rolled}: ${out ? 'not back yet' : 'it’s back'}` : `Comes back on ${m.limit.at === 6 ? 'a 6' : `${m.limit.at} to 6`}`}</small> : null}
     <span className="push" /><Tap m={m} off={out} go={() => go(m, pay)} />
-    {from_.map(b => { const gone = !!b.limit && (spent.used[b.name] ?? 0) >= b.limit.n; return <span key={b.name} className="via"><small>{b.title}</small><Tap m={b} off={gone} go={() => go(b, () => { spend(id, from, m); if (b.limit) spend(id, '', b) })} /></span> })}
+    {from_.map(b => { const gone = !!b.limit && (spent.used[b.name] ?? 0) >= b.limit.n; return <span key={b.name} className="via"><small>{b.title}</small><Tap m={b} off={gone || done} go={() => go(b, () => { pay(); if (b.limit) spend(id, '', b) })} /></span> })}
     {spells.map(v => <span key={v.name} className="via"><small>{v.title}</small><Tap m={v} off={out} go={() => go(v, pay)} /></span>)}
-    {(from === 'legendary' || m.limit) && !m.atk && !m.save && !m.dmg && !from_.length && !spells.length && <button className="tap" disabled={out} onClick={pay}>Use it</button>}{children}</div>
+    {cost !== 'lair' && !/^(multiattack|spellcasting)/i.test(m.name) && !m.atk && !m.save && !m.dmg && !from_.length && !spells.length && <button className="tap" disabled={out} onClick={pay}>Use it</button>}{children}</div>
     <p>{/^spellcasting/i.test(m.name) ? m.text.split('\n')[0].replace(/:$/, '.') : m.text}</p></div>
 }
 
-/** The d6 at the start of its turn for a move that recharges: thrown here, or typed in from the table. */
-function Recharge({ m, roll }: { m: Move; roll: (n: number) => void }) {
-  const [t, setT] = useState(''), at = m.limit!.at!, n = +t
-  return <form className="recharge" onSubmit={e => { e.preventDefault(); if (n) roll(n) }}><span><b>{m.title}</b> comes back on {at === 6 ? 'a 6' : `${at} to 6`}</span><span className="push" /><button type="button" className="tap" onClick={() => roll(1 + Math.floor(Math.random() * 6))}>Roll the d6</button><label>or your d6<input inputMode="numeric" value={t} placeholder="1–6" onChange={e => setT(e.target.value.replace(/[^1-6]/g, '').slice(-1))} /></label>{n > 0 && <button className="tap">{n >= at ? 'It’s back' : 'Not yet'}</button>}</form>
+/** Action, bonus action, Reaction and legendary actions, as the players have them. Tap one to change it by hand. */
+function Economy({ id, spent, of, on, bonus, legendary, speed }: { id: string; spent: Spent; of?: number; on: boolean; bonus: boolean; legendary: boolean; speed?: string }) {
+  const tile = (n: string, used: boolean, sub: string, set: Partial<Spent>) => <button className={'eco' + (used ? ' spent' : '')} aria-pressed={used} title={used ? 'Tap to give it back' : 'Tap to mark it used'} onClick={() => setSpent(id, x => ({ ...x, ...set }))}><b>{n}</b><small>{sub}</small></button>
+  return <div className="economy mt-eco">
+    {on && tile('Action', !!spent.action, spent.action ? 'Used' : spent.atk ? `${spent.atk}${of ? ` of ${of}` : ''} attack${(of ?? spent.atk) > 1 ? 's' : ''} made` : of && of > 1 ? `Ready, ${of} attacks` : 'Ready', { action: !spent.action, ...(spent.action ? { atk: 0 } : {}) })}
+    {on && (bonus ? tile('Bonus', !!spent.bonus, spent.bonus ? 'Used' : 'Ready', { bonus: !spent.bonus }) : <div className="eco none"><b>Bonus</b><small>It has none</small></div>)}
+    {tile('Reaction', spent.react, spent.react ? 'Used' : 'Ready', { react: !spent.react })}
+    {legendary && <button className={'eco' + (spent.leg >= LEG ? ' spent' : '')} title="Tap to use one" onClick={() => setSpent(id, x => ({ ...x, leg: x.leg >= LEG ? 0 : x.leg + 1 }))}><b>Legendary</b><small>{Math.max(0, LEG - spent.leg)} of {LEG} left</small></button>}
+    {on && speed && <div className="eco none"><b>Speed</b><small>{speed}</small></div>}</div>
+}
+
+/** Who else can still do something before the next turn starts. Shown on whoever's turn it is, because legendary actions and reactions are the easiest thing to forget. */
+export function OffTurn({ s, f, block, open }: { s: DmProps['s']; f: Foe; block: Block; open: (id: string) => void }) {
+  useAllSpent()
+  const l = s.foes.flatMap(x => { const m = x.kind === 'monster' && x.id !== f.id && (x.hp ?? 1) > 0 && !stuck(x.conditions) ? block(x) : undefined, sp = spentOf(x.id); if (!m) return []
+    const left = m.legendary?.length && f.kind !== 'lair' ? Math.max(0, LEG - sp.leg) : 0, can = sp.react ? [] : [...m.reactions ?? [], ...tucked(m, 'reaction')].map(r => readMove(r).title); return left || can.length ? [{ x, left, can }] : [] })
+  return !l.length ? null : <div className="offturn" role="note"><b>Before the next turn</b>{l.map(({ x, left, can }) => <button key={x.id} className="tap" onClick={() => open(x.id)}>{x.name}<small>{[left && `${left} legendary action${left > 1 ? 's' : ''} at the end of this turn`, can.length && `Reaction: ${can.join(', ')}`].filter(Boolean).join('. ')}</small></button>)}</div>
 }
 
 /** A monster's whole turn, run from its own stat block: tap a move, tap a target, roll, apply. */
 export function MonsterSheet({ f, m, on, block, sheetOf, ...p }: DmProps & { f: Foe; m: Monster; on: boolean; block: Block; sheetOf: (x: Player) => Character | null }) {
-  const { s, act, show, close } = p, spent = useSpent(f.id), [pick, setPick] = useState<{ m: Move; spend: () => void; n: number; at?: string[] } | null>(null), [at, setAt] = useState<string[]>([])
-  const parts = useMemo(() => ({ actions: readMoves(m, m.actions), bonus: readMoves(m, m.bonus), reactions: readMoves(m, m.reactions), legendary: readMoves(m, m.legendary), lair: readMoves(m, m.lair) }), [m])
-  const cast = useMemo(() => readCasting([...m.traits ?? [], ...m.actions ?? [], ...m.bonus ?? []]), [m]), traits = useMemo(() => (m.traits ?? []).map(readMove).filter(v => v.limit), [m]), of = attacksOf(m)
+  const { s, act, show, close } = p, spent = useSpent(f.id), [pick, setPick] = useState<{ m: Move; spend: () => void; n: number; at?: string[] } | null>(null), [at, setAt] = useState<string[]>([]), [peek, setPeek] = useState<string[]>([])
+  useEffect(() => { setPeek([]); setPick(null) }, [s.turn, s.round])   // an attack left open belongs to the turn before
+  const parts = useMemo(() => ({ actions: readMoves(m, m.actions), bonus: readMoves(m, [...m.bonus ?? [], ...tucked(m, 'bonus action')]), reactions: readMoves(m, [...m.reactions ?? [], ...tucked(m, 'reaction')]), legendary: readMoves(m, m.legendary), lair: readMoves(m, m.lair) }), [m])
+  const cast = useMemo(() => readCasting([...m.traits ?? [], ...m.actions ?? [], ...m.bonus ?? []]), [m]), traits = useMemo(() => (m.traits ?? []).map(readMove).filter(v => v.limit), [m]), of = attacksOf(m), leans = useMemo(() => attackLeans(m), [m]), beat = useMemo(() => beats(m), [m])
   const go: Go = (v, pay, who) => {
     if (v.atk || v.dmg) return setPick({ m: v, spend: pay, n: (pick?.n ?? 0) + 1, at: who })
     if (v.save) return show({ title: `${f.name}: ${v.title}`, body: <GroupSave s={s} block={block} act={act} close={close} move={v} who={who} done={pay} /> })
   }
-  const dcIn = (v: Move) => +(v.text.match(/spell save DC (\d+)/i)?.[1] ?? 0) || undefined
-  const group = (n: string, k: keyof typeof parts, side?: ReactNode) => parts[k].length > 0 && <section><h4>{n}{side}</h4>{parts[k].map((v, i) => <Row key={i} id={f.id} m={v} from={k} spent={spent} go={go} others={/^multi/i.test(v.name) ? [] : parts.actions} cast={x => spellMove(x, { dc: cast?.dc ?? dcIn(v), hit: cast?.hit, rows: [] }, m.cr)} />)}</section>
-  // What it can do on someone else's turn comes first while it isn't its own.
-  const offTurn = <>{group('Legendary actions', 'legendary', <Pips max={3} used={Math.min(3, spent.leg)} label="legendary action" set={leg => setSpent(f.id, x => ({ ...x, leg }))} />)}{group('Reactions', 'reactions', <button className="tap" aria-pressed={spent.react} onClick={() => setSpent(f.id, x => ({ ...x, react: !x.react }))}>{spent.react ? 'Reaction used' : 'Reaction ready'}</button>)}</>
+  const dcIn = (v: Move) => +(v.text.match(/spell save DC (\d+)/i)?.[1] ?? 0) || undefined, held = stuck(f.conditions)
+  // Acting on someone else's turn takes its Reaction, whatever part of the sheet the move is in.
+  const cost = (v: Move, k: keyof typeof parts): Cost => k === 'legendary' || k === 'lair' ? k : k === 'reactions' || !on ? 'reaction' : k === 'bonus' ? 'bonus' : costOf(m, v)
+  const group = (n: string, k: keyof typeof parts, side?: ReactNode, end?: ReactNode) => (parts[k].length > 0 || end) && <section><h4>{n}{side}</h4>{parts[k].map((v, i) => <Row key={i} id={f.id} m={v} cost={cost(v, k)} of={of} spent={spent} go={go} others={/^multi/i.test(v.name) ? [] : parts.actions} cast={x => spellMove(x, { dc: cast?.dc ?? dcIn(v), hit: cast?.hit, rows: [] }, m.cr)} />)}{end}</section>
+  // What is used up folds to one line, as on the players' phones.
+  const fold = (k: string, n: string, used: boolean, body: ReactNode) => on && used && !peek.includes(k) ? body && <button className="fold" onClick={() => setPeek([...peek, k])}><b>{n}</b><span>Used this turn</span><em>Show</em></button> : body
+  const melee = parts.actions.filter(v => v.atk && /\bmelee\b/i.test(v.text)), leaves: Move = { name: 'Opportunity attack', title: 'Opportunity attack', text: '', cost: 1 }
+  const swing = melee.length > 0 && <div className="mv"><div className="mv-top"><b>Opportunity attack</b><span className="push" />{melee.map(v => <span key={v.name} className="via"><small>{v.title}</small><Tap m={v} go={() => go(v, () => spend(f.id, 'reaction', leaves))} /></span>)}</div><p>When someone it can see walks out of its reach, it can make one melee attack against them.</p></div>
+  const legend = group('Legendary actions', 'legendary', <Pips max={LEG} used={Math.min(LEG, spent.leg)} label="legendary action" set={leg => setSpent(f.id, x => ({ ...x, leg }))} />), react = group('Reactions', 'reactions', undefined, !on && swing)
+  // A caster's list holds spells of every casting time, so only what is still possible stays in view.
+  const time = (x?: Spell): Cost => x?.time === 'bonus-action' ? 'bonus' : x?.time === 'reaction' ? 'reaction' : 'action', gone = (x?: Spell) => on && !peek.includes('action') && (time(x) === 'bonus' ? !!spent.bonus : time(x) === 'reaction' ? spent.react : !!spent.action)
+  const rows = cast?.rows.map(r => ({ ...r, spells: r.spells.filter(x => !gone(x.spell)) })).filter(r => r.spells.length) ?? [], hasBonus = parts.bonus.length > 0 || !!cast?.rows.some(r => r.spells.some(x => time(x.spell) === 'bonus'))
+  const spells = cast && rows.length > 0 && <section><h4>Spells<small>{[cast.dc && `save DC ${cast.dc}`, cast.hit !== undefined && `${sign(cast.hit)} to hit`].filter(Boolean).join(', ')}</small></h4>
+      {rows.map(r => { const key = 'row:' + r.label, used = spent.used[key] ?? 0; return <div key={r.label} className="mv spellrow"><small>{r.label.replace(/ each$/i, ' each')}{!r.each && r.n && <Pips max={r.n} used={used} label={r.label} set={n => setSpent(f.id, x => ({ ...x, used: { ...x.used, [key]: n } }))} />}</small>
+        <div>{r.spells.map(x => { const k = r.each ? 'sp:' + x.name : key, left = r.n ? r.n - (spent.used[k] ?? 0) : 1, v = x.spell && spellMove(x.spell, cast, m.cr), roll = v && (v.atk || v.save || v.dmg), pay = () => spend(f.id, on ? costOf(m, v!, x.spell!.time) : 'reaction', v!, r.n ? k : v!.name, of)
+          return <button key={x.name} className="tap" disabled={!x.spell} aria-label={`${x.name}${left < 1 ? ', used up' : ''}`} onClick={() => show({ title: x.name, body: <><Rules text={x.spell!.text} /><div className="stack">{roll && <button className="main" disabled={left < 1} onClick={() => { close(); go(v, pay) }}>{v.atk ? 'Roll the attack' : v.save ? 'Ask for saves' : 'Roll the damage'}</button>}{!roll && <button className="main" disabled={left < 1} onClick={() => { close(); pay() }}>Cast it</button>}{left < 1 && <button className="quiet" onClick={() => { close(); setSpent(f.id, y => ({ ...y, used: { ...y.used, [k]: Math.max(0, (y.used[k] ?? 1) - 1) } })) }}>Used up. Give one back</button>}</div></> })}><span className={left < 1 ? 'gone' : ''}>{x.name}</span>{time(x.spell) !== 'action' && <small>{time(x.spell)}</small>}{r.each && r.n && r.n > 1 ? <small>{left} of {r.n}</small> : null}</button> })}</div></div> })}</section>
+  const basics = <section className="basics"><h4>Or instead of attacking</h4><div className="filters">{BASICS.filter(b => !['study', 'influence', 'utilize'].includes(b.id)).map(b => <button key={b.id} className="tap" onClick={() => show({ title: b.name, body: <><Rules text={b.text} /><button className="main wide" onClick={() => { close(); setSpent(f.id, x => ({ ...x, action: true, did: b.name })) }}>{f.name} does this</button></> })}>{b.name}<small>{b.hint}</small></button>)}</div></section>
+  const todo = [!spent.action && 'Action', hasBonus && !spent.bonus && 'Bonus action'].filter(Boolean), keeps = [!spent.react && 'its Reaction', parts.legendary.length > 0 && spent.leg < LEG && `${LEG - spent.leg} legendary action${LEG - spent.leg > 1 ? 's' : ''}`].filter(Boolean)
+  const heal = (n: number) => void act('hp', { foe: f.id, by: n }, { text: `${f.name}: ${n} healed.`, act: 'sethp', a: { foe: f.id, undo: true, hp: f.hp ?? 0, temp: f.temp ?? 0 } }), hurt = (f.hp ?? 0) < (f.max_hp ?? 0)
+  const tick = (l: Lean) => setSpent(f.id, x => ({ ...x, on: x.on?.includes(l.name) ? x.on.filter(k => k !== l.name) : [...x.on ?? [], l.name] }))
+  const now = on ? <>
+    {[...parts.actions, ...parts.bonus, ...parts.reactions].filter(v => spent.back[v.name]).map(v => <p key={v.name} className={'lasting' + (spent.used[v.name] ? ' no' : ' yes')}><b>{v.title} {spent.used[v.name] ? 'isn’t back yet' : 'is back'}.</b> It rolled a {spent.back[v.name]} and needs {v.limit?.at === 6 ? 'a 6' : `${v.limit?.at} or more`}.</p>)}
+    {meaning(f.conditions).map(x => <p key={x.text} className="lasting no"><b>{x.mine.map(c => CONDITIONS[c][0]).join(' and ')}.</b> {x.text}</p>)}
+    {beat.map(b => <div key={b.m.name} className="lasting"><p><b>{b.at === 'start' ? 'Now' : 'As its turn ends'}: {b.m.title}.</b> {b.m.text}</p>{b.heal && hurt && (f.hp ?? 0) > 0 ? <button className="tap" onClick={() => heal(b.heal!)}>Heal <b>{b.heal}</b></button> : <Tap m={b.m} go={() => go(b.m, () => undefined)} />}</div>)}
+    {leans.map(l => { const sure = counts(l, f); return <div key={l.name} className={'lasting ' + (l.way > 0 ? 'yes' : 'no')}><p><b>{l.way > 0 ? '★ Advantage' : 'Disadvantage'}: {l.name}.</b> {l.text}</p>{l.lasts === 'fight' && !sure && <button className="tap" aria-pressed={!!spent.on?.includes(l.name)} onClick={() => tick(l)}>{spent.on?.includes(l.name) ? 'It counts now' : 'Does it count?'}</button>}</div> })}
+    {f.conditions.some(c => ['blinded', 'charmed', 'frightened', 'paralyzed', 'poisoned', 'restrained', 'stunned', 'incapacitated'].includes(c)) && <p className="lasting"><b>As its turn ends:</b> it may get another save against what is affecting it.</p>}
+  </> : spent.did === 'Dodge' && <p className="lasting"><b>Dodging.</b> Until its next turn, attacks against it have Disadvantage and its Dexterity saves have Advantage.</p>
   return <div className="mt"><div>
-    {on && <p className="mt-count">Attacks this turn: <b>{spent.atk}</b>{of ? ` of ${of}` : ''}{spent.atk > 0 && <button className="link" onClick={() => setSpent(f.id, x => ({ ...x, atk: Math.max(0, x.atk - 1) }))}>Take one back</button>}</p>}
-    {on && [...parts.actions, ...parts.bonus, ...parts.reactions].filter(v => spent.due.includes(v.name) && spent.used[v.name]).map(v => <Recharge key={v.name} m={v} roll={n => setSpent(f.id, x => recharge(x, v, n))} />)}
-    {pick && <Strike key={pick.n} f={f} v={pick.m} at={pick.at ?? at} setAt={setAt} spend={pick.spend} shut={() => setPick(null)} next={who => go({ ...pick.m, atk: undefined }, () => undefined, who)} sheetOf={sheetOf} {...p} />}
-    {!on && offTurn}{group('Actions', 'actions')}
-    {cast && cast.rows.length > 0 && <section><h4>Spells<small>{[cast.dc && `save DC ${cast.dc}`, cast.hit !== undefined && `${sign(cast.hit)} to hit`].filter(Boolean).join(', ')}</small></h4>
-      {cast.rows.map(r => { const key = 'row:' + r.label, used = spent.used[key] ?? 0; return <div key={r.label} className="mv spellrow"><small>{r.label.replace(/ each$/i, ' each')}{!r.each && r.n && <Pips max={r.n} used={used} label={r.label} set={n => setSpent(f.id, x => ({ ...x, used: { ...x.used, [key]: n } }))} />}</small>
-        <div>{r.spells.map(x => { const k = r.each ? 'sp:' + x.name : key, left = r.n ? r.n - (spent.used[k] ?? 0) : 1, v = x.spell && spellMove(x.spell, cast, m.cr), roll = v && (v.atk || v.save || v.dmg), pay = () => { if (r.n) spend(f.id, '', v!, k) }
-          return <button key={x.name} className="tap" disabled={!x.spell} aria-label={`${x.name}${left < 1 ? ', used up' : ''}`} onClick={() => show({ title: x.name, body: <><Rules text={x.spell!.text} /><div className="stack">{roll && <button className="main" disabled={left < 1} onClick={() => { close(); go(v, pay) }}>{v.atk ? 'Roll the attack' : v.save ? 'Ask for saves' : 'Roll the damage'}</button>}{!roll && r.n && <button className="main" disabled={left < 1} onClick={() => { close(); pay() }}>Cast it</button>}{left < 1 && <button className="quiet" onClick={() => { close(); setSpent(f.id, y => ({ ...y, used: { ...y.used, [k]: Math.max(0, (y.used[k] ?? 1) - 1) } })) }}>Used up. Give one back</button>}</div></> })}><span className={left < 1 ? 'gone' : ''}>{x.name}</span>{r.each && r.n && r.n > 1 ? <small>{left} of {r.n}</small> : null}</button> })}</div></div> })}</section>}
-    {group('Bonus actions', 'bonus')}
-    {on && offTurn}
+    <Economy id={f.id} spent={spent} of={of} on={on} bonus={hasBonus} legendary={parts.legendary.length > 0} speed={m.speed} />
+    {on && <p className="next">{held ? <b>It can’t act this turn.</b> : todo.length ? <>Still to use: <b>{todo.join(', ')}</b></> : <b>All done. Go to the next turn when you’re ready.</b>}{!held && keeps.length > 0 && <small> It keeps {keeps.join(' and ')} for other turns.</small>}{spent.atk > 0 && <button className="link" onClick={() => setSpent(f.id, x => ({ ...x, atk: Math.max(0, x.atk - 1), action: false }))}>Take an attack back</button>}</p>}
+    {pick && <Strike key={pick.n} f={f} v={pick.m} leans={leans} at={pick.at ?? at} setAt={setAt} spend={pick.spend} shut={() => setPick(null)} next={who => go({ ...pick.m, atk: undefined }, () => undefined, who)} sheetOf={sheetOf} {...p} />}
+    {now}
+    {!on && <>{legend}{react}</>}
+    {fold('action', 'Action', !!spent.action, <>{group('Actions', 'actions')}{on && basics}</>)}{spells}
+    {fold('bonus', 'Bonus action', !!spent.bonus, group('Bonus actions', 'bonus'))}
+    {on && <>{fold('reaction', 'Reaction', spent.react, react)}{legend}</>}
     {group('Lair actions', 'lair')}
     {on && <button className="tap wide" onClick={() => void act('next')}>⏭ Next turn</button>}</div>
     <div>{traits.map(v => <div key={v.name} className="mv"><div className="mv-top"><b>{v.title}</b><span className="push" /><Pips max={v.limit!.n} used={spent.used[v.name] ?? 0} label={v.title} set={n => setSpent(f.id, x => ({ ...x, used: { ...x.used, [v.name]: n } }))} /></div></div>)}<StatBlock m={m} calm /></div></div>
 }
 
 /** Reasons an attack has Advantage or Disadvantage that the board already knows. */
-export function lean(f: Pick<Foe, 'conditions'>, t: Pick<Who, 'id' | 'name' | 'conditions' | 'x'>, melee: boolean) {
+export function lean(f: Pick<Foe, 'conditions'>, t: Pick<Who, 'id' | 'name' | 'conditions' | 'x'>, melee: boolean, more: Pick<Lean, 'name' | 'way' | 'when'>[] = []) {
   const adv: string[] = [], dis: string[] = [], has = (l: string[], c: string) => l.some(k => k.split(':')[0] === c), its = look(t.id, t.name, false, t.conditions)
   adv.push(...its.adv.map(a => `${t.name} is ${a === 'Guiding Bolt' ? 'lit by Guiding Bolt' : a === 'Faerie Fire' ? 'lit by Faerie Fire' : a}`))
   if (has(t.conditions, 'prone')) (melee ? adv : dis).push(`${t.name} is Prone`)
@@ -85,22 +125,29 @@ export function lean(f: Pick<Foe, 'conditions'>, t: Pick<Who, 'id' | 'name' | 'c
   if (t.x?.used?.turn?.on?.some(o => o.startsWith('dodge:'))) dis.push(`${t.name} is Dodging`)
   if (has(f.conditions, 'invisible')) adv.push('it is Invisible')
   for (const c of ['blinded', 'frightened', 'poisoned', 'prone', 'restrained']) if (has(f.conditions, c)) dis.push(`it is ${CONDITIONS[c][0]}`)
+  for (const l of more) (l.way > 0 ? adv : dis).push(l.when ? `${l.name}, ${l.when}` : l.name)
   return { adv, dis, at: +(adv.length > 0) - +(dis.length > 0), close: melee && ['paralyzed', 'unconscious'].some(c => has(t.conditions, c)) }
 }
 
+const NOBODY: Lean[] = []
+/** Reasons any attack can lean one way that only the DM can see. */
+const seen = (f: Foe, v: Move): Lean[] => [...(/\branged?\b/i.test(v.text) && v.atk ? [{ name: 'Too close', when: 'a ranged attack with a foe within 5 ft of it', lasts: 'turn' }, { name: 'Long range', when: 'they are past its normal range', lasts: 'target' }] : []), ...(f.conditions.includes('grappled') ? [{ name: 'Grappled', when: 'they aren’t the one holding it', lasts: 'target' }] : [])].map(x => ({ ...x, way: -1, text: '' }) as Lean)
+const keyOf = (l: Lean, id: string) => l.lasts === 'fight' ? l.name : `${l.name}>${l.lasts === 'target' ? id : ''}`
+
 /** One attack, or damage with no roll to hit, from this creature. Everything it needs is live, so a Shield from a player's phone changes the answer at once. */
-function Strike({ f, v, at, setAt, spend, shut, next, sheetOf, s, act, say }: DmProps & { f: Foe; v: Move; at: string[]; setAt: (l: string[]) => void; spend: () => void; shut: () => void; next: (who: string[]) => void; sheetOf: (x: Player) => Character | null }) {
+function Strike({ f, v, leans = NOBODY, at, setAt, spend, shut, next, sheetOf, s, act, say }: DmProps & { f: Foe; v: Move; leans?: Lean[]; at: string[]; setAt: (l: string[]) => void; spend: () => void; shut: () => void; next: (who: string[]) => void; sheetOf: (x: Player) => Character | null }) {
   const a = v.atk, hurt = (a ?? v.dmg)!, melee = /\bmelee\b/i.test(v.text) && !/\bor ranged\b/i.test(v.text.slice(0, 40))
   const all = useMemo((): Who[] => { const out: Who[] = [], here = s.players.filter(x => s.foes.some(y => y.player_id === x.id)); for (const x of here.length ? here : s.players) out.push({ id: x.id, name: x.name, ac: x.ac ?? 10, hp: x.hp, to: { player: x.id }, conditions: x.conditions, x })
     for (const y of s.foes) if (y.kind === 'monster' && y.id !== f.id && (y.hp ?? 1) > 0) out.push({ id: y.id, name: y.name, ac: y.ac ?? 10, hp: y.hp ?? 0, to: { foe: y.id }, conditions: y.conditions, f: y }); return out }, [s.players, s.foes, f.id])
-  const chosen = all.filter(t => at.includes(t.id)).slice(0, a ? 1 : 99), t = chosen[0], why = t && a ? lean(f, t, melee) : null
+  const chosen = all.filter(t => at.includes(t.id)).slice(0, a ? 1 : 99), t = chosen[0], spent = useSpent(f.id), could = a ? [...leans, ...seen(f, v)] : NOBODY
+  const sure = (l: Lean, x: Who) => counts(l, f, { hp: x.hp, max: x.x?.max_hp ?? x.f?.max_hp ?? x.hp, conditions: x.conditions }), counted = (x: Who) => could.filter(l => sure(l, x) || spent.on?.includes(keyOf(l, x.id))), why = t && a ? lean(f, t, melee, counted(t)) : null
   const [adv, setAdv] = useState<number | null>(null), [two, setTwo] = useState<number[]>([]), [typed, setTyped] = useState(''), [thrown, setThrown] = useState<Thrown[] | null>(null), [own, setOwn] = useState(''), [half, setHalf] = useState(false)
   const [on, setOn] = useState<Record<number, boolean>>({}), [critical, setCritical] = useState<boolean | null>(null), [conds, setConds] = useState(hurt.maybe ? [] : hurt.conds), [bane, setBane] = useState(0), [did, setDid] = useState<{ text: string; who: string[] } | null>(null)
   const way = adv ?? why?.at ?? 0, nat = typed ? +typed : two.length ? way > 0 ? Math.max(...two) : way < 0 ? Math.min(...two) : two[0] : undefined, total = nat === undefined || !a ? undefined : nat + a.hit - bane
   // Damage "if the attack roll had Advantage" joins in by itself. A second way to deal the damage, such as two hands, replaces the first.
   const isOn = (i: number, d: Dmg) => on[i] ?? (!!d.when && /advantage/i.test(d.when) && way > 0), swap = hurt.list.findIndex((d, i) => d.or && isOn(i, d))
-  const counts = (i: number) => { const d = hurt.list[i]; return d.or ? i === swap : i === 0 ? swap < 0 : d.when ? isOn(i, d) : true }
-  const hits = !a || total !== undefined && nat !== 1 && (nat === 20 || !!t && total >= t.ac), crit = !!a && (critical ?? (nat === 20 || hits && !!why?.close)), live = thrown?.filter((_, i) => counts(i)), sum = own !== '' ? +own : live ? sumOf(live, crit) : undefined, by = sum === undefined ? 0 : half ? Math.floor(sum / 2) : sum
+  const joins = (i: number) => { const d = hurt.list[i]; return d.or ? i === swap : i === 0 ? swap < 0 : d.when ? isOn(i, d) : true }
+  const hits = !a || total !== undefined && nat !== 1 && (nat === 20 || !!t && total >= t.ac), crit = !!a && (critical ?? (nat === 20 || hits && !!why?.close)), live = thrown?.filter((_, i) => joins(i)), sum = own !== '' ? +own : live ? sumOf(live, crit) : undefined, by = sum === undefined ? 0 : half ? Math.floor(sum / 2) : sum
   const roll = () => { setTyped(''); setOwn(''); setDid(null); setCritical(null); setTwo([d20(), d20()]); setBane(f.conditions.some(c => c.split(':')[0] === 'bane') ? 1 + Math.floor(Math.random() * 4) : 0); setThrown(throwDamage(hurt.list)) }
   // The answer can land below the fold, so bring its buttons up.
   const end = useRef<HTMLDivElement>(null); useEffect(() => { if (thrown) end.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [thrown])
@@ -122,7 +169,8 @@ function Strike({ f, v, at, setAt, spend, shut, next, sheetOf, s, act, say }: Dm
     try { const c = sheetOf(t.x); return !!c && readySpells(c).some(x => x.id === 'shield') } catch { return false } }, [a, hits, nat, total, t, sheetOf])
   const num = (x: string, most: number) => { const n = x.replace(/\D/g, '').slice(0, 3); return n && String(Math.min(most, +n)) }
   return <section className="strike" aria-label={`${f.name}: ${v.title}`}><h4>{v.title}<small>{a ? `${sign(a.hit)} to hit` : 'No attack roll'}{hurt.list.length ? `, ${sayDice(hurt.list)}` : ''}</small><button className="tap" onClick={shut}>Close</button></h4>
-    <div className="filters targets">{all.map(x => <button key={x.id} className={'filter' + (x.x ? ' ally' : '')} aria-pressed={chosen.includes(x)} onClick={() => pick(x.id)}>{x.name} <small>AC {x.ac}, {x.hp} HP</small></button>)}</div>
+    <div className="filters targets">{all.map(x => <button key={x.id} className={'filter' + (x.x ? ' ally' : '')} aria-pressed={chosen.includes(x)} onClick={() => pick(x.id)}>{x.name} <small>AC {x.ac}, {x.hp} HP</small>{a && [lean(f, x, melee, counted(x)).at].map(n => n !== 0 && <small key={n} className={n > 0 ? 'up' : 'dn'}>{n > 0 ? '★ Advantage' : 'Disadvantage'}</small>)}</button>)}</div>
+    {t && could.some(l => !sure(l, t)) && <div className="filters maybe"><span className="help">Is it true?</span>{could.filter(l => !sure(l, t)).map(l => { const k = keyOf(l, t.id); return <button key={k} className="filter" aria-pressed={!!spent.on?.includes(k)} onClick={() => { setAdv(null); setSpent(f.id, x => ({ ...x, on: x.on?.includes(k) ? x.on.filter(y => y !== k) : [...x.on ?? [], k] })) }}>{l.way > 0 ? '★ ' : ''}{l.name} <small>{l.when || (l.way > 0 ? 'Advantage' : 'Disadvantage')}</small></button> })}</div>}
     {why && [...why.adv.map(w => ['Advantage', w]), ...why.dis.map(w => ['Disadvantage', w])].map(([k, w]) => <p key={k + w} className="spell-note"><b>{k}:</b> {w}.</p>)}
     <div className="strike-go">{a && <div className="seg" role="group" aria-label="Advantage">{([[-1, 'Disadvantage'], [0, 'Normal'], [1, 'Advantage']] as const).map(([k, n]) => <button key={k} aria-pressed={way === k} onClick={() => setAdv(k)}>{n}</button>)}</div>}
       <button className={thrown ? 'quiet' : 'main'} disabled={!chosen.length} onClick={roll}>{!chosen.length ? 'Pick who it’s at' : thrown ? 'Reroll' : a ? 'Roll the attack' : 'Roll the damage'}</button>
@@ -149,7 +197,7 @@ export function LairSheet({ f, block, ...p }: DmProps & { f: Foe; block: Block }
   const add = (l: Line[]) => { close(); write([...lines, ...l]) }
   return <div className="mt lair-turn"><div>
     {pick && <Strike key={pick.n} f={f} v={pick.m} at={at} setAt={setAt} spend={() => spend(f.id, 'lair', pick.m)} shut={() => setPick(null)} next={who => show({ title: `Lair: ${pick.m.title}`, body: <GroupSave s={s} block={block} act={act} close={close} move={pick.m} who={who} /> })} sheetOf={() => null} {...p} />}
-    {moves.map((v, i) => <Row key={i} id={f.id} m={v} from="lair" spent={spent} go={go}>{spent.last === v.name && <small>used last</small>}{!v.save && !v.atk && !v.dmg && <button className="tap" onClick={() => spend(f.id, 'lair', v)}>Use it</button>}<button className="tap danger" aria-label={`Remove ${v.title || 'this lair action'}`} onClick={() => void act('foe', { id: f.id, notes: join(lines.filter((_, j) => j !== i)) }, { text: `Removed ${v.title || 'a lair action'}.`, act: 'foe', a: { id: f.id, notes: f.notes ?? '' } })}>✕</button></Row>)}
+    {moves.map((v, i) => <Row key={i} id={f.id} m={v} cost="lair" spent={spent} go={go}>{spent.last === v.name && <small>used last</small>}{!v.save && !v.atk && !v.dmg && <button className="tap" onClick={() => spend(f.id, 'lair', v)}>Use it</button>}<button className="tap danger" aria-label={`Remove ${v.title || 'this lair action'}`} onClick={() => void act('foe', { id: f.id, notes: join(lines.filter((_, j) => j !== i)) }, { text: `Removed ${v.title || 'a lair action'}.`, act: 'foe', a: { id: f.id, notes: f.notes ?? '' } })}>✕</button></Row>)}
     {!moves.length && <p className="help">No lair actions yet. Add a ready-made one, or make your own.</p>}
     <div className="filters"><button className="tap" onClick={() => show({ title: 'Add a lair action', body: <AddLair have={lines} theirs={theirs} add={add} /> })}>+ Lair action</button>{lines.length > 0 && <button className="tap" onClick={() => show({ title: 'Lair actions as text', body: <LairText value={f.notes ?? ''} save={t => { close(); void act('foe', { id: f.id, notes: t }) }} /> })}>Edit the text</button>}</div></div></div>
 }

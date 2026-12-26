@@ -3,7 +3,8 @@ import list from '../src/live/data/monsters.json'
 import { lean } from '../src/live/DmTurn'
 import { attacksOf, borrowed, condsIn, LAIR, readCasting, readLines, readMove, readMoves, sayDice, spellMove, spellsIn, sumOf, throwDamage, withConds } from '../src/live/moves'
 import { fromOld } from '../src/live/monsters'
-import { endFight, NONE, recharge, startTurn } from '../src/live/spent'
+import { attackLeans, beats, costOf, counts, saveLean, tucked } from '../src/live/remind'
+import { endFight, NONE, startTurn } from '../src/live/spent'
 import type { Monster } from '../src/live/types'
 
 const SRD = (list as unknown as Monster[]).map(m => ({ ...m, src: '5.5e' })), of = (n: string) => SRD.find(m => m.name === n)!, all = (m: Monster) => readMoves(m, [...m.actions ?? [], ...m.bonus ?? [], ...m.reactions ?? [], ...m.legendary ?? []])
@@ -54,8 +55,10 @@ test('Advantage from what the board knows', () => {
 test('what a turn brings back', () => {
   const breath = readMove(['Fire Breath (Recharge 5-6)', '']), daily = readMove(['Roar (1/Day)', '']), was = { ...NONE, used: { [breath.name]: 1, [daily.name]: 1 }, atk: 3, react: true, leg: 2, round: 1 }
   expect(startTurn(was, 1, [breath, daily])).toBe(was)   // going back a turn and on again
-  const next = startTurn(was, 2, [breath, daily]); expect(next).toMatchObject({ used: was.used, due: [breath.name], back: {}, atk: 0, react: false, leg: 0, round: 2 })
-  expect(recharge(next, breath, 4)).toMatchObject({ used: was.used, due: [], back: { [breath.name]: 4 } }); expect(recharge(next, breath, 5).used).toEqual({ [daily.name]: 1 }); expect(endFight(was)).toMatchObject({ used: was.used, round: undefined })
+  const full = { ...was, action: true, bonus: true, did: 'Dodge', on: ['Sunlight Sensitivity', 'Pack Tactics>a'] }, low = startTurn(full, 2, [breath, daily], () => 4)
+  expect(low).toMatchObject({ used: was.used, back: { [breath.name]: 4 }, atk: 0, action: false, bonus: false, react: false, leg: 0, did: undefined, on: ['Sunlight Sensitivity'], round: 2 })
+  expect(startTurn(was, 2, [breath, daily], () => 5)).toMatchObject({ used: { [daily.name]: 1 }, back: { [breath.name]: 5 } }); expect(startTurn(was, 2, [breath, daily], () => 5).used[breath.name]).toBeUndefined()
+  expect(endFight(was)).toMatchObject({ used: was.used, round: undefined })
 })
 test('lair actions', () => {
   for (const l of LAIR) { const s = readMove(l).save; expect(s, l[0]).toBeDefined(); expect(s!.list.length + s!.conds.length, l[0]).toBeGreaterThan(0) }
@@ -65,4 +68,30 @@ test('lair actions', () => {
 test('a save carries its condition to the player’s phone', () => {
   expect(withConds('Web', ['restrained'])).toBe('Web (fail: Restrained)'); expect(condsIn('Web (fail: Restrained, Prone)')).toEqual(['restrained', 'prone']); expect(condsIn('Fire Breath')).toEqual([])
   const long = withConds('A very long name for something a monster does to everyone near it', ['blinded', 'poisoned']); expect(long.length).toBeLessThanOrEqual(60); expect(condsIn(long)).toEqual(['blinded', 'poisoned'])
+})
+test('attacks in a Multiattack', () => {
+  const n = (t: string) => attacksOf({ actions: [['Multiattack', t]] } as never)
+  expect(['Pit Fiend', 'Brown Bear', 'Medusa', 'Behir', 'Tarrasque'].map(x => attacksOf(of(x)))).toEqual([4, 2, 3, 1, 4])
+  expect(n('The dragon can use its Frightful Presence. It then makes three attacks: one with its bite and two with its claws.')).toBe(3); expect(n('It makes two Claw attacks or two Bow attacks.')).toBe(2)
+})
+test('what a move uses up', () => {
+  const m = of('Adult Red Dragon'), a = readMoves(m, m.actions), scorch = readCasting(m.actions!)!.rows.flatMap(r => r.spells).find(x => /scorching/i.test(x.name))?.spell
+  expect(costOf(m, a.find(v => v.name === 'Rend')!)).toBe('attack'); expect(costOf(m, a.find(v => /Fire Breath/.test(v.name))!)).toBe('action'); if (scorch) expect(costOf(m, spellMove(scorch, { rows: [], hit: 5 }))).toBe('attack')
+  expect(costOf(of('Behir'), readMove(['Constrict', '']))).toBe('extra')
+})
+test('traits that tilt its attacks', () => {
+  const l = (n: string) => attackLeans(of(n))[0], f = { hp: 10, max_hp: 20 }
+  expect(l('Wolf')).toMatchObject({ name: 'Pack Tactics', way: 1, lasts: 'target' }); expect(counts(l('Wolf'), f)).toBe(false); expect(l('Drider')).toMatchObject({ way: -1, lasts: 'fight' }); expect(counts(l('Boar'), f)).toBe(true); expect(counts(l('Boar'), { hp: 11, max_hp: 20 })).toBe(false)
+  expect(counts(l('Sahuagin Warrior'), f, { hp: 5, max: 9, conditions: [] })).toBe(true); expect(counts(l('Sahuagin Warrior'), f, { hp: 9, max: 9, conditions: [] })).toBe(false); expect(attackLeans(of('Steam Mephit'))).toEqual([])
+})
+test('start and end of its turn', () => {
+  expect(beats(of('Oni'))[0]).toMatchObject({ at: 'start', heal: 10 }); expect(beats(of('Azer Sentinel'))[0]).toMatchObject({ at: 'end', m: { dmg: { list: [{ dice: '1d10', type: 'fire' }] } } }); expect(beats(of('Goblin Warrior'))).toEqual([])
+  expect(tucked({ traits: [['Nimble Escape', 'The goblin can take the Disengage or Hide action as a bonus action on each of its turns.'], ['Lure', 'A creature can use a bonus action to look away.']] } as never, 'bonus action').map(x => x[0])).toEqual(['Nimble Escape'])
+})
+test('a monster’s saving throws', () => {
+  const f = (conditions: string[] = [], hp = 20) => ({ conditions, hp, max_hp: 20 }), mage = of('Archmage')
+  expect(saveLean(mage, f(), 'dex', { magic: true })).toMatchObject({ at: 1, adv: ['Magic Resistance'], fails: false }); expect(saveLean(mage, f(), 'dex')).toMatchObject({ at: 0, resists: true }); expect(saveLean(mage, f(['restrained']), 'dex', { magic: true }).at).toBe(0)
+  expect(saveLean(undefined, f(['restrained']), 'dex').at).toBe(-1); expect(saveLean(undefined, f(['restrained']), 'wis').at).toBe(0); expect(saveLean(undefined, f(['stunned']), 'str').fails).toBe(true); expect(saveLean(undefined, f(['stunned']), 'wis').fails).toBe(false)
+  expect(saveLean(of('Berserker'), f([], 9), 'con').at).toBe(1); expect(saveLean(of('Berserker'), f([], 19), 'con').at).toBe(0)
+  const elf = { traits: [['Fey Ancestry', 'It has advantage on saving throws against being charmed.']] } as never; expect(saveLean(elf, f(), 'wis', { fx: ['charmed'] }).at).toBe(1); expect(saveLean(elf, f(), 'wis', { fx: ['frightened'] }).at).toBe(0)
 })

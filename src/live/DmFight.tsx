@@ -9,7 +9,7 @@ import { bigList, crText, homebrew, rollHp } from './monsters'
 import { CONDITIONS, Edit, Star, condName, useLoad } from './parts'
 import { PcSheet, Traits, slotSum } from './PcSheet'
 import { dressed } from './Player'
-import { LairSheet, MonsterSheet } from './DmTurn'
+import { LairSheet, MonsterSheet, OffTurn } from './DmTurn'
 import { readMoves } from './moves'
 import { endFight, setSpent, spentOf, startTurn } from './spent'
 import { inspire } from './DmParty'
@@ -30,9 +30,9 @@ export function DmFight(p: DmProps) {
   const { s, act, show, close, say } = p, mon = useMonsters(p), opened = useOpened(), [pick, setPick] = useState(''), saved = s.saved ?? [], fight = saved.find(x => x.id === pick)
   const block = (f: Foe) => f.data ?? (f.ref ? mon.list.find(m => (m.src === '5.5e' ? 'srd:' + m.id : m.id) === f.ref) ?? s.library?.find(i => i.dm.mon?.id === f.ref)?.dm.mon : undefined)
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof Element && e.target.closest('input,textarea,select,button,dialog,summary')) return; if (e.key === 'n') void act('next'); if (e.key === 'b') void act('back') }; addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [act])
-  // A creature's turn starting brings back its attacks and Reaction, and rolls for anything that recharges.
+  // A creature's turn starting brings back its action and Reaction, and rolls for anything that recharges.
   const now = s.foes.find(f => f.id === s.turn), sheet = now && block(now)
-  useEffect(() => { if (!now || now.kind === 'player') return; const next = startTurn(spentOf(now.id), s.round, sheet ? readMoves(sheet, [...sheet.actions ?? [], ...sheet.bonus ?? [], ...sheet.reactions ?? []]) : []); if (next !== spentOf(now.id)) setSpent(now.id, () => next) }, [now?.id, s.round, !!sheet])   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!now || now.kind === 'player') return; const next = startTurn(spentOf(now.id), s.round, sheet ? readMoves(sheet, [...sheet.traits ?? [], ...sheet.actions ?? [], ...sheet.bonus ?? [], ...sheet.reactions ?? []]) : []); if (next !== spentOf(now.id)) setSpent(now.id, () => next) }, [now?.id, s.round, !!sheet])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!s.turn) for (const f of s.foes) if (spentOf(f.id).round !== undefined) setSpent(f.id, endFight) }, [s.turn, s.foes])
   const hp = () => { const list = s.foes.filter(f => f.kind === 'monster' && block(f)?.hd).map(f => ({ id: f.id, hp: rollHp(block(f)!.hd, 0) })).filter(x => x.hp); if (!list.length) return say('No hit dice found.'); void act('foehp', { list }).then(ok => ok && say(`Rolled HP for ${list.length}.`)) }
   const copy = () => { const t = `## Combat Encounter (Round ${s.round})\n\n| Init | Name | HP | AC | Notes |\n| :--- | :--- | :--- | :--- | :--- |\n` + s.foes.map(f => { const x = who(s, f); return `| ${f.init ?? 0} | ${f.name} | ${f.kind === 'lair' ? '-' : `${x?.hp ?? f.hp}/${x?.max_hp ?? f.max_hp}`} | ${f.kind === 'lair' ? '-' : x?.ac ?? f.ac} | ${(f.notes ?? '').replace(/\n/g, ' ')} |\n` }).join(''); navigator.clipboard.writeText(t).then(() => say('Encounter copied.'), () => show({ title: 'Copy this text', body: <textarea readOnly rows={10} value={t} onFocus={e => e.target.select()} /> })) }
@@ -98,7 +98,7 @@ function Card({ f, m, block, opened, ...p }: DmProps & { f: Foe; m?: Monster; bl
   useEffect(() => { setShut(false); if (on) box.current?.scrollIntoView({ block: f.kind === 'player' ? 'nearest' : 'start', behavior: 'smooth' }) }, [on, f.kind])
   const hit = (by: number) => void act('hp', { ...to, by }, { text: `${f.name}: ${by < 0 ? `${-by} damage` : `${by} healed`}.`, act: 'sethp', a: { ...to, undo: true, hp, temp, ...(x ? { conditions: x.conditions, deaths: x.deaths } : {}) } })
   const flip = (id: string) => void act('conditions', { ...to, list: conds.includes(id) ? conds.filter(k => k !== id) : [...conds, id] })
-  return <article ref={box} className={`cb ${f.kind}${on ? ' act' : ''}${!lair && hp <= 0 ? ' dead' : ''}`} aria-label={f.name} aria-current={on ? 'true' : undefined}>
+  return <article ref={box} id={'cb-' + f.id} className={`cb ${f.kind}${on ? ' act' : ''}${!lair && hp <= 0 ? ' dead' : ''}`} aria-label={f.name} aria-current={on ? 'true' : undefined}>
     <div className="r1"><label className="nm">{f.kind}{f.hidden && ', hidden from players'}{!f.hidden && f.alias && `, players see “${f.alias}”`}<Edit label={`${f.name}: name`} value={f.name} save={name => name && (x ? void act('stats', { ...to, name }) : set({ name }))} /></label>
       {!lair && <><label>AC<Edit type="number" label={`${f.name}: AC`} value={x?.ac ?? f.ac ?? 10} save={v => v && (x ? void act('stats', { ...to, ac: int(v) }) : set({ ac: int(v) }))} /></label>
         <label>HP /{max}{temp > 0 && ` +${temp}`}<Edit type="number" label={`${f.name}: HP`} value={hp} save={v => v && void act('sethp', { ...to, hp: int(v) })} /></label>
@@ -113,6 +113,7 @@ function Card({ f, m, block, opened, ...p }: DmProps & { f: Foe; m?: Monster; bl
       <NoteBox name={f.name} value={f.notes ?? ''} save={notes => set({ notes })} />
       <div className="r3">{(m || x) && <button aria-expanded={open} onClick={flipOpen}>{open ? 'Hide' : 'Show'} {x ? 'character sheet' : 'stat block'}</button>}{x && <small>Spell slots: {slotSum(x, c)}</small>}{x && hp === 0 && <small className="reason">Death saves: {x.deaths?.ok ?? 0} passed, {x.deaths?.bad ?? 0} failed</small>}{f.kind === 'monster' && <button className="link" onClick={() => ask({ show, close: p.close }, `What players see instead of “${f.name}”`, [{ k: 'a', label: 'Name on their phones (blank for the real one)', value: f.alias ?? '' }], 'Save', d => set({ alias: d.a.trim() }))}>Name players see</button>}</div></div>}
     {!lair && <details className="cref" open={opened.has('c' + f.id)} onToggle={e => opened.flip('c' + f.id, e.currentTarget.open)}><summary>Condition rules</summary>{opened.has('c' + f.id) && [...TEN, ...conds.filter(id => CONDITIONS[id] && !TEN.some(t => t[0] === id)).map((id): [string, string] => [id, ''])].map(([id, icon]) => <p key={id} className={conds.includes(id) ? 'on' : ''}><b>{icon} {condName(id)}.</b> {CONDITIONS[id][1]}</p>)}</details>}
+    {on && <OffTurn s={s} f={f} block={block} open={id => { opened.flip(id, true); setTimeout(() => document.getElementById('cb-' + id)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60) }} />}
     {lair && <LairSheet f={f} block={block} {...p} />}{open && m && !x && <MonsterSheet f={f} m={m} on={on} block={block} sheetOf={y => sound(y, s)} {...p} />}{open && x && <PcSheet x={x} c={c} opened={opened} {...p} />}
   </article>
 }
