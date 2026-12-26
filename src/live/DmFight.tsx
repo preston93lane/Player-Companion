@@ -13,6 +13,8 @@ import { dmDice, saveDmDice, toss } from './dice'
 import { diceSheet } from './DicePick'
 import { LairSheet, MonsterSheet, OffTurn } from './DmTurn'
 import { readMoves } from './moves'
+import { guardOf, sameGuard } from './harm'
+import { savesDue } from './powers'
 import { endFight, setSpent, spentOf, startTurn } from './spent'
 import { inspire } from './DmParty'
 import type { Foe, LogLine, Monster, Player, Saved, State } from './types'
@@ -57,6 +59,10 @@ export function DmFight(p: DmProps) {
   const del = () => fight && show({ title: `Delete encounter “${fight.name}”?`, body: <button className="quiet danger wide" onClick={() => { close(); setPick(''); void act('delsaved', { id: fight.id }) }}>Delete</button> })
   const save = () => s.foes.length ? ask(p, 'Save encounter', [{ k: 'n', label: 'Encounter name', value: fight?.name ?? '' }], 'Save', d => { if (d.n.trim()) void act('savefight', { name: d.n.trim() }).then(ok => ok && say(`Saved ${d.n.trim()}.`)) }) : say('Board is empty.')
   const groupSave = (line?: LogLine) => show({ title: line?.data?.ask?.what || 'Group save', body: <GroupSave key={line?.id ?? 0} s={s} block={block} from={line?.data?.ask} log={line?.id} act={act} close={close} /> })
+  // Players' hits are worked out by the database, so it has to know what each creature resists. Their phones never do.
+  const unread = s.foes.flatMap(f => { const m = f.kind === 'monster' && f.guard !== undefined ? block(f) : undefined, guard = m && guardOf(m); return guard && !sameGuard(f.guard, guard) ? [{ id: f.id, guard }] : [] }), told = useRef(''), news = JSON.stringify(unread)
+  useEffect(() => { if (news !== '[]' && told.current !== news) { told.current = news; void act('guard', { list: JSON.parse(news) }) } else if (news === '[]') told.current = '' }, [news, act])
+  const owe = s.players.flatMap(x => { const q = savesDue(x); return q.length ? [{ x, q }] : [] })
   const asks = s.log.filter(l => l.data?.ask && !l.data.done).reverse()
   const waiting = s.fighting ? s.foes.filter(f => f.kind === 'player' && f.init === null) : []
   return <>
@@ -65,7 +71,8 @@ export function DmFight(p: DmProps) {
       <Picker list={mon.list} busy={mon.busy} add={m => void act('foes', { list: [pack(m)] })} say={say} />
       <button title="One saving throw for many at once" onClick={() => groupSave()}>🛡 Group save</button>
       <button onClick={player}>+ Player</button><button onClick={party}>+ Party</button><button onClick={custom}>+ Custom</button><button onClick={() => void act('foes', { list: [{ name: 'Lair Action', kind: 'lair', init: 20 }] })}>+ Lair</button>
-      <span className="group"><select aria-label="Saved encounters" value={fight?.id ?? ''} onChange={e => setPick(e.target.value)}><option value="">Saved encounters…</option>{saved.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select><button disabled={!fight} onClick={() => fight && load(fight)}>Load</button><button onClick={save}>💾 Save</button><button className="danger" aria-label="Delete the saved encounter" disabled={!fight} onClick={del}>🗑</button></span></div>
+      <span className="group"><select aria-label="Saved encounters" value={fight?.id ?? ''} onChange={e => setPick(e.target.value)}><option value="">Saved encounters…</option>{saved.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select><button disabled={!fight} onClick={() => fight && load(fight)}>Load</button><button onClick={save}>💾 Save</button><button className="danger" aria-label="Delete the saved encounter" disabled={!fight} onClick={del}>🗑</button></span>
+      {owe.length > 0 && <div className="owe-line" role="status"><span>🛡 Waiting for {owe.map(({ x, q }) => <button key={x.id} title="Stop waiting for this save" aria-label={`Stop waiting for ${x.name}’s save`} onClick={() => void act('used', { player: x.id, set: { saves: q.length > 1 ? JSON.stringify(q.slice(1)) : null } })}><b>{x.name}</b> {abName(q[0].ab)} DC {q[0].dc} ✕</button>)}</span></div>}</div>
     {s.foes.length > 0 && <div className="live-line"><button aria-pressed={s.fighting} onClick={() => void act('showfight', { on: !s.fighting })}>📱 {s.fighting ? 'Players can see this fight' : 'Players can’t see this yet'}</button><span>{waiting.length ? `Waiting for ${waiting.map(f => f.name).join(', ')} to roll initiative.` : !s.fighting ? 'Init, Sort or Next turn shows it on their phones.' : ''}</span><span className="push" />{s.turn && <button onClick={() => void act('back')}>Back a turn</button>}
       <button onClick={() => show({ title: 'End the fight?', body: <><p>Players keep their hit points.</p><div className="stack"><button className="main" onClick={() => { close(); void act('end', { clear: true }) }}>End it and clear the board</button><button className="quiet" onClick={() => { close(); void act('end') }}>End it and keep the monsters</button></div></> })}>End fight</button></div>}
     {asks.map(l => { const q = l.data!.ask!; return <div key={l.id} className="live-line ask-line" role="status"><span><b>{s.players.find(x => x.id === l.player)?.name ?? 'A player'}: {q.what}.</b> {abName(q.ab)} save, DC {q.dc}, {q.by} damage.</span><span className="push" /><button className="main" onClick={() => groupSave(l)}>Roll the saves</button><button onClick={() => void act('save', { log: l.id, ab: q.ab, dc: q.dc })}>Dismiss</button></div> })}

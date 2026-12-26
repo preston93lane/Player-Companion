@@ -48,6 +48,8 @@ export function readable({ die, num }: Look) {
 export const moving = (s: DiceSet) => s.on ?? !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
 
 let mine: DiceSet = { ...PLAIN, on: false }, busy = false, skip: (() => void) | null = null
+/** Whether a throw will be seen, or its numbers will just appear. */
+export const throwing = () => moving(mine)
 export const load3d = () => import('./dice3d')
 /** Called with the player's own dice while their screen is open, and with nothing when it closes. */
 export function setDice(s: DiceSet | null) { mine = s ?? { ...PLAIN, on: false }; if (s && moving(s)) void load3d().catch(() => undefined) }

@@ -17,7 +17,7 @@ export function MagicItems({ me, c, bag, act, show, close, use, aim, tell }: { m
     const cost = a.cost ?? 1, pay = () => use({ [usesKey(h)]: spend(h) + cost }), lands = a.atk || a.dmg
     if (!lands) { pay(); tell(`uses ${a.name} (${h.data.name}).`); close(); const l = a.hurt ? roll(a.hurt) : []; return toss(l, () => { if (l.length) void act('hp', { by: -l.reduce((s, x) => s + x.v, 0) }); show({ title: a.name, body: <><p>{a.note ?? 'Done. Your DM has been told.'}</p><button className="main wide" onClick={close}>Done</button></> }) }) }
     const aiming = aim?.(!!a.save, a.name); if (aiming && a.save) aiming.save = a.save
-    show({ title: a.name, body: <Roller ask={{ title: a.name, aim: aiming, hit: a.atk ? (c ? casting(c)?.hit.value ?? 4 : 4) : undefined, dc: a.save ? `${a.save.ab.toUpperCase()} save, DC ${a.save.dc}` : undefined, dmg: a.dmg, note: a.note, extras: [] }} tell={tell} done={() => { pay(); close() }} /> })
+    show({ title: a.name, body: <Roller ask={{ title: a.name, aim: aiming, hit: a.atk ? (c ? casting(c)?.hit.value ?? 4 : 4) : undefined, dc: a.save ? `${a.save.ab.toUpperCase()} save, DC ${a.save.dc}` : undefined, dmg: a.dmg, magic: true, note: a.note, extras: [] }} tell={tell} done={() => { pay(); close() }} /> })
   }
   const drink = (h: Held) => { const f = h.data.fx!; use(f.coat ? { coat: JSON.stringify({ ...f.coat, name: h.data.name }) } : { drunk: JSON.stringify([...now, ...(f.drink ?? []).map(d => ({ ...d, name: h.data.name }))]) }); void act('drop', { inv: h.id, qty: 1, why: 'used' }) }
   return <Section title="Your magic items" keep="magic">

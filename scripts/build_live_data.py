@@ -87,6 +87,12 @@ for a in sorted(o5('CreatureAction'), key=lambda a: a['fields'].get('order_in_st
     f = a['fields']; acts.setdefault(f['parent'], {}).setdefault(f['action_type'], []).append([f['name'], clean(f['desc'])])
 for t in o5('CreatureTrait'): traits.setdefault(t['fields']['parent'], []).append([t['fields']['name'], clean(t['fields']['desc'])])
 AB = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma']
+# Open5e's copy leaves out every vulnerability and most resistances to bludgeoning, piercing and slashing, so both copies are joined.
+straight = lambda n: n.replace('’', "'").replace(', Vampire Form', '')
+HARM = {straight(m['name']): m for m in db('Monsters')}
+def harm(name, k, text):
+    more = HARM.get(name, {}).get('damage_' + k, [])
+    return ', '.join(sorted({x for x in text.lower().split(', ') if x} | set(more)))
 out = []
 for c in o5('Creature'):
     f = c['fields']; a = acts.get(c['pk'], {})
@@ -96,7 +102,7 @@ for c in o5('Creature'):
          'cr': float(f['challenge_rating']), 'init': f['initiative_bonus'] if f['initiative_bonus'] is not None else (f['ability_score_dexterity'] - 10) // 2, 'ab': [f['ability_score_' + x] for x in AB],
          'save': {x[:3]: f['saving_throw_' + x] for x in AB if f['saving_throw_' + x] is not None and f['saving_throw_' + x] != (f['ability_score_' + x] - 10) // 2},
          'skill': {cap(k[12:].replace('_', ' ')): v for k, v in f.items() if k.startswith('skill_bonus_') and v is not None},
-         'vuln': f['damage_vulnerabilities_display'], 'res': f['damage_resistances_display'], 'imm': ', '.join(x for x in (f['damage_immunities_display'], f['condition_immunities_display']) if x),
+         'vuln': harm(f['name'], 'vulnerabilities', f['damage_vulnerabilities_display']), 'res': harm(f['name'], 'resistances', f['damage_resistances_display']), 'imm': ', '.join(x for x in (harm(f['name'], 'immunities', f['damage_immunities_display']), f['condition_immunities_display']) if x),
          'sense': ', '.join([f"{n} {f[k]} ft." for n, k in (('blindsight', 'blindsight_range'), ('darkvision', 'darkvision_range'), ('tremorsense', 'tremorsense_range'), ('truesight', 'truesight_range')) if f.get(k)] + [f"passive Perception {f['passive_perception']}"]),
          'lang': f['languages_desc'], 'traits': traits.get(c['pk']), 'actions': a.get('ACTION'), 'bonus': a.get('BONUS_ACTION'), 'reactions': a.get('REACTION'), 'legendary': a.get('LEGENDARY_ACTION')}
     out.append({k: v for k, v in m.items() if v not in ('', None, {}, [])})
