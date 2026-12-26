@@ -1,4 +1,5 @@
 import type { Character } from '../rules/character'
+import type { Guard, Part } from './harm'
 /** An item as it sits in a bag, a shop or the library. Everything here may be read by players. */
 export type Item = {
   id?: string; name: string; kind: string; text?: string; revealed?: string
@@ -48,13 +49,13 @@ export type Shop = { id: string; name: string; blurb: string; open: boolean; pay
 export type Foe = {
   id: string; kind: 'monster' | 'player' | 'lair'; player_id: string | null; name: string; init: number | null; conditions: string[]
   state?: '' | 'down' | 'bloodied' | 'hurt' | 'fresh'      // what players get instead of hit points
-  alias?: string; hidden?: boolean; ac?: number; max_hp?: number; hp?: number; temp?: number; init_bonus?: number; roll?: number | null; notes?: string; ref?: string; data?: Monster | null
+  alias?: string; hidden?: boolean; ac?: number; max_hp?: number; hp?: number; temp?: number; init_bonus?: number; roll?: number | null; notes?: string; ref?: string; data?: Monster | null; guard?: Guard | null
 }
 /** What the DM's screen needs to change or finish something a log line records. Players never receive it. */
 export type LogData = {
   hit?: { to: string; player: boolean; name: string; n: number; from?: string | null }
   miss?: { to: string; from?: string | null; heal?: boolean }
-  ask?: { ab: string; dc: number; by: number; half: boolean; what: string; to: string[] }; done?: boolean
+  ask?: { ab: string; dc: number; by: number; half: boolean; what: string; to: string[]; parts?: Part[] }; done?: boolean
   recap?: { rounds: number; players: { id: string; name: string; dealt: number; biggest: number; healed: number; taken: number }[] }
 }
 export type LogLine = { id: number; at: string; player: string | null; kind: string; text: string; data?: LogData | null }

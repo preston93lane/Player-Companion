@@ -1,13 +1,14 @@
 import { condsIn } from './moves'
 import { condName } from './parts'
 import { itemVs, usesKey, working } from './magic'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Character } from '../rules/character'
 import { abilities, features, mod, resources, slots } from '../rules/engine'
 import { boons, boost, spendBoons } from './boons'
 import { checks } from './checks'
 import { toss } from './dice'
 import { Roller } from './Roller'
+import { scaled, sayParts, soften, wards, type Part } from './harm'
 import type { Held, Act, Player, Used } from './types'
 
 /** Features and species traits that change what the screen does, rather than only being read. */
@@ -70,7 +71,7 @@ export function MajestyBack({ c, used, go }: { c: Character; used: Used; go: (se
   return Number(used['res:Mantle of Majesty']) && open ? <button className="quiet wide" onClick={() => go({ [`slot:${open.lv}`]: (Number(used[`slot:${open.lv}`]) || 0) + 1, 'res:Mantle of Majesty': null })}>Spend a level {open.lv} slot to get it back</button> : null
 }
 
-export type SaveDue = { ab: string; dc: number; by: number; half: boolean; what: string; from?: string | null }
+export type SaveDue = { ab: string; dc: number; by: number; half: boolean; what: string; from?: string | null; parts?: Part[] }
 /** Saving throws the DM is waiting on. */
 export const savesDue = (me: Pick<Player, 'used'>): SaveDue[] => { try { const l = JSON.parse(String(me.used?.saves || '[]')); return Array.isArray(l) ? l : [] } catch { return [] } }
 /** Roll one, and whatever damage it leaves applies itself. */
@@ -79,14 +80,22 @@ export function SaveAsk({ bag, me, c, players, due, act }: { bag: Held[]; me: Pl
   // Paralyzed, stunned and the like fail Strength and Dexterity saves whatever the die says.
   const helpless = (q.ab === 'str' || q.ab === 'dex') && ['paralyzed', 'petrified', 'stunned', 'unconscious'].some(x => me.conditions.includes(x))
   const tell = (text: string) => void act('roll', { text }), conds = condsIn(q.what), what = q.what.replace(/ ?\(fail: [^)]*\)$/, '') || 'it'
-  return <><p><b>{save.title}, DC {q.dc}</b>{q.what ? ` against ${what}` : ''}.{conds.length > 0 && ` Fail: ${conds.map(condName).join(', ')}.`}{q.by > 0 && ` Fail: ${q.by} damage. Save: ${q.half ? Math.floor(q.by / 2) : 'none'}.`}</p>
-    <Roller ask={{ title: save.title, hit: save.hit, adv: Math.min(1, save.adv + +b.adv), note: [save.note, ...b.why].filter(Boolean).join(' '), extras: [], auto: b.auto, offer: b.offer, luck: lucky(c), versus: [...versus(c), ...itemVs(bag, me.used, 'save')] }} tell={tell} done={(used, r) => {
-      const passed = !helpless && r.total !== undefined && r.total >= q.dc, take = passed ? q.half ? Math.floor(q.by / 2) : 0 : q.by
-      void act('used', { set: { ...spendBoons(given, 'save', used), saves: due.length > 1 ? JSON.stringify(due.slice(1)) : null } })
-      const falls = passed ? [] : conds, so = falls.length ? ` Now ${falls.map(condName).join(' and ')}.` : ''
-      // Before the damage: dropping to 0 hit points ends concentration, and a list sent afterwards would bring it back.
-      if (falls.some(k => !me.conditions.includes(k))) void act('conditions', { list: [...new Set([...me.conditions, ...falls])] })
-      if (q.by) tell(`${passed ? 'saves' : 'fails'}${take ? ` and takes ${take}` : ' and takes nothing'}.${so}`); else tell(passed ? 'saves.' : 'fails the save.' + so)
-      if (take) void act('hp', { by: -take, from: q.from ?? null })
-    }} /></>
+  // What they resist by themselves is on already. Anything switched on, such as Rage or a potion, is one tap.
+  const parts = q.parts?.length ? scaled(q.parts, q.by) : [{ n: q.by, t: '' }], own = useMemo(() => wards(c, me, bag), [c, me, bag]), kinds = [...new Set(parts.map(x => x.t))], [flip, setFlip] = useState<string[]>([])
+  const alone = (t: string) => soften([{ ...parts.find(x => x.t === t)!, n: 4, p: false }], own, { conditions: me.conditions }).n, resists = (t: string) => alone(t) < 4 !== flip.includes(t)
+  const guard = Object.fromEntries(kinds.map(t => [t, !flip.includes(t) ? own[t] ?? '' : resists(t) ? 'r' : ''])), conditions = kinds.some(t => flip.includes(t)) ? [] : me.conditions
+  const evades = q.ab === 'dex' && q.half && !helpless && !me.conditions.includes('incapacitated') && (knows(c, 'rogue_evasion') || knows(c, 'monk_evasion'))
+  const taken = (ok: boolean) => ok ? !q.half || evades ? 0 : soften(parts, guard, { half: true, conditions }).n : soften(parts, guard, { half: evades, conditions }).n
+  const settle = (passed: boolean, set: Record<string, unknown> = {}) => {
+    const take = taken(passed); void act('used', { set: { ...set, saves: due.length > 1 ? JSON.stringify(due.slice(1)) : null } })
+    const falls = passed ? [] : conds, so = falls.length ? ` Now ${falls.map(condName).join(' and ')}.` : ''
+    // Before the damage: dropping to 0 hit points ends concentration, and a list sent afterwards would bring it back.
+    if (falls.some(k => !me.conditions.includes(k))) void act('conditions', { list: [...new Set([...me.conditions, ...falls])] })
+    if (q.by) tell(`${passed ? 'saves' : 'fails'}${take ? ` and takes ${take}` : ' and takes nothing'}.${so}`); else tell(passed ? 'saves.' : 'fails the save.' + so)
+    if (take) void act('hp', { by: -take, from: q.from ?? null }) }
+  return <><p><b>{save.title}, DC {q.dc}</b>{q.what ? ` against ${what}` : ''}.{conds.length > 0 && ` Fail: ${conds.map(condName).join(', ')}.`}{q.by > 0 && ` Fail: ${taken(false)} damage. Save: ${taken(true) || 'none'}.`}</p>
+    {q.by > 0 && <div className="filters">{kinds.filter(t => !parts.some(x => x.t === t && x.p)).map(t => <button key={t} className="filter boon" aria-pressed={resists(t)} onClick={() => setFlip(flip.includes(t) ? flip.filter(x => x !== t) : [...flip, t])}>{resists(t) && !flip.includes(t) && alone(t) === 0 ? `You are immune to ${t}` : resists(t) ? `You resist ${t || 'this'}: half` : `I resist ${t || 'this'}`}</button>)}</div>}
+    {evades && <p className="help">Evasion: nothing if you save, half if you fail.</p>}
+    {helpless ? <><p className="reason">You can’t move, so this save fails without a roll.</p><button className="main wide" onClick={() => settle(false)}>{taken(false) ? `Take ${taken(false)} damage` : 'OK'}</button></> :
+    <Roller ask={{ title: save.title, verdict: n => { const ok = n >= q.dc, d = taken(ok); return { ok, text: `${ok ? 'You save.' : 'You fail.'}${q.by ? d ? ` You take ${d}${sayParts(parts) && parts.length < 2 ? ` ${sayParts(parts)}` : ''} damage.` : ' You take nothing.' : ''}` } }, hit: save.hit, adv: Math.min(1, save.adv + +b.adv), note: [save.note, ...b.why].filter(Boolean).join(' '), extras: [], auto: b.auto, offer: b.offer, luck: lucky(c), versus: [...versus(c), ...itemVs(bag, me.used, 'save')] }} tell={tell} done={(used, r) => settle(r.total !== undefined && r.total >= q.dc, spendBoons(given, 'save', used))} />}</>
 }
