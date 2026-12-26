@@ -3,7 +3,7 @@ import list from '../src/live/data/monsters.json'
 import { lean } from '../src/live/DmTurn'
 import { attacksOf, borrowed, condsIn, LAIR, readCasting, readLines, readMove, readMoves, sayDice, spellMove, spellsIn, sumOf, throwDamage, withConds } from '../src/live/moves'
 import { fromOld } from '../src/live/monsters'
-import { endFight, NONE, startTurn } from '../src/live/spent'
+import { endFight, NONE, recharge, startTurn } from '../src/live/spent'
 import type { Monster } from '../src/live/types'
 
 const SRD = (list as unknown as Monster[]).map(m => ({ ...m, src: '5.5e' })), of = (n: string) => SRD.find(m => m.name === n)!, all = (m: Monster) => readMoves(m, [...m.actions ?? [], ...m.bonus ?? [], ...m.reactions ?? [], ...m.legendary ?? []])
@@ -43,8 +43,8 @@ test('casters', () => {
   const old = readCasting([['Spellcasting', 'It is a 6th-level spellcaster (spell save DC 18, +10 to hit with spell attacks).\n\ncantrips (at will): ray of frost, light\n\n3rd level (3 slots): haste, lightning bolt']])!
   expect(old.rows[1]).toMatchObject({ n: 3, each: false }); expect(spellMove(old.rows[0].spells[0].spell!, old, 6).atk).toMatchObject({ hit: 10, list: [{ dice: '2d8', type: 'cold' }] })
 })
-test('a critical hit maxes only the attack’s own dice, then rolls everything', () => {
-  const t = throwDamage([{ dice: '1d6+2', type: 'slashing' }, { dice: '2d6', type: 'fire' }], () => 3); expect(sumOf(t)).toBe(11); expect(sumOf(t, true)).toBe(17); expect(sumOf(throwDamage([{ dice: '1', type: 'piercing' }]))).toBe(1)
+test('a monster’s critical hit rolls every damage die twice, and adds flat damage once', () => {
+  const t = throwDamage([{ dice: '1d6+2', type: 'slashing' }, { dice: '2d6', type: 'fire' }], () => 3); expect(sumOf(t)).toBe(11); expect(sumOf(t, true)).toBe(20); expect(sumOf(throwDamage([{ dice: '1', type: 'piercing' }]))).toBe(1)
 })
 test('Advantage from what the board knows', () => {
   const t = (conditions: string[], on?: string[]) => ({ id: 'a', name: 'Ash', conditions, x: { used: { turn: { on } } } as never }), f = (conditions: string[] = []) => ({ conditions })
@@ -53,9 +53,9 @@ test('Advantage from what the board knows', () => {
 })
 test('what a turn brings back', () => {
   const breath = readMove(['Fire Breath (Recharge 5-6)', '']), daily = readMove(['Roar (1/Day)', '']), was = { ...NONE, used: { [breath.name]: 1, [daily.name]: 1 }, atk: 3, react: true, leg: 2, round: 1 }
-  expect(startTurn(was, 1, [breath, daily], () => 6)).toBe(was)   // going back a turn and on again
-  expect(startTurn(was, 2, [breath, daily], () => 4)).toMatchObject({ used: { [breath.name]: 1, [daily.name]: 1 }, back: { [breath.name]: 4 }, atk: 0, react: false, leg: 0, round: 2 })
-  expect(startTurn(was, 2, [breath, daily], () => 5).used).toEqual({ [daily.name]: 1 }); expect(endFight(was)).toMatchObject({ used: was.used, round: undefined })
+  expect(startTurn(was, 1, [breath, daily])).toBe(was)   // going back a turn and on again
+  const next = startTurn(was, 2, [breath, daily]); expect(next).toMatchObject({ used: was.used, due: [breath.name], back: {}, atk: 0, react: false, leg: 0, round: 2 })
+  expect(recharge(next, breath, 4)).toMatchObject({ used: was.used, due: [], back: { [breath.name]: 4 } }); expect(recharge(next, breath, 5).used).toEqual({ [daily.name]: 1 }); expect(endFight(was)).toMatchObject({ used: was.used, round: undefined })
 })
 test('lair actions', () => {
   for (const l of LAIR) { const s = readMove(l).save; expect(s, l[0]).toBeDefined(); expect(s!.list.length + s!.conds.length, l[0]).toBeGreaterThan(0) }

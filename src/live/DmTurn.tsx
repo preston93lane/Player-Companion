@@ -9,7 +9,7 @@ import type { DmProps } from './Dm'
 import { GroupSave } from './DmSave'
 import { attacksOf, borrowed, LAIR, readCasting, readLines, readMove, readMoves, sayDice, SETS, spellMove, spellsIn, sumOf, throwDamage, type Dmg, type Move, type Thrown } from './moves'
 import { CONDITIONS, condName, Pips } from './parts'
-import { setSpent, useSpent, type Spent } from './spent'
+import { recharge, setSpent, useSpent, type Spent } from './spent'
 import { StatBlock } from './StatBlock'
 import type { Foe, Line, Monster, Player } from './types'
 
@@ -21,7 +21,7 @@ const plus = (n: number) => n < 0 ? `− ${-n}` : `+ ${n}`
 const cap = (t: string) => t.replace(/^./, c => c.toUpperCase())
 /** What one tap on a move spends. from is the part of the stat block it sits in. */
 function spend(id: string, from: string, m: Move, key = m.name) {
-  setSpent(id, s => ({ ...s, last: m.name, ...(m.limit || key !== m.name ? { used: { ...s.used, [key]: (s.used[key] ?? 0) + 1 } } : {}), ...(from === 'legendary' ? { leg: s.leg + m.cost } : from === 'reactions' ? { react: true } : from === 'actions' && m.atk ? { atk: s.atk + 1 } : {}) }))
+  setSpent(id, ({ back: { [key]: _, ...back }, ...s }) => ({ ...s, back, last: m.name, ...(m.limit || key !== m.name ? { used: { ...s.used, [key]: (s.used[key] ?? 0) + 1 } } : {}), ...(from === 'legendary' ? { leg: s.leg + m.cost } : from === 'reactions' ? { react: true } : from === 'actions' && m.atk ? { atk: s.atk + 1 } : {}) }))
 }
 
 /** The buttons a move has: an attack, a saving throw, or plain damage. */
@@ -41,6 +41,12 @@ function Row({ id, m, from, spent, go, others = [], cast, children }: { id: stri
     <p>{/^spellcasting/i.test(m.name) ? m.text.split('\n')[0].replace(/:$/, '.') : m.text}</p></div>
 }
 
+/** The d6 at the start of its turn for a move that recharges: thrown here, or typed in from the table. */
+function Recharge({ m, roll }: { m: Move; roll: (n: number) => void }) {
+  const [t, setT] = useState(''), at = m.limit!.at!, n = +t
+  return <form className="recharge" onSubmit={e => { e.preventDefault(); if (n) roll(n) }}><span><b>{m.title}</b> comes back on {at === 6 ? 'a 6' : `${at} to 6`}</span><span className="push" /><button type="button" className="tap" onClick={() => roll(1 + Math.floor(Math.random() * 6))}>Roll the d6</button><label>or your d6<input inputMode="numeric" value={t} placeholder="1–6" onChange={e => setT(e.target.value.replace(/[^1-6]/g, '').slice(-1))} /></label>{n > 0 && <button className="tap">{n >= at ? 'It’s back' : 'Not yet'}</button>}</form>
+}
+
 /** A monster's whole turn, run from its own stat block: tap a move, tap a target, roll, apply. */
 export function MonsterSheet({ f, m, on, block, sheetOf, ...p }: DmProps & { f: Foe; m: Monster; on: boolean; block: Block; sheetOf: (x: Player) => Character | null }) {
   const { s, act, show, close } = p, spent = useSpent(f.id), [pick, setPick] = useState<{ m: Move; spend: () => void; n: number; at?: string[] } | null>(null), [at, setAt] = useState<string[]>([])
@@ -56,6 +62,7 @@ export function MonsterSheet({ f, m, on, block, sheetOf, ...p }: DmProps & { f: 
   const offTurn = <>{group('Legendary actions', 'legendary', <Pips max={3} used={Math.min(3, spent.leg)} label="legendary action" set={leg => setSpent(f.id, x => ({ ...x, leg }))} />)}{group('Reactions', 'reactions', <button className="tap" aria-pressed={spent.react} onClick={() => setSpent(f.id, x => ({ ...x, react: !x.react }))}>{spent.react ? 'Reaction used' : 'Reaction ready'}</button>)}</>
   return <div className="mt"><div>
     {on && <p className="mt-count">Attacks this turn: <b>{spent.atk}</b>{of ? ` of ${of}` : ''}{spent.atk > 0 && <button className="link" onClick={() => setSpent(f.id, x => ({ ...x, atk: Math.max(0, x.atk - 1) }))}>Take one back</button>}</p>}
+    {on && [...parts.actions, ...parts.bonus, ...parts.reactions].filter(v => spent.due.includes(v.name) && spent.used[v.name]).map(v => <Recharge key={v.name} m={v} roll={n => setSpent(f.id, x => recharge(x, v, n))} />)}
     {pick && <Strike key={pick.n} f={f} v={pick.m} at={pick.at ?? at} setAt={setAt} spend={pick.spend} shut={() => setPick(null)} next={who => go({ ...pick.m, atk: undefined }, () => undefined, who)} sheetOf={sheetOf} {...p} />}
     {!on && offTurn}{group('Actions', 'actions')}
     {cast && cast.rows.length > 0 && <section><h4>Spells<small>{[cast.dc && `save DC ${cast.dc}`, cast.hit !== undefined && `${sign(cast.hit)} to hit`].filter(Boolean).join(', ')}</small></h4>
@@ -125,7 +132,7 @@ function Strike({ f, v, at, setAt, spend, shut, next, sheetOf, s, act, say }: Dm
       {a && <p className={'result' + (hits ? '' : ' no')} role="status"><b>{total}</b><span><strong>{nat === 1 ? 'A natural 1 always misses' : hits ? crit ? 'Critical hit' : 'It hits' : 'It misses'}</strong> {nat} {plus(a.hit)}{bane > 0 && ` − ${bane} from Bane`} against AC {t.ac}{two.length && way && !typed ? `. Dice: ${two.join(' and ')}` : ''}</span></p>}
       {shield && <p className="spell-note"><b>{t.name} could cast Shield.</b> It would turn this into a miss. If they do, the answer here changes by itself.</p>}
       {hurt.list.length > 0 && <div className="strike-dmg"><label>Damage<input inputMode="numeric" value={own !== '' ? own : String(sum ?? '')} onChange={e => setOwn(num(e.target.value, 999))} /></label>
-        <p>{own === '' && live!.map((x, i) => <span key={i}>{x.rolls.length ? `${x.part.dice.replace(/[+-].*/, '')} rolled ${x.rolls.join(' + ')}` : ''}{x.flat ? ` ${x.rolls.length ? plus(x.flat) : x.flat}` : ''}{crit && i === 0 && x.full ? ` + ${x.full} for the critical` : ''} {x.part.type}</span>)}</p>
+        <p>{own === '' && live!.map((x, i) => <span key={i}>{x.rolls.length ? `${x.part.dice.replace(/[+-].*/, '')}${crit ? ' twice:' : ' rolled'} ${[...x.rolls, ...(crit ? x.more : [])].join(' + ')}` : ''}{x.flat ? ` ${x.rolls.length ? plus(x.flat) : x.flat}` : ''} {x.part.type}</span>)}</p>
         <div className="filters"><button className="filter" aria-pressed={half} onClick={() => setHalf(!half)}>Resists: half</button>{a && <button className="filter" aria-pressed={crit} onClick={() => setCritical(!crit)}>Critical</button>}{hurt.list.map((d, i) => (d.when || d.or) && <button key={i} className="filter" aria-pressed={d.or ? i === swap : isOn(i, d)} onClick={() => { setOwn(''); setOn({ ...on, [i]: d.or ? i !== swap : !isOn(i, d) }) }}>{d.or ? 'Instead' : 'Add'} {d.dice} {d.type} <small>{d.or === 'instead' ? '' : d.or ?? d.when}</small></button>)}</div></div>}
       {hurt.conds.length > 0 && <div className="filters"><span className="help">{hurt.maybe ? 'If the text above applies:' : 'Also makes them:'}</span>{hurt.conds.map(c => <button key={c} className="filter" aria-pressed={conds.includes(c)} onClick={() => setConds(conds.includes(c) ? conds.filter(x => x !== c) : [...conds, c])}>{condName(c)}</button>)}</div>}
       <div className="strike-end" ref={end}>{hits ? <><button className="main" disabled={!by && hurt.list.length > 0} onClick={() => void land()}>{hurt.list.length ? `${by} damage to ${chosen.map(x => x.name).join(', ')}` : `It hit ${t?.name}`}</button>{a && <button className="quiet" onClick={miss}>It missed</button>}</> : <><button className="main" onClick={miss}>It missed</button><button className="quiet" onClick={() => void land()}>{hurt.list.length ? `It hit anyway: ${by} damage` : 'It hit anyway'}</button></>}</div></>}

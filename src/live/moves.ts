@@ -96,12 +96,13 @@ export function spellMove(x: Spell, c: Casting, cr = 0): Move {
 export const spellsIn = (m: Move) => /^spellcasting/i.test(m.name) ? [] : [...m.text.matchAll(/\bcasts? ((?:[A-Z][\w'’]*|of|the|and|from|or)(?: (?:[A-Z][\w'’]*|of|the|and|from|or))*)/g)].flatMap(x => { const whole = BY.get(flat(x[1])); return whole ? [whole] : x[1].split(/ or /).flatMap(n => BY.get(flat(n)) ?? []) })
 
 /** The dice of one part, thrown. */
-export type Thrown = { part: Dmg; rolls: number[]; flat: number; full: number }   // full is the most its dice can show
+export type Thrown = { part: Dmg; rolls: number[]; flat: number; more: number[] }   // more is the second set of dice, which only a critical hit counts
 const d = (n: number) => 1 + Math.floor(Math.random() * n)
 export const throwDamage = (list: Dmg[], die: (n: number) => number = d): Thrown[] => list.map(part => { const m = part.dice.match(/^(\d+)d(\d+)([+-]\d+)?$/)
-  return m ? { part, rolls: Array.from({ length: +m[1] }, () => die(+m[2])), flat: +(m[3] ?? 0), full: +m[1] * +m[2] } : { part, rolls: [], flat: +part.dice || 0, full: 0 } })
-/** This table's critical hit: the attack's own dice count their highest number, then everything is rolled once. Damage added on top is not maxed. */
-export const sumOf = (l: Thrown[], crit = false) => Math.max(0, l.reduce((s, x, i) => s + (crit && i === 0 ? x.full : 0) + x.flat + x.rolls.reduce((a, b) => a + b, 0), 0))
+  const set = () => m ? Array.from({ length: +m[1] }, () => die(+m[2])) : []
+  return { part, rolls: set(), flat: m ? +(m[3] ?? 0) : +part.dice || 0, more: set() } })
+/** Monsters crit by the book: every damage die is rolled twice. The house rule that maxes the dice first is for players only. */
+export const sumOf = (l: Thrown[], crit = false) => Math.max(0, l.reduce((s, x) => s + x.flat + [...x.rolls, ...(crit ? x.more : [])].reduce((a, b) => a + b, 0), 0))
 export const sayDice = (l: Dmg[]) => l.filter(x => !x.or && !x.when).map(x => `${x.dice.replace(/([+-])/, ' $1 ')}${x.type ? ' ' + x.type : ''}`).join(' + ')
 
 /** A save's name as players see it carries what a failure does, such as "Web (fail: Restrained)", so their phone can set it. */
