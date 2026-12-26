@@ -30,6 +30,12 @@ export function readDiceSet(t: unknown): DiceSet {
     return { ...all, ...(Object.keys(own).length ? { own } : {}), glow: x.glow !== false, ...(typeof x.on === 'boolean' ? { on: x.on } : {}) }
   } catch { return PLAIN }
 }
+const DM = 'player-companion.dm-dice'
+/** The DM has no character to keep a look with, so this computer remembers theirs. */
+export const dmDice = () => { try { return readDiceSet(localStorage.getItem(DM)) } catch { return PLAIN } }
+export const saveDmDice = (s: DiceSet) => { try { localStorage.setItem(DM, JSON.stringify(s)) } catch { /* they last until this page closes */ } }
+/** Two d20s when there is Advantage or Disadvantage, with the one that doesn't count marked, or else just the first. */
+export const d20s = (two: number[], way: number): Thrown[] => way ? two.map((v, i) => ({ of: 20, v, out: i !== two.indexOf(way > 0 ? Math.max(...two) : Math.min(...two)) })) : [{ of: 20, v: two[0] }]
 /** Which of the six usual dice a size is closest to. */
 export const kin = (of: number) => DICE.includes(of) ? of : of === 100 ? 10 : of < 4 ? 6 : of < 10 ? 10 : of < 16 ? 12 : 20
 export const lookOf = (s: DiceSet, of: number): Look => s.own?.[kin(of)] ?? s
@@ -47,14 +53,15 @@ export const load3d = () => import('./dice3d')
 export function setDice(s: DiceSet | null) { mine = s ?? { ...PLAIN, on: false }; if (s && moving(s)) void load3d().catch(() => undefined) }
 /**
  * Throw dice that have already been rolled, then carry on. The numbers are settled before anything moves, so what is on screen never decides a roll.
- * With the animation off, or when a phone can't draw it, it carries on at once.
+ * With the animation off, or when a phone can't draw it, it carries on at once. False means it was a second tap and nothing will happen.
  */
-export function toss(dice: Thrown[], then: () => void, as: DiceSet = mine) {
-  if (busy && !skip) return   // a second tap before the first throw has appeared
-  skip?.(); if (!dice.length || !moving(as)) return then()
+export function toss(dice: Thrown[], then: () => void, as: DiceSet = mine): boolean {
+  if (busy && !skip) return false   // a second tap before the first throw has appeared
+  skip?.(); if (!dice.length || !moving(as)) { then(); return true }
   busy = true; let over = false
   const end = () => { if (over) return; over = true; busy = false; skip = null; then() }
   // A slow connection should not hold up a fight: if the 3D is not here soon, the number just shows.
   const late = setTimeout(end, 2500)
   load3d().then(m => { if (over) return; clearTimeout(late); return m.throwDice(dice, as, end).then(f => { if (!over) skip = f }) }).catch(() => { clearTimeout(late); end() })
+  return true
 }

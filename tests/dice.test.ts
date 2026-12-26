@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { kin, lookOf, moving, PLAIN, readable, readDiceSet, READY, toss } from '../src/live/dice'
+import { d20s, kin, lookOf, moving, PLAIN, readable, readDiceSet, READY, toss } from '../src/live/dice'
 import { dot, pose, showing, solid, tumble, turn, unit } from '../src/live/dice-shapes'
 import { afterRest } from '../src/live/Play'
 
@@ -45,4 +45,7 @@ test('saved dice are read back safely', () => {
 test('dice survive a rest, and a roll with the animation off happens at once', () => {
   expect(afterRest({ dice: '{}', 'slot:1': 1 }, null, true)).toEqual({ dice: '{}' }); expect(afterRest({ dice: '{}' }, null, false).dice).toBe('{}')
   expect(moving({ ...PLAIN, on: false })).toBe(false); let n = 0; toss([{ of: 20, v: 3 }], () => { n++ }); expect(n).toBe(1)
+})
+test('the d20 that does not count is marked, and equal ones leave exactly one standing', () => {
+  expect(d20s([4, 17], 0)).toEqual([{ of: 20, v: 4 }]); expect(d20s([4, 17], 1).map(x => x.out)).toEqual([true, false]); expect(d20s([4, 17], -1).map(x => x.out)).toEqual([false, true]); expect(d20s([9, 9], 1).map(x => x.out)).toEqual([false, true])
 })

@@ -6,6 +6,7 @@ import type { Spell } from '../rules/data'
 import type { Character } from '../rules/character'
 import { look } from './aim'
 import { BASICS } from './basics'
+import { d20s, toss } from './dice'
 import type { DmProps } from './Dm'
 import { GroupSave } from './DmSave'
 import { attacksOf, borrowed, LAIR, readCasting, readLines, readMove, readMoves, sayDice, SETS, spellMove, spellsIn, sumOf, throwDamage, type Dmg, type Move, type Thrown } from './moves'
@@ -148,7 +149,14 @@ function Strike({ f, v, leans = NOBODY, at, setAt, spend, shut, next, sheetOf, s
   const isOn = (i: number, d: Dmg) => on[i] ?? (!!d.when && /advantage/i.test(d.when) && way > 0), swap = hurt.list.findIndex((d, i) => d.or && isOn(i, d))
   const joins = (i: number) => { const d = hurt.list[i]; return d.or ? i === swap : i === 0 ? swap < 0 : d.when ? isOn(i, d) : true }
   const hits = !a || total !== undefined && nat !== 1 && (nat === 20 || !!t && total >= t.ac), crit = !!a && (critical ?? (nat === 20 || hits && !!why?.close)), live = thrown?.filter((_, i) => joins(i)), sum = own !== '' ? +own : live ? sumOf(live, crit) : undefined, by = sum === undefined ? 0 : half ? Math.floor(sum / 2) : sum
-  const roll = () => { setTyped(''); setOwn(''); setDid(null); setCritical(null); setTwo([d20(), d20()]); setBane(f.conditions.some(c => c.split(':')[0] === 'bane') ? 1 + Math.floor(Math.random() * 4) : 0); setThrown(throwDamage(hurt.list)) }
+  const roll = () => {
+    const l = [d20(), d20()], minus = f.conditions.some(c => c.split(':')[0] === 'bane') ? 1 + Math.floor(Math.random() * 4) : 0, h = throwDamage(hurt.list), n = way > 0 ? Math.max(...l) : way < 0 ? Math.min(...l) : l[0]
+    // Everything goes at once, to keep turns quick. Damage dice dim if the attack misses, and a critical hit throws its second set too.
+    const ok = !a || n !== 1 && (n === 20 || !!t && n + a.hit - minus >= t.ac), twice = !!a && (n === 20 || ok && !!why?.close)
+    toss([...(a ? d20s(l, way) : []), ...(a && minus ? [{ of: 4, v: minus }] : []), ...h.filter((_, i) => joins(i)).flatMap(x => [...x.rolls, ...(twice ? x.more : [])].map(v => ({ of: +x.part.dice.match(/d(\d+)/)![1], v, out: !ok })))], () => { setTyped(''); setOwn(''); setDid(null); setCritical(null); setTwo(l); setBane(minus); setThrown(h) })
+  }
+  // Advantage picked after the roll brings the second die into it.
+  const turnTo = (k: number) => { if (two.length && !way && k) toss(d20s(two, k).slice(1), () => setAdv(k)); else setAdv(k) }
   // The answer can land below the fold, so bring its buttons up.
   const end = useRef<HTMLDivElement>(null); useEffect(() => { if (thrown) end.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [thrown])
   const again = () => { setTwo([]); setTyped(''); setThrown(null); setOwn(''); setAdv(null); setCritical(null); setHalf(false) }
@@ -172,7 +180,7 @@ function Strike({ f, v, leans = NOBODY, at, setAt, spend, shut, next, sheetOf, s
     <div className="filters targets">{all.map(x => <button key={x.id} className={'filter' + (x.x ? ' ally' : '')} aria-pressed={chosen.includes(x)} onClick={() => pick(x.id)}>{x.name} <small>AC {x.ac}, {x.hp} HP</small>{a && [lean(f, x, melee, counted(x)).at].map(n => n !== 0 && <small key={n} className={n > 0 ? 'up' : 'dn'}>{n > 0 ? '★ Advantage' : 'Disadvantage'}</small>)}</button>)}</div>
     {t && could.some(l => !sure(l, t)) && <div className="filters maybe"><span className="help">Is it true?</span>{could.filter(l => !sure(l, t)).map(l => { const k = keyOf(l, t.id); return <button key={k} className="filter" aria-pressed={!!spent.on?.includes(k)} onClick={() => { setAdv(null); setSpent(f.id, x => ({ ...x, on: x.on?.includes(k) ? x.on.filter(y => y !== k) : [...x.on ?? [], k] })) }}>{l.way > 0 ? '★ ' : ''}{l.name} <small>{l.when || (l.way > 0 ? 'Advantage' : 'Disadvantage')}</small></button> })}</div>}
     {why && [...why.adv.map(w => ['Advantage', w]), ...why.dis.map(w => ['Disadvantage', w])].map(([k, w]) => <p key={k + w} className="spell-note"><b>{k}:</b> {w}.</p>)}
-    <div className="strike-go">{a && <div className="seg" role="group" aria-label="Advantage">{([[-1, 'Disadvantage'], [0, 'Normal'], [1, 'Advantage']] as const).map(([k, n]) => <button key={k} aria-pressed={way === k} onClick={() => setAdv(k)}>{n}</button>)}</div>}
+    <div className="strike-go">{a && <div className="seg" role="group" aria-label="Advantage">{([[-1, 'Disadvantage'], [0, 'Normal'], [1, 'Advantage']] as const).map(([k, n]) => <button key={k} aria-pressed={way === k} onClick={() => turnTo(k)}>{n}</button>)}</div>}
       <button className={thrown ? 'quiet' : 'main'} disabled={!chosen.length} onClick={roll}>{!chosen.length ? 'Pick who it’s at' : thrown ? 'Reroll' : a ? 'Roll the attack' : 'Roll the damage'}</button>
       {a && <label>or your d20<input inputMode="numeric" value={typed} placeholder="1–20" disabled={!t} onChange={e => { setTyped(num(e.target.value, 20)); setTwo([]); setDid(null); if (!thrown) setThrown(throwDamage(hurt.list)) }} /></label>}</div>
     {did && <p className="mt-did" role="status"><b>{did.text}</b>{v.save && did.who.length > 0 && <button className="tap" onClick={() => next(did.who)}>Now their {abName(v.save.ab)} save <b>DC {v.save.dc}</b></button>}</p>}

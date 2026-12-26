@@ -37,8 +37,8 @@ export function DicePick({ start, save }: { start: DiceSet; save: (s: DiceSet) =
     <label className="switch"><input type="checkbox" checked={s.glow} disabled={!on} onChange={e => put({ ...s, glow: e.target.checked })} /><span><b>Glow on a natural 20</b></span></label>
   </div>
 }
-export const diceSheet = (me: Player, act: Act): Sheet => ({ title: 'Your dice', body: <DicePick start={readDiceSet(me.used?.dice)} save={s => void act('used', { set: { dice: JSON.stringify(s) } })} /> })
+export const diceSheet = (start: DiceSet, save: (s: DiceSet) => void): Sheet => ({ title: 'Your dice', body: <DicePick start={start} save={save} /> })
 export function YourDice({ me, act, show }: { me: Player; act: Act; show: (s: Sheet) => void }) {
   const s = readDiceSet(me.used?.dice)
-  return <Section title="Your dice"><Dice3d className="dice-row" sizes={[20, 12, 8, 6]} set={s} still /><button className="quiet wide" onClick={() => show(diceSheet(me, act))}>Change your dice</button></Section>
+  return <Section title="Your dice"><Dice3d className="dice-row" sizes={[20, 12, 8, 6]} set={s} still /><button className="quiet wide" onClick={() => show(diceSheet(s, x => void act('used', { set: { dice: JSON.stringify(x) } })))}>Change your dice</button></Section>
 }
