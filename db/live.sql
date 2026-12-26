@@ -805,3 +805,138 @@ create trigger end_area before update of turn, fighting on dnd.campaign for each
 revoke all on function dnd.end_area() from public;
 revoke all on function public.dnd_map(text, bigint) from public;
 grant execute on function public.dnd_map(text, bigint) to anon, authenticated;
+
+-- Backups of a whole campaign, for the DM alone. The database makes one each night that something changed and one before each
+-- fight, the DM can make more, and a restore keeps a copy of what it replaces. They hold every secret the campaign has.
+create table dnd.backup (
+  id uuid primary key default gen_random_uuid(), campaign_id uuid not null references dnd.campaign on delete cascade, at timestamptz not null default now(),
+  why text not null check (why in ('daily', 'fight', 'asked', 'restore')), rev bigint not null, -- rev is the campaign's when it was made, so an unchanged campaign is not copied again
+  info jsonb not null, data jsonb not null); -- info is what the list shows, so the list never has to open the backups themselves
+create index on dnd.backup (campaign_id, at desc);
+alter table dnd.backup enable row level security;
+
+-- Everything a campaign holds. Codes that open the DM's side and the map are left out, and so is the log, which is only a record.
+create function dnd.picture(gid uuid) returns jsonb language sql volatile set search_path = '' as $$
+  select jsonb_build_object('app', 'player-companion', 'v', 1, 'id', g.id, 'at', now(), 'log', (select coalesce(max(l.id), 0) from dnd.log l where l.campaign_id = g.id),
+    'campaign', to_jsonb(g) - array['id', 'dm_hash', 'map_hash', 'map_seen', 'topic', 'rev', 'lib_rev'],
+    'player', (select coalesce(jsonb_agg(to_jsonb(z) order by z.ord), '[]') from dnd.player z where z.campaign_id = g.id),
+    'item', (select coalesce(jsonb_agg(to_jsonb(z)), '[]') from dnd.item z where z.campaign_id = g.id),
+    'inv', (select coalesce(jsonb_agg(to_jsonb(z) order by z.ord), '[]') from dnd.inv z where z.campaign_id = g.id),
+    'shop', (select coalesce(jsonb_agg(to_jsonb(z) order by z.ord), '[]') from dnd.shop z where z.campaign_id = g.id),
+    'stock', (select coalesce(jsonb_agg(to_jsonb(z) order by z.ord), '[]') from dnd.stock z join dnd.shop y on y.id = z.shop_id where y.campaign_id = g.id),
+    'foe', (select coalesce(jsonb_agg(to_jsonb(z) order by z.ord), '[]') from dnd.foe z where z.campaign_id = g.id),
+    'saved', (select coalesce(jsonb_agg(to_jsonb(z)), '[]') from dnd.saved z where z.campaign_id = g.id))
+  from dnd.campaign g where g.id = gid $$;
+
+create function dnd.back_up(gid uuid, reason text) returns uuid language plpgsql set search_path = '' as $$
+declare d jsonb; r bigint; bid uuid;
+begin
+  select rev into r from dnd.campaign where id = gid for update; -- so nothing moves halfway through
+  d := dnd.picture(gid);
+  insert into dnd.backup (campaign_id, why, rev, info, data) values (gid, reason, r, jsonb_build_object('fighting', d->'campaign'->'fighting', 'items', jsonb_array_length(d->'item'), 'shops', jsonb_array_length(d->'shop'),
+    'foes', (select count(*) from jsonb_array_elements(d->'foe') z where z->>'kind' = 'monster'),
+    'players', (select coalesce(jsonb_agg(jsonb_build_object('id', p->'id', 'name', p->'name', 'line', p->'line', 'hp', p->'hp', 'max_hp', p->'max_hp', 'cp', p->'cp', 'things', (select count(*) from jsonb_array_elements(d->'inv') i where i->>'player_id' = p->>'id'))), '[]') from jsonb_array_elements(d->'player') p)), d)
+    returning id into bid;
+  -- 14 stay: 7 nightly ones and 7 of the rest, so an evening with many fights never pushes out last week.
+  delete from dnd.backup where id in (select z.id from (select b.id, row_number() over (partition by b.why = 'daily' order by b.at desc, b.id = bid desc) n from dnd.backup b where b.campaign_id = gid) z where z.n > 7);
+  return bid;
+end $$;
+
+create function dnd.daily_backup() returns void language plpgsql set search_path = '' as $$
+declare g uuid;
+begin
+  for g in select c.id from dnd.campaign c where c.rev is distinct from (select b.rev from dnd.backup b where b.campaign_id = c.id order by b.at desc limit 1) loop perform dnd.back_up(g, 'daily'); end loop;
+end $$;
+
+-- Runs before the change that opens a fight, so the backup holds the table as it was. A backup that fails never stops the fight.
+create function dnd.backup_fight() returns trigger language plpgsql set search_path = '' as $$
+begin
+  if old.rev is distinct from (select b.rev from dnd.backup b where b.campaign_id = old.id order by b.at desc limit 1)
+    and not exists (select 1 from dnd.backup b where b.campaign_id = old.id and b.why = 'fight' and b.at > now() - interval '5 minutes') then -- hiding and showing the board is not a new fight
+    begin perform dnd.back_up(old.id, 'fight');
+    exception when others then insert into dnd.log (campaign_id, kind, text, dm_only) values (old.id, 'say', 'The backup before this fight did not save.', true); end;
+  end if;
+  return new;
+end $$;
+create trigger backup_fight before update of fighting on dnd.campaign for each row when (new.fighting and not old.fighting and old.turn is null) execute function dnd.backup_fight();
+
+-- Writes rows from a backup into one table. Columns the backup does not know, because they are newer than it, keep their defaults.
+create function dnd.put_back(t text, r jsonb) returns void language plpgsql set search_path = '' as $$
+declare cols text; sets text;
+begin
+  select string_agg(quote_ident(attname), ', '), string_agg(format('%1$I = excluded.%1$I', attname), ', ') into cols, sets
+    from pg_catalog.pg_attribute where attrelid = ('dnd.' || quote_ident(t))::regclass and attnum > 0 and not attisdropped and r->0 ? attname;
+  if cols is null then return; end if;
+  execute format('insert into dnd.%1$I (%2$s) select %2$s from jsonb_populate_recordset(null::dnd.%1$I, $1)', t, cols) || case when t = 'player' then ' on conflict (id) do update set ' || sets else '' end using r;
+end $$;
+
+-- Puts a campaign, or one of its players, back the way a backup has it. Codes in use now stay in use.
+create function dnd.restore(gid uuid, d jsonb, who uuid) returns void language plpgsql set search_path = '' as $$
+declare c dnd.campaign; t text; r jsonb; mine jsonb := jsonb_build_object('campaign_id', gid);
+begin
+  if d->>'app' is distinct from 'player-companion' or d->>'v' is distinct from '1' or jsonb_typeof(d->'campaign') is distinct from 'object' then raise exception 'That is not a backup from this app.'; end if;
+  foreach t in array array['player', 'item', 'inv', 'shop', 'stock', 'foe', 'saved'] loop if jsonb_typeof(d->t) is distinct from 'array' then raise exception 'That is not a backup from this app.'; end if; end loop;
+  if exists (select 1 from jsonb_array_elements(d->'player') z join dnd.player p on p.id = (z->>'id')::uuid where p.campaign_id <> gid) then raise exception 'That backup belongs to another campaign.'; end if;
+  if who is not null and not exists (select 1 from jsonb_array_elements(d->'player') z where z->>'id' = who::text) then raise exception 'That player is not in this backup.'; end if;
+
+  if who is null then
+    delete from dnd.foe where campaign_id = gid; delete from dnd.inv where campaign_id = gid; delete from dnd.shop where campaign_id = gid; delete from dnd.saved where campaign_id = gid; delete from dnd.item where campaign_id = gid;
+    delete from dnd.player where campaign_id = gid and not exists (select 1 from jsonb_array_elements(d->'player') z where z->>'id' = dnd.player.id::text);
+    -- A new column on the campaign has to be named here to come back. The rest of the tables look after themselves.
+    select * into c from dnd.campaign where id = gid; c := jsonb_populate_record(c, d->'campaign');
+    update dnd.campaign set name = c.name, round = c.round, turn = c.turn, fighting = c.fighting, self_serve = c.self_serve, loot = c.loot, packs = c.packs where id = gid;
+    update dnd.campaign set area = c.area where id = gid; -- by itself, because a new turn clears it
+  else delete from dnd.inv where campaign_id = gid and player_id = who; end if;
+
+  select jsonb_agg(z || mine || jsonb_build_object('code', coalesce(p.code, case when exists (select 1 from dnd.player o where o.code = z->>'code') then dnd.new_code(8) else z->>'code' end), 'seen_at', p.seen_at)) into r
+    from jsonb_array_elements(d->'player') z left join dnd.player p on p.id = (z->>'id')::uuid where who is null or z->>'id' = who::text;
+  perform dnd.put_back('player', r);
+  if who is null then perform dnd.put_back('item', (select jsonb_agg(z || mine) from jsonb_array_elements(d->'item') z)); end if;
+  -- One player's things follow the library as it is now, so anything learned since stays known.
+  select jsonb_agg(z || mine || jsonb_build_object('item_id', i.id, 'data', coalesce(i.data, z->'data'), 'id', case when exists (select 1 from dnd.inv o where o.id = (z->>'id')::uuid) then gen_random_uuid() else (z->>'id')::uuid end)) into r
+    from jsonb_array_elements(d->'inv') z left join dnd.item i on i.id = (z->>'item_id')::uuid and i.campaign_id = gid
+    where (who is null and (z->>'player_id' is null or exists (select 1 from dnd.player p where p.id = (z->>'player_id')::uuid and p.campaign_id = gid))) or z->>'player_id' = who::text;
+  perform dnd.put_back('inv', r);
+  if who is null then
+    perform dnd.put_back('shop', (select jsonb_agg(z || mine) from jsonb_array_elements(d->'shop') z));
+    perform dnd.put_back('stock', (select jsonb_agg(z || jsonb_build_object('item_id', i.id)) from jsonb_array_elements(d->'stock') z join dnd.shop s on s.id = (z->>'shop_id')::uuid and s.campaign_id = gid left join dnd.item i on i.id = (z->>'item_id')::uuid and i.campaign_id = gid));
+    perform dnd.put_back('foe', (select jsonb_agg(z || mine) from jsonb_array_elements(d->'foe') z where z->>'player_id' is null or exists (select 1 from dnd.player p where p.id = (z->>'player_id')::uuid and p.campaign_id = gid)));
+    perform dnd.put_back('saved', (select jsonb_agg(z || mine) from jsonb_array_elements(d->'saved') z));
+  end if;
+  -- Hits since the backup never happened now, so the log must not offer to change or settle them.
+  update dnd.log set data = data - array['hit', 'miss', 'ask'] where campaign_id = gid and id > (d->>'log')::bigint and data is not null and (who is null or data->'hit'->>'to' = who::text);
+end $$;
+
+-- The DM's way to all of it. "do" is list, save, get (a backup, or without an id the campaign as it is now) or restore (from an id, or from a file's own data).
+create function public.dnd_backup(code text, a jsonb default '{}', lib bigint default 0) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare g dnd.campaign; d jsonb; who uuid := (a->>'player')::uuid; safe uuid; act text := coalesce(a->>'do', 'list'); r jsonb := '{}';
+begin
+  select * into g from dnd.campaign where dm_hash = dnd.hash(code) for update;
+  if not found then
+    if exists (select 1 from dnd.player p where dnd.tidy(p.code) = dnd.tidy(dnd_backup.code)) or exists (select 1 from dnd.campaign c where c.map_hash = dnd.hash(dnd_backup.code)) then raise exception 'Only the DM can do that.'; end if;
+    raise exception 'That code does not match a campaign.' using errcode = 'P0001', hint = 'code';
+  end if;
+  if length(a::text) > 8000000 then raise exception 'That file is too big to be a backup.'; end if;
+  if a ? 'id' then select b.data into d from dnd.backup b where b.id = (a->>'id')::uuid and b.campaign_id = g.id; if not found then raise exception 'That backup is gone.'; end if; end if;
+  case act
+  when 'list' then null;
+  when 'save' then perform dnd.back_up(g.id, 'asked');
+  when 'get' then return jsonb_build_object('data', coalesce(d, dnd.picture(g.id)));
+  when 'restore' then
+    d := coalesce(d, a->'data'); safe := dnd.back_up(g.id, 'restore');
+    begin perform dnd.restore(g.id, d, who);
+    exception when raise_exception then raise; when others then raise exception 'That backup could not be read. Nothing was changed.'; end;
+    insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, who, 'say', coalesce((select p.name from dnd.player p where p.id = who), 'The campaign') || ' was put back to an earlier backup.');
+    update dnd.campaign set rev = rev + 1, lib_rev = lib_rev + 1 where id = g.id returning * into g;
+    begin perform realtime.send(jsonb_build_object('rev', g.rev), 'rev', 'dnd-' || g.topic, false); exception when others then null; end;
+    r := jsonb_build_object('safe', safe, 'state', public.dnd_state(code, lib));
+  else raise exception 'The app does not know how to do that.';
+  end case;
+  return r || jsonb_build_object('backups', (select coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'at', b.at, 'why', b.why) || b.info order by b.at desc), '[]') from dnd.backup b where b.campaign_id = g.id));
+end $$;
+
+revoke all on function dnd.picture(uuid), dnd.back_up(uuid, text), dnd.daily_backup(), dnd.backup_fight(), dnd.put_back(text, jsonb), dnd.restore(uuid, jsonb, uuid) from public;
+revoke all on function public.dnd_backup(text, jsonb, bigint) from public;
+grant execute on function public.dnd_backup(text, jsonb, bigint) to anon, authenticated;
+-- Every night at 12:00 UTC, which is early morning in the US.
+do $$ begin if exists (select 1 from pg_catalog.pg_extension where extname = 'pg_cron') then perform cron.schedule('dnd-daily-backup', '0 12 * * *', 'select dnd.daily_backup()'); end if; end $$;

@@ -67,6 +67,8 @@ export type State = {
   role: 'dm' | 'player'; campaign: string; selfServe: boolean; newCode?: string; topic: string; rev: number; libRev: number; me: string | null; now: string; round: number; turn: string | null; fighting: boolean
   players: Player[]; inv: Held[]; shops: Shop[]; foes: Foe[]; log: LogLine[]; area?: Area | null; map?: { on: boolean; seen: string | null }; mapKey?: string; saved?: Saved[]; packs?: Pack[]; loot?: Record<string, LootScene>; library?: LibItem[]
 }
+/** One backup in the DM's list: what is in it, without the backup itself. */
+export type Backup = { id: string; at: string; why: 'daily' | 'fight' | 'asked' | 'restore'; fighting: boolean; items: number; shops: number; foes: number; players: { id: string; name: string; line: string; hp: number; max_hp: number; cp: number; things: number }[] }
 export type Line = [name: string, text: string]
 export type Monster = {
   id: string; name: string; size?: string; type?: string; align?: string; ac: number; hp: number; hd?: string; speed?: string; cr?: number; init?: number; ab?: number[]
