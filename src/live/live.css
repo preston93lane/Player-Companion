@@ -144,3 +144,11 @@ body:has(.ghost) .live-toast { opacity: .2; pointer-events: none }
 /* A button under a tracker takes its own line. */
 .rows .res:has(> .wide) { flex-wrap: wrap }
 .res > button.wide { flex-basis: 100% }
+
+/* Being next, group saves, fixing a hit and the recap */
+.now.soon, .soon { outline: 2px solid var(--gilt); outline-offset: -2px }
+.ask-line { border: 1px solid var(--gilt); border-radius: 5px; padding: 8px 12px }
+.groupsave .fields { display: flex; gap: 10px } .groupsave .fields .field { flex: 1; min-width: 0 }
+.dm-log li .fix { margin-left: 8px; min-height: 0; font-size: 14px }
+.recap table { width: 100%; border-collapse: collapse } .recap th, .recap td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right } .recap th:first-child, .recap td:first-child { text-align: left }
+.groupsave .res { display: flex; align-items: center; gap: 10px } .groupsave .res > span { flex: 1; min-width: 0 } .groupsave .res > button { flex: none; width: auto }

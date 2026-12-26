@@ -6,7 +6,7 @@ import { useTable } from './api'
 import { setArea } from './aim'
 import { equipped } from './items'
 import { Play } from './Play'
-import { ConSave, conSaves, shieldAC } from './powers'
+import { ConSave, conSaves, SaveAsk, savesDue, shieldAC } from './powers'
 import { Bag } from './Bag'
 import { Mine } from './Mine'
 import { Toast, useSheet } from './parts'
@@ -26,7 +26,13 @@ export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>
   // A hit while concentrating leaves a save to roll, and it comes up by itself.
   const due = conSaves(me), [later, setLater] = useState('')
   useEffect(() => { if (!me.used?.conc) setLater(''); else if (!me.conditions.includes('concentrating')) void act('used', { set: { conc: null } }) }, [me.used?.conc, me.conditions, act])
-  const conc = due.length > 0 && later !== due.join() ? { title: 'Keep concentrating?', body: <ConSave key={due.join()} me={me} c={c} players={s.players} dc={due[0]} more={due.slice(1)} act={act} /> } : null
+  // Being next comes with a nudge, so turns don't start cold.
+  const order = s.foes.filter(f => f.id === s.turn || f.player_id === me.id || !(f.kind === 'monster' && f.state === 'down')), at = order.findIndex(f => f.id === s.turn)
+  const soon = s.fighting && at >= 0 && order.length > 1 && order[(at + 1) % order.length].player_id === me.id
+  useEffect(() => { if (!soon) return; say({ text: 'You’re up next. Get ready.' }); try { navigator.vibrate?.([60, 60, 60]) } catch { /* not on this phone */ } }, [soon, say])
+  const asked = savesDue(me), [skipped, setSkipped] = useState(''), key = JSON.stringify(asked)
+  const conc = asked.length && skipped !== key ? { title: 'Roll a saving throw', body: <SaveAsk key={key} me={me} c={c} players={s.players} due={asked} act={act} /> }
+    : due.length > 0 && later !== due.join() ? { title: 'Keep concentrating?', body: <ConSave key={due.join()} me={me} c={c} players={s.players} dc={due[0]} more={due.slice(1)} act={act} /> } : null
   useEffect(() => { setArea(s.area ?? null); return () => setArea(null) }, [s.area])
   // Tell the player about things that happened to them: damage, loot, their turn, a shop opening.
   const heard = useRef(s.log[0]?.id ?? 0)
@@ -37,7 +43,7 @@ export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>
   const go = (t: string) => { setTab(t); scrollTo(0, 0) }, mine = s.turn && s.foes.find(f => f.id === s.turn)?.player_id === me.id, open = s.shops.length
   return <div className="sheet table-app">
     {away && <p className="notkept" role="status">Reconnecting to the table…</p>}
-    <main>{due.length > 0 && later === due.join() && <button className="main wide" onClick={() => setLater('')}>Roll to keep concentrating (DC {due[0]})</button>}{tab === 'play' ? <Play s={s} me={me} c={c} bag={bag} act={act} show={sheet.show} close={sheet.close} toBag={() => go('bag')} toSheet={() => go('sheet')} />
+    <main>{asked.length > 0 && skipped === key && <button className="main wide" onClick={() => setSkipped('')}>Roll your saving throw (DC {asked[0].dc})</button>}{due.length > 0 && later === due.join() && <button className="main wide" onClick={() => setLater('')}>Roll to keep concentrating (DC {due[0]})</button>}{tab === 'play' ? <Play s={s} me={me} c={c} bag={bag} act={act} show={sheet.show} close={sheet.close} toBag={() => go('bag')} toSheet={() => go('sheet')} />
       : tab === 'bag' ? <Bag s={s} me={me} c={c} bag={bag} act={act} show={sheet.show} close={sheet.close} tab={bagTab} setTab={setBagTab} />
       : <Mine me={me} c={c} bag={bag} act={act} show={sheet.show} leave={leave} campaign={s.campaign} />}</main>
     <nav className="tabs" aria-label="Main">
@@ -45,6 +51,6 @@ export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>
       <button aria-current={tab === 'bag' && bagTab !== 'shops' ? 'page' : undefined} onClick={() => { setBagTab('mine'); go('bag') }}>Bag</button>
       {open > 0 && <button aria-current={tab === 'bag' && bagTab === 'shops' ? 'page' : undefined} onClick={() => { setBagTab('shops'); go('bag') }}>{open > 1 ? 'Shops' : 'Shop'}</button>}
       <button aria-current={tab === 'sheet' ? 'page' : undefined} onClick={() => go('sheet')}>Character</button></nav>
-    {sheet.pop}<Pop sheet={conc} close={() => setLater(due.join())} /><Toast note={note} close={() => say(null)} />
+    {sheet.pop}<Pop sheet={conc} close={() => asked.length && skipped !== key ? setSkipped(key) : setLater(due.join())} /><Toast note={note} close={() => say(null)} />
   </div>
 }

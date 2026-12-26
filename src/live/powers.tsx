@@ -63,3 +63,21 @@ export function MajestyBack({ c, used, go }: { c: Character; used: Used; go: (se
   const open = slots(c).find(s => s.lv >= 3 && (Number(used[`slot:${s.lv}`]) || 0) < s.n)
   return Number(used['res:Mantle of Majesty']) && open ? <button className="quiet wide" onClick={() => go({ [`slot:${open.lv}`]: (Number(used[`slot:${open.lv}`]) || 0) + 1, 'res:Mantle of Majesty': null })}>Spend a level {open.lv} slot to get it back</button> : null
 }
+
+export type SaveDue = { ab: string; dc: number; by: number; half: boolean; what: string; from?: string | null }
+/** Saving throws the DM is waiting on. */
+export const savesDue = (me: Pick<Player, 'used'>): SaveDue[] => { try { const l = JSON.parse(String(me.used?.saves || '[]')); return Array.isArray(l) ? l : [] } catch { return [] } }
+/** Roll one, and whatever damage it leaves applies itself. */
+export function SaveAsk({ me, c, players, due, act }: { me: Player; c: Character | null; players: Player[]; due: SaveDue[]; act: Act }) {
+  const q = due[0], save = checks(c, me).find(x => x.id === 'save:' + q.ab)!, given = boons(me, players), b = boost(given, 'save', { conditions: me.conditions, turn: me.used?.turn, ability: q.ab })
+  // Paralyzed, stunned and the like fail Strength and Dexterity saves whatever the die says.
+  const helpless = (q.ab === 'str' || q.ab === 'dex') && ['paralyzed', 'petrified', 'stunned', 'unconscious'].some(x => me.conditions.includes(x))
+  const tell = (text: string) => void act('roll', { text })
+  return <><p><b>{save.title}, DC {q.dc}</b>{q.what ? ` against ${q.what}` : ''}.{q.by > 0 && ` Fail: ${q.by} damage. Save: ${q.half ? Math.floor(q.by / 2) : 'none'}.`}</p>
+    <Roller ask={{ title: save.title, hit: save.hit, adv: Math.min(1, save.adv + +b.adv), note: [save.note, ...b.why].filter(Boolean).join(' '), extras: [], auto: b.auto, offer: b.offer, luck: lucky(c), versus: versus(c) }} tell={tell} done={(used, r) => {
+      const passed = !helpless && r.total !== undefined && r.total >= q.dc, take = passed ? q.half ? Math.floor(q.by / 2) : 0 : q.by
+      void act('used', { set: { ...spendBoons(given, 'save', used), saves: due.length > 1 ? JSON.stringify(due.slice(1)) : null } })
+      if (q.by) tell(`${passed ? 'saves' : 'fails'}${take ? ` and takes ${take}` : ' and takes nothing'}.`); else tell(passed ? 'saves.' : 'fails the save.')
+      if (take) void act('hp', { by: -take, from: q.from ?? null })
+    }} /></>
+}

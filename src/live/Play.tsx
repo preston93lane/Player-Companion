@@ -30,7 +30,7 @@ export function Play(p: Props) {
   useEffect(() => setOpened([]), [s.turn])
   const off = s.fighting && !!s.turn && !mine, live = useRef<Now>({ used, turn, off }); live.current = { used, turn, off }
   const [menu, setMenu] = useState<Slot | null>(null), shut = () => setMenu(null)
-  const tell = (text: string) => void act('roll', { text })
+  const tell = (text: string, extra?: object) => void act('roll', { text, ...extra })
   const given = boons(me, s.players), spend = (set: Record<string, unknown>) => void act('used', { set })
   const insp = used.insp ? () => { void use({ insp: null }); tell('uses Heroic Inspiration.') } : undefined
   const m = c && movesOf({ ...p, c, use, tell, insp, given, now: () => live.current })
@@ -72,13 +72,13 @@ export function HpPad({ me, go }: { me: Pick<Player, 'hp' | 'max_hp' | 'temp'>; 
 }
 
 function Fight({ s, me, c, act, show, close, foe, mine, turn, move, pick, pending }: Props & { pending?: string; foe: State['foes'][0]; mine: boolean; turn: Turn; move: (feet: number) => void; pick: (k: Slot) => void }) {
-  const [t, setT] = useState(''), max = (me.speed ?? 30) * (1 + dashes(turn)), left = max - (turn.move ?? 0), i = s.foes.findIndex(f => f.id === s.turn), mineAt = s.foes.findIndex(f => f.id === foe.id)
-  const wait = i < 0 ? 0 : (mineAt - i + s.foes.length) % s.foes.length
+  const [t, setT] = useState(''), max = (me.speed ?? 30) * (1 + dashes(turn)), left = max - (turn.move ?? 0), order = s.foes.filter(f => f.id === s.turn || f.id === foe.id || !(f.kind === 'monster' && f.state === 'down')), i = order.findIndex(f => f.id === s.turn), mineAt = order.findIndex(f => f.id === foe.id)
+  const wait = i < 0 ? 0 : (mineAt - i + order.length) % order.length
   const todo = [!turn.action && 'action', pending, !turn.bonus && 'bonus action', left > 0 && `${left} ft of movement`].filter(Boolean)
   if (foe.init === null) return <Section title="Roll initiative" className="now"><p>Roll a d20. The app adds your {sign(me.init_bonus ?? 0)}.</p><form className="throw" onSubmit={e => { e.preventDefault(); if (+t) void act('init', { total: +t + (me.init_bonus ?? 0) }) }}>
     <button type="button" className="main" onClick={() => { let v = 1 + Math.floor(Math.random() * 20); if (v === 1 && lucky(c)) v = 1 + Math.floor(Math.random() * 20); void act('init', { total: v + (me.init_bonus ?? 0) }) }}>Roll for me</button><label>or type your d20<input inputMode="numeric" placeholder="1–20" value={t} onChange={e => setT(e.target.value.replace(/\D/g, '').slice(0, 2) && String(Math.min(20, +e.target.value.replace(/\D/g, '').slice(0, 2))))} /></label>{+t > 0 && <button className="main">Use {+t + (me.init_bonus ?? 0)}</button>}</form></Section>
   const Tile = ({ k, n }: { k: Slot; n: string }) => <button className={'eco' + (turn[k] ? ' spent' : '')} aria-haspopup="dialog" aria-label={`${SLOT[k]}: ${turn[k] ? 'used' : 'not used yet'}. See your choices.`} onClick={() => pick(k)}><b>{n}</b><small>{turn[k] ? 'Used' : 'Choose'}</small></button>
-  return <Section title={mine ? 'Your turn' : !s.turn ? 'Waiting to start' : wait === 1 ? 'You are next' : `${wait} turns until yours`} side={<span className="help">Round {s.round}</span>} className={mine ? 'now' : ''} keep={mine ? undefined : 'fight'}>
+  return <Section title={mine ? 'Your turn' : !s.turn ? 'Waiting to start' : wait === 1 ? 'You are next' : `${wait} turns until yours`} side={<span className="help">Round {s.round}</span>} className={mine ? 'now' : wait === 1 ? 'soon' : ''} keep={mine ? undefined : 'fight'}>
     <ol className="order">{s.foes.map(f => <li key={f.id} className={(f.id === s.turn ? 'on' : '') + (f.state === 'down' ? ' down' : '')} aria-current={f.id === s.turn ? 'true' : undefined}><b>{f.player_id === me.id ? 'You' : f.name}</b>{(f.state && f.state !== 'fresh' || f.conditions.length > 0) && <small>{[f.state !== 'fresh' && HEALTH[f.state ?? ''], ...f.conditions.map(condName)].filter(Boolean).join(', ')}</small>}</li>)}</ol>
     <div className="economy"><Tile k="action" n="Action" /><Tile k="bonus" n="Bonus" /><Tile k="reaction" n="Reaction" />
       <div className={'eco move' + (left <= 0 ? ' spent' : '')}><b>{left} ft</b><small>Movement</small><span><button aria-label="Move 5 feet" disabled={left <= 0} onClick={() => move((turn.move ?? 0) + 5)}>−5</button><button aria-label="Take back 5 feet" disabled={!turn.move} onClick={() => move((turn.move ?? 0) - 5)}>+5</button></span></div></div>
@@ -115,7 +115,7 @@ type How = 'reaction' | 'offhand' | 'readied' | 'nick' | 'cleave'
 type Now = { used: Used; turn: Turn; off: boolean }
 export type Moves = ReturnType<typeof movesOf>
 /** Everything this character can do, and what tapping it opens. now() is read when something is used, so a sheet left open while the turn moves on cannot save an old turn. */
-function movesOf({ s, me, c, bag, act, show, close, use, tell, insp, given, now }: Props & { c: Character; given: Boon[]; insp?: () => void; use: (set: Record<string, unknown>) => Promise<boolean>; tell: (t: string) => void; now: () => Now }) {
+function movesOf({ s, me, c, bag, act, show, close, use, tell, insp, given, now }: Props & { c: Character; given: Boon[]; insp?: () => void; use: (set: Record<string, unknown>) => Promise<boolean>; tell: (t: string, extra?: object) => void; now: () => Now }) {
   const list = attacks(c), res = resources(c), f = features(c), sp = readySpells(c), sl = slots(c), n = (key: string) => Number(now().used[key] ?? 0), fight = s.fighting
   const held = (a: Attack) => bag.find(h => h.worn && h.data.name === a.name && h.data.base), per = attacksPer(c)
   const dice = res.find(r => r.name.startsWith('Superiority dice')), diceLeft = dice ? dice.max - Math.min(dice.max, n('res:' + dice.name)) : 0
@@ -134,6 +134,7 @@ function movesOf({ s, me, c, bag, act, show, close, use, tell, insp, given, now 
   const swing = (a: Attack, start?: string, as?: How) => {
     const how = as ?? (fight && !now().off ? asExtra(c, list, now().turn, a, per) : undefined), extra = how === 'offhand' || how === 'nick' || how === 'cleave'
     const aiming = aim(false, SPELL.has(a.id), a.name, undefined, SPELL.has(a.id) && isArea(SPELL.get(a.id)!)), v = a.hit ? vex() : undefined, miss = onMiss(c, a, f)
+    if (fight && a.dc && SPELL.get(a.id)?.save) aiming.save = { ab: SPELL.get(a.id)!.save, dc: +(a.dc.match(/\d+$/)?.[0] ?? 10), half: !!miss }
     // With the Vex target already picked, or with nobody to pick, its Advantage is on from the start.
     const vexing = !!v && (aiming.targets.length === 0 || !!aiming.pre?.includes(v.id))
     const savage = !!WEAPON.get(a.id) && hasFeat(c, 'savage-attacker') && !(fight && now().turn.on?.some(x => x.startsWith('savage:')))
@@ -191,7 +192,7 @@ function movesOf({ s, me, c, bag, act, show, close, use, tell, insp, given, now 
         {done && x.lv === 0 && x.save && x.dice && f.some(y => y.id === 'evoker_potent-cantrip') && <p className="help">Potent Cantrip: a creature that saves still takes half.</p>}
         {done && marking && <Mark />}
         {done && share && <Share many={share === 'bless' ? 3 + Math.max(0, level - x.lv) : 1} />}
-        {done && w && !share && !marking && (x.atk || x.dice) && <Roller ask={{ title: x.name, aim: heals(x) || x.dtype.length ? { ...aim(heals(x), true, x.name, x.name === 'Guiding Bolt' ? 'guiding-bolt' : undefined, isArea(x)), sculpt: x.save && /evocation/i.test(x.school) && knows(c, 'evoker_sculpt-spells') ? 1 + level : 0 } : undefined, hit: x.atk ? w.hit.value : undefined, adv: x.atk ? startAt(boosted()) : 0, dis: x.atk ? boosted().dis : false, luck: lucky(c), auto: x.atk ? boosted().auto : [], offer: x.atk ? boosted().offer : [], dc: x.save ? `${abName(x.save)} save, DC ${w.dc.value}` : undefined, dmg: x.dice ? `${spellDice(x, w)} ${(x.dtype[0] ?? 'healing').toLowerCase()}` : undefined, extras: [], low: adept(c, x)?.low, note: [...(x.atk ? boosted().why : []), x.up && `${x.lv ? 'With a higher slot' : 'As you level up'}: ${x.up}`].filter(Boolean).join(' ') || undefined }} tell={tell} insp={insp} done={used => { const set = x.atk ? spendBoons(given, 'attack', used) : {}; if (Object.keys(set).length) void use(set); close() }} />}
+        {done && w && !share && !marking && (x.atk || x.dice) && <Roller ask={{ title: x.name, aim: heals(x) || x.dtype.length ? { ...aim(heals(x), true, x.name, x.name === 'Guiding Bolt' ? 'guiding-bolt' : undefined, isArea(x)), sculpt: x.save && /evocation/i.test(x.school) && knows(c, 'evoker_sculpt-spells') ? 1 + level : 0, save: fight && x.save && !heals(x) ? { ab: x.save, dc: w.dc.value, half: /half as much/i.test(x.text) || !x.lv && f.some(y => y.id === 'evoker_potent-cantrip') } : undefined } : undefined, hit: x.atk ? w.hit.value : undefined, adv: x.atk ? startAt(boosted()) : 0, dis: x.atk ? boosted().dis : false, luck: lucky(c), auto: x.atk ? boosted().auto : [], offer: x.atk ? boosted().offer : [], dc: x.save ? `${abName(x.save)} save, DC ${w.dc.value}` : undefined, dmg: x.dice ? `${spellDice(x, w)} ${(x.dtype[0] ?? 'healing').toLowerCase()}` : undefined, extras: [], low: adept(c, x)?.low, note: [...(x.atk ? boosted().why : []), x.up && `${x.lv ? 'With a higher slot' : 'As you level up'}: ${x.up}`].filter(Boolean).join(' ') || undefined }} tell={tell} insp={insp} done={used => { const set = x.atk ? spendBoons(given, 'attack', used) : {}; if (Object.keys(set).length) void use(set); close() }} />}
         <SpellCard c={c} id={id} from={from} ab={ab} /></> }
     show({ title: x.name, body: <Cast /> })
   }
@@ -297,7 +298,7 @@ export function afterRest(used: Used, c: Character | null, long: boolean): Used 
   if (long) return { ...(used.own ? { own: used.own.map(o => ({ ...o, u: 0 })) } : {}), ...(used.insp || c?.species === 'human' ? { insp: true } : {}) }
   const out: Used = { ...used }; delete out.turn
   delete out.vex
-  delete out.conc; delete out.majesty
+  delete out.conc; delete out.majesty; delete out.saves
   for (const k of ['buff:bardic', 'buff:bless', 'buff:guidance', 'buff:help']) delete out[k]   // none of these outlasts an hour's rest
   if (out.own) out.own = out.own.map(o => o.rest === 'short' ? { ...o, u: 0 } : o)
   if (c) { for (const r of resources(c)) { const k = 'res:' + r.name; if (/^Short/.test(r.back)) delete out[k]; else if (/^One back/.test(r.back) && Number(out[k])) { if (Number(out[k]) > 1) out[k] = Number(out[k]) - 1; else delete out[k] } } if (c.classId === 'warlock') for (const k of Object.keys(out)) if (k.startsWith('slot:')) delete out[k] }

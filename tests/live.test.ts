@@ -306,3 +306,27 @@ test('a hit while concentrating leaves a save to roll, and temporary hit points 
   await expect(hit(a, { hits: [{ id: '00000000-0000-0000-0000-000000000000', by: 4 }], temp: true })).rejects.toThrow(/Only players/)
   await dm('delplayer', { player: e.id })
 })
+test('the DM can change what a hit did, settle group saves, and gets a recap', async () => {
+  const hit = (p: any, x: object) => L.call('dnd_hit', { code: p.code, a: x })
+  await dm('end', { clear: true })
+  let s = await dm('player', { name: 'Fir', max_hp: 30 }); const p = s.players.find((x: any) => x.name === 'Fir')
+  await dm('foes', { list: [{ name: 'Imp', max_hp: 20 }, { name: 'Imp', max_hp: 20 }] }); await dm('gather'); s = await see()
+  const imps = s.foes.filter((f: any) => f.kind === 'monster'), [one, two] = imps.map((f: any) => f.id), hp = async () => (await see()).foes.filter((f: any) => f.kind === 'monster').map((f: any) => f.hp)
+  await dm('goto', { id: s.foes.find((f: any) => f.player_id === p.id).id })
+  await hit(p, { hits: [{ id: one, by: 7 }], what: 'Axe' }); let line = (await see()).log[0]
+  expect(line.data.hit).toMatchObject({ to: one, n: -7, dhp: -7, from: p.id }); expect(JSON.stringify((await see(p)).log)).not.toContain('"data":{')
+  await expect(as(p, 'fix', { log: line.id, to: two, by: 3 })).rejects.toThrow(/Only the DM/)
+  await dm('fix', { log: line.id, to: two, by: 5 }); expect(await hp()).toEqual([20, 15])
+  await dm('fix', { log: line.id, to: two, by: 0 }); expect(await hp()).toEqual([20, 20])
+  await dm('fix', { log: line.id, to: one, by: 6 }); expect(await hp()).toEqual([14, 20])
+  // a miss can become a hit
+  await as(p, 'roll', { text: 'misses.', miss: { to: two, what: 'Axe' } }); line = (await see()).log[0]; await dm('fix', { log: line.id, to: two, by: 4 }); expect(await hp()).toEqual([14, 16])
+  await as(p, 'roll', { text: 'casts.', ask: { ab: 'dex', dc: 13, by: 10, half: true, what: 'Flame', to: [one, two, p.id] } }); line = (await see()).log[0]
+  const settle = { log: line.id, ab: 'dex', dc: 13, by: 10, half: true, what: 'Flame', players: [p.id], foes: [{ id: one, by: 10 }, { id: two, by: 5 }] }
+  await dm('save', settle); expect(await hp()).toEqual([4, 11]); await expect(dm('save', settle)).rejects.toThrow(/already settled/)
+  expect(JSON.parse(who(await see(p), p).used.saves)).toEqual([{ ab: 'dex', dc: 13, by: 10, half: true, what: 'Flame', from: p.id }])
+  await as(p, 'hp', { by: -5, from: p.id })
+  await dm('end', { clear: true }); const recap = (await see()).log[0].data.recap
+  expect(recap.players.find((x: any) => x.id === p.id)).toMatchObject({ dealt: 25, biggest: 10, taken: 5 })
+  await dm('delplayer', { player: p.id })
+})
