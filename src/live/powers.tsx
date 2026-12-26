@@ -1,3 +1,5 @@
+import { condsIn } from './moves'
+import { condName } from './parts'
 import { itemVs, usesKey, working } from './magic'
 import { useState } from 'react'
 import type { Character } from '../rules/character'
@@ -76,12 +78,15 @@ export function SaveAsk({ bag, me, c, players, due, act }: { bag: Held[]; me: Pl
   const q = due[0], save = checks(c, me).find(x => x.id === 'save:' + q.ab)!, given = boons(me, players), b = boost(given, 'save', { conditions: me.conditions, turn: me.used?.turn, ability: q.ab })
   // Paralyzed, stunned and the like fail Strength and Dexterity saves whatever the die says.
   const helpless = (q.ab === 'str' || q.ab === 'dex') && ['paralyzed', 'petrified', 'stunned', 'unconscious'].some(x => me.conditions.includes(x))
-  const tell = (text: string) => void act('roll', { text })
-  return <><p><b>{save.title}, DC {q.dc}</b>{q.what ? ` against ${q.what}` : ''}.{q.by > 0 && ` Fail: ${q.by} damage. Save: ${q.half ? Math.floor(q.by / 2) : 'none'}.`}</p>
+  const tell = (text: string) => void act('roll', { text }), conds = condsIn(q.what), what = q.what.replace(/ ?\(fail: [^)]*\)$/, '') || 'it'
+  return <><p><b>{save.title}, DC {q.dc}</b>{q.what ? ` against ${what}` : ''}.{conds.length > 0 && ` Fail: ${conds.map(condName).join(', ')}.`}{q.by > 0 && ` Fail: ${q.by} damage. Save: ${q.half ? Math.floor(q.by / 2) : 'none'}.`}</p>
     <Roller ask={{ title: save.title, hit: save.hit, adv: Math.min(1, save.adv + +b.adv), note: [save.note, ...b.why].filter(Boolean).join(' '), extras: [], auto: b.auto, offer: b.offer, luck: lucky(c), versus: [...versus(c), ...itemVs(bag, me.used, 'save')] }} tell={tell} done={(used, r) => {
       const passed = !helpless && r.total !== undefined && r.total >= q.dc, take = passed ? q.half ? Math.floor(q.by / 2) : 0 : q.by
       void act('used', { set: { ...spendBoons(given, 'save', used), saves: due.length > 1 ? JSON.stringify(due.slice(1)) : null } })
-      if (q.by) tell(`${passed ? 'saves' : 'fails'}${take ? ` and takes ${take}` : ' and takes nothing'}.`); else tell(passed ? 'saves.' : 'fails the save.')
+      const falls = passed ? [] : conds, so = falls.length ? ` Now ${falls.map(condName).join(' and ')}.` : ''
+      // Before the damage: dropping to 0 hit points ends concentration, and a list sent afterwards would bring it back.
+      if (falls.some(k => !me.conditions.includes(k))) void act('conditions', { list: [...new Set([...me.conditions, ...falls])] })
+      if (q.by) tell(`${passed ? 'saves' : 'fails'}${take ? ` and takes ${take}` : ' and takes nothing'}.${so}`); else tell(passed ? 'saves.' : 'fails the save.' + so)
       if (take) void act('hp', { by: -take, from: q.from ?? null })
     }} /></>
 }

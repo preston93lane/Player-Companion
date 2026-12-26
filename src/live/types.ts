@@ -71,7 +71,7 @@ export type Line = [name: string, text: string]
 export type Monster = {
   id: string; name: string; size?: string; type?: string; align?: string; ac: number; hp: number; hd?: string; speed?: string; cr?: number; init?: number; ab?: number[]
   save?: Record<string, number>; skill?: Record<string, number>; vuln?: string; res?: string; imm?: string; sense?: string; lang?: string; src?: string; notes?: string
-  traits?: Line[]; actions?: Line[]; bonus?: Line[]; reactions?: Line[]; legendary?: Line[]
+  traits?: Line[]; actions?: Line[]; bonus?: Line[]; reactions?: Line[]; legendary?: Line[]; lair?: Line[]
 }
 /** Sends one change. Resolves to false, with the reason already on screen, when the table says no. */
 export type Act = (act: string, a?: object, undo?: { text: string; act: string; a: object }) => Promise<boolean>
