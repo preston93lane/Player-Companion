@@ -1,7 +1,8 @@
 import { readLines } from './moves'
 import type { Line, LibItem, Monster } from './types'
 /** The DM's own big list, from the DM Screen's public repository. Fetched only when asked for, and never bundled here. */
-const BIG = 'https://raw.githubusercontent.com/preston93lane/dnd-tracker/main/all-monsters.json'
+// The first copy sits on the same site as this app, so where the app opens, it does too. GitHub's raw files turn people away when they are busy.
+const BIG = ['https://preston93lane.github.io/dnd-tracker/all-monsters.json', 'https://raw.githubusercontent.com/preston93lane/dnd-tracker/main/all-monsters.json']
 type Old = Record<string, any>
 const num = (v: any): number => { if (typeof v === 'number') return v; const s = String(v ?? ''); if (/^\d+\/\d+$/.test(s)) { const [a, b] = s.split('/'); return +a / +b } return parseFloat(s) || 0 }
 const list = (v: any): Line[] | undefined => Array.isArray(v) && v.length ? v.map(a => typeof a === 'object' ? [String(a.name ?? ''), String(a.desc ?? '')] as Line : ['', String(a)] as Line) : typeof v === 'string' && v.trim() ? [['', v]] : undefined
@@ -22,7 +23,8 @@ const KEEP = 'monsters-2'   // a new name whenever fromOld learns to read more
 type Kept = { at: number; list: Monster[] }
 const kept = async () => { const d = await store(); return new Promise<Kept | undefined>((ok, no) => { const q = d.transaction('kv').objectStore('kv').get(KEEP); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error) }) }
 const keep = async (list: Monster[]) => { const d = await store(); const kv = d.transaction('kv', 'readwrite').objectStore('kv'); kv.delete('monsters'); kv.put({ at: Date.now(), list } satisfies Kept, KEEP) }
-const download = async () => { const r = await fetch(BIG); if (!r.ok) throw new Error(String(r.status)); const j: any = await r.json(), list = (Array.isArray(j) ? j : j.results ?? j.monsters ?? []).filter((m: Old) => m?.name).map(fromOld) as Monster[]; void keep(list).catch(() => undefined); return list }
+const read = async (from: string) => { const r = await fetch(from); if (!r.ok) throw new Error(String(r.status)); const j: any = await r.json(), list = (Array.isArray(j) ? j : j.results ?? j.monsters ?? []).filter((m: Old) => m?.name).map(fromOld) as Monster[]; if (!list.length) throw new Error('empty'); return list }
+const download = async () => { const list = await read(BIG[0]).catch(() => read(BIG[1])); void keep(list).catch(() => undefined); return list }
 let big: Promise<Monster[]> | undefined
 export const bigList = () => big ??= kept().catch(() => undefined).then(k => { if (!k?.list.length) return download(); if (Date.now() - k.at > 6048e5) void download().catch(() => undefined); return k.list }).catch(e => { big = undefined; throw e })
 export const homebrew = (l: LibItem[]) => l.filter(i => i.dm.mon).map(i => ({ ...i.dm.mon!, id: 'own:' + i.id, src: 'Homebrew' }))
