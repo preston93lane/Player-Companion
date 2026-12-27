@@ -21,3 +21,7 @@ test('the big list has a second place to come from, and can be asked for again',
   up = 0; const { bigList } = await import('../src/live/monsters'); await expect(bigList()).rejects.toThrow('503')
   up = 1; expect((await bigList()).map(m => m.name)).toEqual(['Ash Wisp']); expect(asked).toEqual(['preston93lane.github.io', 'raw.githubusercontent.com', 'preston93lane.github.io', 'raw.githubusercontent.com'])
 })
+test('a monster that names no book is marked as added by the DM, with no made-up challenge', async () => {
+  const { fromOld, crText } = await import('../src/live/monsters'), own = fromOld({ name: 'Rime Hound', armor_class: 14, hit_points: 40 }), book = fromOld({ name: 'Rat', document__slug: 'wotc-srd', challenge_rating: '0' })
+  expect([own.src, crText(own.cr)]).toEqual(['Added by you', '?']); expect([book.src, crText(book.cr)]).toEqual(['5e', '0'])
+})
