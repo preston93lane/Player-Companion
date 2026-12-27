@@ -147,7 +147,7 @@ function NoteBox({ name, value, save }: { name: string; value: string; save: (v:
 
 export function useMonsters(p: DmProps) {
   const srd = useLoad(srdMonsters), [big, setBig] = useState<Monster[] | null>(null), [busy, setBusy] = useState(true), own = useMemo(() => homebrew(p.s.library ?? []), [p.s.library])
-  useEffect(() => { let on = true; bigList().then(l => on && setBig(l), () => on && p.say('Your DM Screen monster list did not load. The 2024 monsters and your homebrew are here.')).finally(() => on && setBusy(false)); return () => { on = false } }, [])   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { let on = true; bigList().then(l => on && setBig(l), () => on && p.say('The big monster list did not load. The 2024 monsters and any on your Homebrew tab still work. Open this tab again to retry.')).finally(() => on && setBusy(false)); return () => { on = false } }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   return { busy, list: useMemo(() => [...own, ...(srd ?? []).map(m => ({ ...m, src: '5.5e' })), ...(big ?? [])], [own, srd, big]) }
 }
 export function findMonsters(l: Monster[], q: string) { const t = q.trim().toLowerCase(); return t ? l.filter(m => m.name.toLowerCase().includes(t)).sort((a, b) => +b.name.toLowerCase().startsWith(t) - +a.name.toLowerCase().startsWith(t) || +(b.name.toLowerCase() === t) - +(a.name.toLowerCase() === t)) : l }

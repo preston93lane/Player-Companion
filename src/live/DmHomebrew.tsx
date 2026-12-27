@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { DmProps } from './Dm'
+import { importBackup } from './backup'
 import { pack } from './DmFight'
+import { Import } from './DmParty'
 import { crText, homebrew } from './monsters'
 import type { Line, Monster } from './types'
 
@@ -18,6 +20,7 @@ export function MonsterForm({ m, save }: { m?: Monster; save: (m: Monster) => vo
 }
 export function DmHomebrew(p: DmProps) {
   const { s, act, show, close, say } = p, l = homebrew(s.library ?? []), [edit, setEdit] = useState<{ id?: string; m?: Monster; n: number }>({ n: 0 }), next = (id?: string, m?: Monster) => setEdit({ id, m, n: edit.n + 1 })
-  return <div className="split brew"><section className="panel"><h2>Your homebrew monsters</h2><div className="panel-body">{l.length ? <ul className="rows">{l.map(m => { const id = m.id.slice(4); return <li key={id} className="res"><span><b>{m.name}</b><small>CR {m.cr === undefined ? '?' : crText(m.cr)} · AC {m.ac} · HP {m.hp}</small></span><span className="acts"><button className="quiet small" onClick={() => void act('foes', { list: [pack(m)] }).then(ok => ok && say(`${m.name} added.`))}>+ Add</button><button className="quiet small" onClick={() => next(id, m)}>Edit</button><button className="quiet small danger" aria-label={`Delete ${m.name}`} onClick={() => show({ title: `Delete ${m.name}?`, body: <button className="quiet danger wide" onClick={() => { close(); void act('delitem', { id }); if (edit.id === id) next() }}>Delete</button> })}>✕</button></span></li> })}</ul> : <p className="help">No homebrew monsters yet. Fill in the editor, or clone one from the Bestiary.</p>}</div></section>
+  const bring = async (text: string) => { close(); try { say(`${await importBackup(text, act, s)} brought in.`) } catch (e) { say(e instanceof SyntaxError ? 'Those are not monsters from your DM Screen.' : (e as Error).message) } }
+  return <div className="split brew"><section className="panel"><h2>Your homebrew monsters<span className="side"><button onClick={() => show({ title: 'Bring in your homebrew', body: <Import brew go={t => void bring(t)} /> })}>From DM Screen</button></span></h2><div className="panel-body">{l.length ? <ul className="rows">{l.map(m => { const id = m.id.slice(4); return <li key={id} className="res"><span><b>{m.name}</b><small>CR {m.cr === undefined ? '?' : crText(m.cr)} · AC {m.ac} · HP {m.hp}</small></span><span className="acts"><button className="quiet small" onClick={() => void act('foes', { list: [pack(m)] }).then(ok => ok && say(`${m.name} added.`))}>+ Add</button><button className="quiet small" onClick={() => next(id, m)}>Edit</button><button className="quiet small danger" aria-label={`Delete ${m.name}`} onClick={() => show({ title: `Delete ${m.name}?`, body: <button className="quiet danger wide" onClick={() => { close(); void act('delitem', { id }); if (edit.id === id) next() }}>Delete</button> })}>✕</button></span></li> })}</ul> : <p className="help">No homebrew monsters yet. Bring yours in from the DM Screen, fill in the editor, or clone one from the Bestiary.</p>}</div></section>
     <section className="panel"><h2>{edit.id ? `Edit ${edit.m!.name}` : 'Monster editor'}<span className="side"><button onClick={() => next()}>New blank</button></span></h2><div className="panel-body"><MonsterForm key={edit.n} m={edit.m} save={m => void act('saveitem', { ...(edit.id ? { id: edit.id } : {}), data: { name: m.name, kind: 'monster' }, dm: { mon: m } }).then(ok => { if (ok) { say(`Saved ${m.name}.`); next() } })} /></div></section></div>
 }

@@ -14,10 +14,18 @@ const extraOf = (x: Old, party?: string): Extra => ({ ...(party ? { party } : {}
 const foeOf = (x: Old): object => { const roll = num(x.initRoll), init = num(x.initTotal)
   return { kind: ['player', 'lair'].includes(x.type) ? x.type : 'monster', name: String(x.name), ac: num(x.ac) ?? 10, max_hp: num(x.maxHp) ?? 1, hp: num(x.hp) ?? num(x.maxHp) ?? 1, init_bonus: num(x.initBonus) ?? 0, roll: roll ?? null, init: roll === undefined && !init ? null : init ?? null, notes: String(x.notes ?? ''), conditions: Object.entries(x.st ?? {}).filter(([k, on]) => on && COND[k]).map(([k]) => COND[k]), ...(x.ref ? { ref: String(x.ref) } : {}) } }
 
+/** What was copied: a backup, or the homebrew alone, which the DM Screen leaves out of its backups. "Copy entries" gives it with no brackets around the list. */
+function readCopy(text: string): Old {
+  let j: any
+  try { j = JSON.parse(text) } catch (e) { try { j = JSON.parse(`[${text.trim().replace(/,$/, '')}]`) } catch { throw e } }
+  const own = (Array.isArray(j) ? j : [j]).filter(m => m?.name && m.document__slug === 'homebrew')
+  if (own.length) return { app: 'dmscreen', hb: own }
+  if (!/^dmscreen/.test(j?.app ?? '')) throw new Error('That is not from your DM Screen. Use Copy backup on its Parties tab, or Copy entries on its Homebrew tab.')
+  return j
+}
 /** Reads a backup from the DM Screen, either version of it. Running it twice adds nothing twice: people already here only gain what they were missing. */
 export async function importBackup(text: string, act: Act, s: Pick<State, 'players' | 'library' | 'saved' | 'loot'>): Promise<string> {
-  const b = JSON.parse(text) as Old
-  if (!/^dmscreen/.test(b?.app ?? '')) throw new Error('That is not a backup from your DM Screen. Use Copy backup on its Parties tab.')
+  const b = readCopy(text)
   const run = async (name: string, a: object) => { if (!await act(name, a)) throw new Error('The connection dropped partway. Import the same backup again to finish: anything already in is skipped.') }
   const have = new Map<string, Player | null>(s.players.map(p => [key(p.name), p])), beasts = new Set((s.library ?? []).filter(i => i.dm.mon).map(i => key(i.data.name))), fights = new Set((s.saved ?? []).map(f => key(f.name))), scenes = new Set(Object.keys(s.loot ?? {}).map(key)), n = { p: 0, filled: 0, m: 0, f: 0, l: 0 }
   const enc = (b.enc ?? b.encounters ?? {}) as Record<string, Old[]>, board = ((b.board?.board ?? []) as Old[]), boards = [board, ...Object.values(enc)]
