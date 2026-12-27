@@ -6,6 +6,7 @@ import { MANEUVER, USE_LINE } from '../rules/battle-master'
 import { abilities, armorClass, attacks, bgName, casting, className, features, hitPoints, initiative, maneuverSave, maneuvers, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, subName, languages, subTools, type Scored, type When } from '../rules/engine'
 import { ABILITIES, MASTERY_LINE, SKILLS, abName } from '../rules/meta'
 import { Callout, Rules, Section, WhyBody, type Sheet } from './bits'
+import { toTop } from './top'
 import { Question } from './Question'
 import { BackgroundStep, ClassStep, Gear, OwnSpecies, Scores, SpeciesStep, buyLeft } from './Builder'
 import { SpellCard, SpellRow } from './SpellCard'
@@ -22,7 +23,7 @@ export function SheetView(p: Props) {
       <div className="who"><h1>{c.name}</h1><p>Level {c.level} {speciesName(c)} {className(c).toLowerCase()}{subName(c) && `, ${subName(c)}`}</p></div>
       {tab !== 'moves' && tab !== 'choices' && !(tab === 'spells' && casts) && <Vitals {...p} />}</div>
     <main className={tab === 'choices' ? '' : 'cols'}>{tab === 'moves' ? <Moves c={c} show={show} /> : tab === 'spells' && casts ? <Spells c={c} show={show} /> : tab === 'choices' ? <Choices {...p} /> : <Stats {...p} />}</main>
-    <nav className="tabs" aria-label="Sheet">{tabs.map(([id, n]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => { p.setTab(id); scrollTo(0, 0) }}>{n}</button>)}</nav>
+    <nav className="tabs" aria-label="Sheet">{tabs.map(([id, n]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => { p.setTab(id); toTop() }}>{n}</button>)}</nav>
   </div>
 }
 export function Vitals({ c, show, set }: Props) {
@@ -109,8 +110,8 @@ export function Choices({ c, set, show, back, remove, backup, live }: Props) {
   const [key, setKey] = useState(''), [free, setFree] = useState(false), locked = c.level > 1 && !free, qs = choices(c), q = qs.find(x => x.key === key), lvs = [...new Set(qs.map(x => x.lv))].sort((a, b) => a - b)
   const name = (x: (typeof qs)[0]) => x.kind === 'write' ? (c.notes[x.key] ?? []).map(n => n.name).filter(Boolean).join(', ') : x.kind === 'bump' ? [...new Set(got(c, x.key))].map(a => `${abName(a)} +${got(c, x.key).filter(y => y === a).length}`).join(', ') : got(c, x.key).map(i => x.opts.find(o => o.id === i)?.name).join(', ')
   if (key === 'gear') return <><Gear c={c} set={set} /><footer className="dock over"><div className="nav"><button className="main" onClick={() => setKey('')}>Done</button></div></footer></>
-  if (q) return <><Question c={c} q={q} set={n => set(prune(n))} /><footer className="dock over"><div className="nav"><button className="main" disabled={status(c, q) === 'todo'} onClick={() => { setKey(''); scrollTo(0, 0) }}>{status(c, q) === 'todo' ? 'Finish this pick' : 'Done'}</button></div></footer></>
-  const leave = () => { setKey(''); scrollTo(0, 0) }, enter = (k: string) => () => { setKey(k); scrollTo(0, 0) }
+  if (q) return <><Question c={c} q={q} set={n => set(prune(n))} /><footer className="dock over"><div className="nav"><button className="main" disabled={status(c, q) === 'todo'} onClick={() => { setKey(''); toTop() }}>{status(c, q) === 'todo' ? 'Finish this pick' : 'Done'}</button></div></footer></>
+  const leave = () => { setKey(''); toTop() }, enter = (k: string) => () => { setKey(k); toTop() }
   if (ROOTS.some(r => r[0] === key)) return <Root c={c} id={key} cancel={leave} done={n => { set(n); leave() }} />
   const rootLine: Record<string, string> = { class: className(c), background: bgName(c), species: speciesName(c), abilities: ABILITIES.map(a => `${a.name.slice(0, 3)} ${c.base[a.id]}`).join(', ') + ' before boosts' }
   return <><p className="help">Everything you picked. Tap one to change it.</p>
@@ -118,6 +119,6 @@ export function Choices({ c, set, show, back, remove, backup, live }: Props) {
     <label className="field">Name<input id="rename" value={c.name} onChange={e => set({ ...c, name: e.target.value })} /></label>
     {c.level > 1 && <div className="lock"><span><b>{locked ? 'Early choices are locked' : 'Early choices are unlocked'}</b><small>{locked ? 'Class, background, species, ability scores and starting skills were set at level 1.' : 'Lock them again when you are done.'}</small></span><button className="quiet" onClick={() => setFree(!free)}>{locked ? 'Unlock' : 'Lock'}</button></div>}
     <Section title="Who you are"><ul className="rows">{ROOTS.map(([id, n]) => <li key={id}><button disabled={locked} onClick={enter(id)}><span><b>{n}</b><small>{rootLine[id]}</small></span>{locked && <strong className="tag quiet-tag">Locked</strong>}</button></li>)}</ul></Section>
-    {lvs.map(l => <Section key={l} title={`Level ${l}`}><ul className="rows">{qs.filter(x => x.lv === l).map(x => { const shut = locked && isRoot(x.key) && status(c, x) === 'done'; return <li key={x.key}><button disabled={shut} onClick={enter(x.key)}><span><b>{x.title}</b><small>{name(x) || 'Nothing yet'}</small></span>{status(c, x) === 'todo' ? <strong className="tag warn">Open</strong> : shut && <strong className="tag quiet-tag">Locked</strong>}</button></li> })}{l === 1 && !live && <li><button onClick={() => { setKey('gear'); scrollTo(0, 0) }}><span><b>Weapons and armor</b><small>Change what you carry</small></span></button></li>}</ul></Section>)}
+    {lvs.map(l => <Section key={l} title={`Level ${l}`}><ul className="rows">{qs.filter(x => x.lv === l).map(x => { const shut = locked && isRoot(x.key) && status(c, x) === 'done'; return <li key={x.key}><button disabled={shut} onClick={enter(x.key)}><span><b>{x.title}</b><small>{name(x) || 'Nothing yet'}</small></span>{status(c, x) === 'todo' ? <strong className="tag warn">Open</strong> : shut && <strong className="tag quiet-tag">Locked</strong>}</button></li> })}{l === 1 && !live && <li><button onClick={() => { setKey('gear'); toTop() }}><span><b>Weapons and armor</b><small>Change what you carry</small></span></button></li>}</ul></Section>)}
     <Section title="Manage"><div className="stack">{back && <button className="quiet" onClick={back}>Go back to level {c.level - 1}</button>}<button className="quiet" onClick={() => show({ title: 'Print character sheet', body: <Suspense fallback={<p>Getting the printer ready…</p>}><PrintPanel c={c} /></Suspense> })}>Print character sheet</button><button className="quiet" onClick={backup}>Copy a backup</button><button className="quiet danger" onClick={remove}>{live ? 'Take off the table' : 'Delete character'}</button></div></Section></>
 }
