@@ -4,7 +4,7 @@ import type { DmNotes, Item, LibItem } from './types'
 
 /** An item Session Scribe sent over. It waits here, in the DM's own browser, until the DM adds or skips it. */
 export type Draft = { id: string; data: Item; dm: DmNotes }
-export type Drafts = { list: Draft[]; drop: (id: string) => void }
+export type Drafts = { list: Draft[]; drop: (id: string) => void; paste: (text: string) => Promise<number> }
 const PACK = 'player-companion.scribe.link', KEPT = 'player-companion.scribe.drafts', MOST = 40
 const kept = new Map<string, string>()   // stands in when the browser keeps nothing
 const get = (k: string) => { try { return localStorage.getItem(k) ?? kept.get(k) ?? '' } catch { return kept.get(k) ?? '' } }
@@ -34,18 +34,22 @@ export async function unpack(pack: string): Promise<Draft[]> {
 const stored = (): Draft[] => { try { const l = JSON.parse(get(KEPT) || '[]'); return Array.isArray(l) ? l.filter(d => d?.id && d.data?.name && d.dm) : [] } catch { return [] } }
 /** Whether the DM already has this item, under its real name or the players' one. */
 export const have = (l: LibItem[] | undefined, d: Draft) => { const mine = [d.data.name, d.dm.real].flatMap(n => n?.toLowerCase() ?? []); return (l ?? []).some(i => [i.data.name, i.dm.real].some(n => n && mine.includes(n.toLowerCase()))) }
+/** The items inside whatever was copied, or nothing. Session Scribe copies the same link it would open, which can be longer when pasted. */
+export async function fromText(text: string): Promise<Draft[]> {
+  const m = text.slice(0, 400_000).match(/#scribe=([\w-]+)/); return m ? unpack(m[1]).catch(() => []) : []
+}
 export function useDrafts(arrived: () => void): Drafts {
   const [list, setList] = useState(stored)
+  const take = (fresh: Draft[]) => { if (!fresh.length) return; const l = [...stored().filter(d => !fresh.some(f => f.id === d.id)), ...fresh]; put(KEPT, JSON.stringify(l)); setList(l); arrived() }
   useEffect(() => {
     const pack = get(PACK); if (!pack) return
     let off = false
     void unpack(pack).catch(() => []).then(fresh => {
       if (off) return
-      put(PACK, ''); if (!fresh.length) return
-      const l = [...stored().filter(d => !fresh.some(f => f.id === d.id)), ...fresh]; put(KEPT, JSON.stringify(l)); setList(l); arrived()
+      put(PACK, ''); take(fresh)
     })
     return () => { off = true }
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   const drop = useCallback((id: string) => { const l = stored().filter(d => d.id !== id); put(KEPT, l.length ? JSON.stringify(l) : ''); setList(l) }, [])
-  return { list, drop }
+  return { list, drop, paste: async text => { const fresh = await fromText(text); take(fresh); return fresh.length } }
 }
