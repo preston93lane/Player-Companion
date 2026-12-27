@@ -69,6 +69,9 @@ div.side { position: sticky; top: 76px; max-height: calc(100dvh - 92px); overflo
 .table-app .trio dd { font-size: 36px } .rows .pips button, .rows .pipnum button { background: none }
 :is(.table-app, .dm) .pop > .main { box-shadow: none; outline-offset: 0 } .card.split > .dc { font-size: 24px } .facts-block .spell-facts > :last-child:nth-child(odd) { grid-column: 1 / -1 }
 .small-code { font-size: 28px; letter-spacing: 2px }
+.dm-code { display: grid; gap: 2px; justify-items: center }
+.dm-code b { font: 700 20px/1.2 var(--num); letter-spacing: 1px }
+.dm-code span { font-size: 14px }
 
 /* The fight board: the DM Screen's bar and cards, in this app's colors. */
 .life b { font: 700 23px/1 var(--num) } .life .hpbar { margin-top: 3px; height: 8px }

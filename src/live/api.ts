@@ -72,5 +72,5 @@ export function useTable(first: string) {
     return () => { listening.current = false; void rt.disconnect() }
   }, [topic, pull])
   useEffect(() => { if (!note) return; const t = setTimeout(() => say(null), note.undo || note.bad ? 8000 : 5000); return () => clearTimeout(t) }, [note])
-  return { state, act, vault, note, say, away, gone }
+  return { code, state, act, vault, note, say, away, gone }
 }
