@@ -7,7 +7,7 @@ const pairs = (o?: Record<string, number>) => o ? Object.entries(o).map(([k, v])
 export function StatBlock({ m, calm }: { m: Monster; calm?: boolean }) {
   const Row = ({ n, v }: { n: string; v?: string }) => v ? <div><dt>{n}</dt><dd>{v}</dd></div> : null
   const Part = ({ n, l }: { n: string; l?: Line[] }) => l?.length ? <><h4>{n}</h4>{l.map(([a, t], i) => <p key={i}>{a && <b>{a}. </b>}{t.replace(/\*\*|__/g, '').replace(/ \[Area of Effect\]\|XPHB\|\w+/g, '')}</p>)}</> : null
-  return <article className="stat"><p className="help">{[m.size, m.type].filter(Boolean).join(' ')}{m.align && `, ${m.align}`}{m.src && `. ${m.src}`}</p>
+  return <article className="stat"><p className="help">{[[[m.size, m.type].filter(Boolean).join(' '), m.align].filter(Boolean).join(', '), m.src].filter(Boolean).join('. ')}</p>
     <dl><Row n="AC" v={String(m.ac)} /><Row n="HP" v={`${m.hp}${m.hd ? ` (${m.hd})` : ''}`} /><Row n="Speed" v={m.speed} /><Row n="Challenge" v={m.cr === undefined ? '' : crText(m.cr)} /></dl>
     {m.ab && <ul className="abrow">{m.ab.map((v, i) => <li key={i}><small>{AB[i]}</small><b>{sign(mod(v))}</b><small>{v}</small></li>)}</ul>}
     <dl><Row n="Saves" v={pairs(m.save)} /><Row n="Skills" v={pairs(m.skill)} /><Row n="Vulnerable" v={m.vuln} /><Row n="Resists" v={m.res} /><Row n="Immune" v={m.imm} /><Row n="Senses" v={m.sense} /><Row n="Languages" v={m.lang} /></dl>
