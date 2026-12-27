@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { deflateRawSync } from 'node:zlib'
-import { have, readDraft, unpack } from '../src/live/scribe'
+import { fromText, have, readDraft, unpack } from '../src/live/scribe'
 
 const pack = (x: unknown) => deflateRawSync(JSON.stringify(x)).toString('base64url')
 test('items from Session Scribe keep the secrets on the DM side', async () => {
@@ -18,4 +18,9 @@ test('a made-up link cannot bring in anything unexpected', async () => {
 test('an item already there is found under either name', () => {
   const lib = [{ id: '1', data: { name: 'Dull Ring', kind: 'ring' }, dm: { real: 'Ring of Storms' } }], d = (name: string, real?: string) => ({ id: 'd', data: { name, kind: 'ring' }, dm: { real } })
   expect(have(lib, d('ring of storms'))).toBe(true); expect(have(lib, d('DULL RING'))).toBe(true); expect(have(lib, d('Odd Band', 'Ring of Storms'))).toBe(true); expect(have(lib, d('Other'))).toBe(false); expect(have(undefined, d('Other'))).toBe(false)
+})
+test('copied items are found inside the text, and anything else brings nothing', async () => {
+  const link = `https://example.com/#scribe=${pack({ v: 1, items: [{ id: 'a', name: 'Bent Spoon' }] })}`
+  for (const t of [link, `  ${link}\n`, `Here: ${link} ok`]) expect((await fromText(t)).map(d => d.data.name)).toEqual(['Bent Spoon'])
+  for (const t of ['', 'hello', 'https://example.com/#scribe=', 'https://example.com/#scribe=nonsense']) expect(await fromText(t)).toEqual([])
 })
