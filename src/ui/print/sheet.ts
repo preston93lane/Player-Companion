@@ -156,7 +156,7 @@ const stack = (l: Strip[], after = 0): Strip => ({ h: tall(l) + after, draw: (x,
 function attackRow(p: Pdf, a: Attack, w: number, notes: boolean): Strip[] {
   const hit = a.hit ? `${sign(a.hit.value)} to hit` : a.dc!, hw = p.width(p.clean(hit), 'bold', BODY), body = [...p.strips(`**${a.name}** ${a.dmg}${notes ? '' : `, ${a.range}${a.mastery ? `, ${a.mastery} mastery` : ''}`}`, w - hw - 12)], first = body[0].draw
   body[0].draw = (x, y) => { first(x, y); p.text(hit, x + w, y + BODY * .95, { f: 'bold', align: 'right' }) }
-  if (notes) body.push(...p.strips([cap(a.range), a.mastery && `${a.mastery} mastery`, a.note].filter(Boolean).join('. '), w, { size: SMALL, color: QUIET }))
+  if (notes) body.push(...p.strips([cap(a.range), a.mastery && `${a.mastery} mastery`, a.grip?.line, a.note].filter(Boolean).join('. '), w, { size: SMALL, color: QUIET }))
   return [stack(body, 4)]
 }
 function useRow(p: Pdf, r: { name: string; max: number; back: string; what: string }, w: number, what: boolean, tight: boolean): Strip[] {

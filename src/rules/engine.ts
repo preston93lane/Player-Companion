@@ -373,14 +373,22 @@ export function spellDice(s: Spell, k: { mod: number } | undefined) {
 }
 export const slots = (c: Character) => (borrows(subclassId(c)) ? borrowed(c.level) : row(c)).slots.map((n, i) => ({ lv: i + 1, n })).filter(s => s.n)
 
-export type Attack = { id: string; key: string; name: string; hit?: Scored; dc?: string; dmg: string; range: string; mastery?: string; note?: string; low?: number; turn?: { label: string; n: number } }   // `turn` is flat damage that only counts when you take the Attack action
+export type Attack = { id: string; key: string; name: string; hit?: Scored; dc?: string; dmg: string; range: string; mastery?: string; note?: string; low?: number; turn?: { label: string; n: number }; grip?: Grip }   // `turn` is flat damage that only counts when you take the Attack action
+/** A versatile weapon with the other hand free: the damage each way, and how many hands are on it now. `line` says the other way in words, for screens without the choice. */
+export type Grip = { now: 1 | 2; one: string; two: string; line: string; thrown: boolean }
+/** The two-handed dice of a versatile weapon. One whose own dice were changed goes up a die size, as every versatile weapon does. */
+function bigger(w: Weapon, own?: string) {
+  if (!w.two || !own || own === w.dice) return w.two
+  const m = own.match(/^(\d+)d(\d+)$/)
+  return m && +m[2] <= 10 ? `${m[1]}d${+m[2] + 2}` : ''
+}
 export function attacks(c: Character): Attack[] {
   const ab = abilities(c), p = prof(c.level), out: Attack[] = [], M = (a: Ab) => mod(ab[a].value), inv = invocations(c)
   const mastered = new Set(Object.keys(c.picks).filter(k => k.startsWith('mastery:') || k.endsWith(':mastery')).flatMap(k => c.picks[k])), die = c.classId === 'monk' ? row(c).res.martial_arts_die : 0
   const plus = (n: number) => n ? ` ${n < 0 ? '−' : '+'} ${Math.abs(n)}` : ''
   const lone = freeHands(c) > 0, armed = equipped(c).filter(x => WEAPON.has(x.id ?? ''))
   armed.forEach((held, i) => {
-    const usual = WEAPON.get(held.id!)!, w = held.dice ? { ...usual, dice: held.dice, two: '' } : usual, magic = held.bonus ?? 0
+    const usual = WEAPON.get(held.id!)!, w = held.dice ? { ...usual, dice: held.dice, two: bigger(usual, held.dice) } : usual, magic = held.bonus ?? 0
     const monk = die > 0 && !w.ranged && (!w.martial || w.props.includes('light')), blade = inv.includes('pact-of-the-blade') && !w.ranged
     const can: Ab[] = w.ranged ? ['dex'] : ['str']
     if (w.props.includes('finesse')) can.push(w.ranged ? 'str' : 'dex')
@@ -390,11 +398,12 @@ export function attacks(c: Character): Attack[] {
     if (w.ranged && hasFeat(c, 'archery')) why.push({ label: 'Archery', n: 2 })
     if (magic) why.push({ label: held.name ?? 'Magic weapon', n: magic })
     const duel = !w.ranged && !w.props.includes('two-handed') && armed.length === 1 && hasFeat(c, 'dueling') ? 2 : 0
-    const both = !!w.two && lone && !duel, base = both ? w.two : w.dice, size = +(base.split('d')[1] ?? 0), dice = monk && die > size ? `1d${die}` : base
-    const notes = []
-    if (both && dice === w.two) notes.push(`${w.dice}${plus(M(a) + magic)} if your other hand is busy`)
-    else if (w.two && !both) notes.push(`${w.two}${plus(M(a) + magic)} in two hands`)
-    if (duel) notes.push('2 of the damage is from Dueling')
+    // Dueling only helps in one hand, so its holder starts there. Everyone else with a free hand starts in two.
+    const both = !!w.two && lone && (held.grip ? held.grip === 2 : !duel), sized = (d: string) => monk && die > +(d.split('d')[1] ?? 0) ? `1d${die}` : d, dice = sized(both ? w.two : w.dice), bonus = both ? 0 : duel
+    const one = `${sized(w.dice)}${plus(M(a) + magic + duel)}`, two = w.two && `${sized(w.two)}${plus(M(a) + magic)}`, kind = w.type.toLowerCase(), notes = []
+    const grip: Grip | undefined = two && lone && one !== two ? { now: both ? 2 : 1, one: `${one} ${kind}`, two: `${two} ${kind}`, line: both ? `${one} in one hand` : `${two} in two hands`, thrown: w.props.includes('thrown') } : undefined
+    if (two && !lone && one !== two) notes.push(`${two} in two hands, once your other hand is empty`)
+    if (bonus) notes.push('2 of the damage is from Dueling')
     if (w.props.includes('thrown') && hasFeat(c, 'thrown-weapon-fighting')) notes.push('2 more damage when you throw it')
     if (hasFeat(c, 'piercer') && w.type === 'Piercing') notes.push('Piercer: once a turn, reroll one damage die')
     if (hasFeat(c, 'slasher') && w.type === 'Slashing') notes.push('Slasher: once a turn, cut its Speed by 10 feet')
@@ -404,9 +413,9 @@ export function attacks(c: Character): Attack[] {
     if (w.props.includes('two-handed')) notes.push('Needs both hands')
     const heavy = w.props.includes('heavy') && hasFeat(c, 'great-weapon-master')
     if (heavy) notes.push(`${p} more damage when you attack on your turn, from Great Weapon Master`)
-    if (subclassId(c) === 'bladesinger' && canUseWeapon(c, w) && M('int') > M(a)) notes.push(`During Bladesong: ${sign(M('int') + p + magic)} to hit, ${dice}${plus(M('int') + magic + duel)}`)
+    if (subclassId(c) === 'bladesinger' && canUseWeapon(c, w) && M('int') > M(a)) notes.push(`During Bladesong: ${sign(M('int') + p + magic)} to hit, ${sized(w.dice)}${plus(M('int') + magic + duel)}`)
     if (!canUseWeapon(c, w) && !blade) notes.push('You are not trained with this')
-    out.push({ id: w.id, key: `${w.id}-${i}`, name: held.name ?? w.name, hit: sum(why), dmg: `${dice}${plus(M(a) + magic + duel)} ${w.type.toLowerCase()}`, range: w.range === '5' ? (w.props.includes('reach') ? '10 ft' : '5 ft') : `${w.range} ft`, mastery: mastered.has(w.id) ? w.mastery : undefined, turn: heavy ? { label: 'Great Weapon Master', n: p } : undefined, note: notes.join('. ') || undefined })
+    out.push({ id: w.id, key: `${w.id}-${i}`, name: held.name ?? w.name, hit: sum(why), dmg: `${dice}${plus(M(a) + magic + bonus)} ${kind}`, range: w.range === '5' ? (w.props.includes('reach') ? '10 ft' : '5 ft') : `${w.range} ft`, mastery: mastered.has(w.id) ? w.mastery : undefined, turn: heavy ? { label: 'Great Weapon Master', n: p } : undefined, note: notes.join('. ') || undefined, grip })
   })
   if (subclassId(c) === 'soulknife') { const a: Ab = M('str') > M('dex') ? 'str' : 'dex'; out.push({ id: 'psychic-blade', key: 'psychic-blade', name: 'Psychic Blade', hit: sum([{ label: abName(a), n: M(a) }, { label: 'Proficiency', n: p }]), dmg: `1d6${plus(M(a))} psychic`, range: '60/120 ft', mastery: 'Vex', note: `Then a second blade as a bonus action, for 1d4${plus(M(a))}. Needs a free hand` }) }
   for (const x of book(c)?.arms?.(at(c), k => got(c, k)) ?? []) {

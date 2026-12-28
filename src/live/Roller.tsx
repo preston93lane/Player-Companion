@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { sign } from '../rules/engine'
+import { sign, type Grip } from '../rules/engine'
 import { areaName, useArea, type Aim } from './aim'
 import { toss } from './dice'
 import { scaled, type Part } from './harm'
@@ -9,6 +9,7 @@ export type Extra = { label: string; dice: string; maneuver?: boolean; effect?: 
 export type RollAsk = { title: string; hit?: number; hitWhy?: string; dc?: string; dmg?: string; note?: string; extras: Extra[]; hitExtras?: Extra[]; start?: string; adv?: number; crit?: number; low?: number; floor?: number; apply?: (n: number) => void; dis?: boolean; luck?: boolean; versus?: string[]; mind?: { use: () => void; back: () => void }
   auto?: Extra[]; offer?: Extra[]   /* dice others have given you: auto ones are on already, offered ones are one tap */
   aim?: Aim
+  grip?: Grip & { set: (n: 1 | 2) => void }                   /* a versatile weapon: one hand or two, remembered through set */
   types?: string[]                                            /* a spell that deals one of several kinds of damage */
   magic?: boolean; pierce?: string[]                          /* the damage is magical, and which kinds ignore Resistance */
   verdict?: (total: number) => { ok: boolean; text: string }  /* what this roll means, when the number to beat is known */
@@ -34,6 +35,8 @@ export function readDice(t: string) {
 export function Roller({ ask, tell, done, insp }: { ask: RollAsk; insp?: () => void; tell: (text: string, extra?: object) => void; done: (used: Extra[], result: Rolled) => void }) {
   const [adv, setAdv] = useState(ask.adv ?? 0), [d20, setD20] = useState<number[]>([]), [typed, setTyped] = useState(''), [plus, setPlus] = useState<Extra[]>(() => ask.auto ?? [])
   const [dmg, setDmg] = useState<Die[] | null>(null), [typedDmg, setTypedDmg] = useState<Record<string, string>>({}), [sort, setSort] = useState(ask.types?.[0]), [on, setOn] = useState<Extra[]>(() => ask.extras.filter(e => e.on || e.label === ask.start)), [half, setHalf] = useState(false)
+  const [hands, setHands] = useState(ask.grip?.now), dmgText = ask.grip ? hands === 2 ? ask.grip.two : ask.grip.one : ask.dmg ?? ''
+  const regrip = (n: 1 | 2) => { if (n === hands) return; setHands(n); setDmg(null); setTypedDmg({}); setOther(null); ask.grip!.set(n) }
   const nat = typed ? +typed : d20.length ? (adv > 0 ? Math.max(...d20.slice(0, 2)) : adv < 0 ? Math.min(...d20.slice(0, 2)) : d20[0]) : undefined
   const fresh = () => Object.fromEntries((ask.auto ?? []).map(e => [e.label, d(readDice(e.dice).dice[0])]))
   const [bonusDice, setBonusDice] = useState<Record<string, number>>(fresh), extraHit = plus.reduce((s, x) => s + (bonusDice[x.label] ?? 0), 0)
@@ -44,7 +47,7 @@ export function Roller({ ask, tell, done, insp }: { ask: RollAsk; insp?: () => v
   const throwD20 = (l: number[], a: number, land: () => void, beside: number[] = [], more: { of: number; v: number }[] = []) => { const all = [...l, ...beside], keep = all.indexOf(a < 0 ? Math.min(...all) : Math.max(...all)); toss([...l.map((v, i) => ({ of: 20, v, out: a !== 0 && all.length > 1 && i !== keep })), ...more], () => { setAgain(one.current); land() }) }
   const addDie = (label: string, of: number, on: () => void) => { const v = d(of); toss([{ of, v }], () => { setBonusDice(b => ({ ...b, [label]: v })); on() }) }
   const inspire = () => { insp?.(); setLucky(false); if (typed) return setTyped(''); const shown = d20.slice(0, adv ? 2 : 1), i = shown.indexOf(Math.min(...shown)); const [v] = d20s(1); throwD20([v], adv, () => setD20(d20.map((x, j) => j === i ? v : x)), shown.filter((_, j) => j !== i)) }
-  const [mind, setMind] = useState(0), [kept, setKept] = useState(false), total = nat === undefined ? undefined : counts! + (ask.hit ?? 0) + extraHit + mind, crit = nat !== undefined && nat >= (ask.crit ?? 20), read = readDice(ask.dmg ?? ''), base = sort ? { ...read, type: sort } : read
+  const [mind, setMind] = useState(0), [kept, setKept] = useState(false), total = nat === undefined ? undefined : counts! + (ask.hit ?? 0) + extraHit + mind, crit = nat !== undefined && nat >= (ask.crit ?? 20), read = readDice(dmgText), base = sort ? { ...read, type: sort } : read
   // Who it is aimed at. Each target can take its own amount: half on a made save, or a share of a few darts.
   const aim = ask.aim, [at, setAt] = useState<string[]>(aim?.pre ?? []), [own, setOwn] = useState<Record<string, string>>({})
   // Whoever stands in the area on the 3D map starts out picked, and follows the shape, until the player taps a name.
@@ -107,6 +110,7 @@ export function Roller({ ask, tell, done, insp }: { ask: RollAsk; insp?: () => v
       {lucky && total !== undefined && nat! > 0 && <button className="filter" onClick={inspire}>★ Use Heroic Inspiration to reroll</button>}
     </section>}
     {ask.dmg && <section className="part" ref={hurt}><h3>{/heal/i.test(ask.dmg) ? 'Healing' : 'Damage'} <small>{diceText()}{flat ? ` ${sign(flat)}` : ''} {base.type}</small></h3>
+      {ask.grip && <><div className="seg two" role="group" aria-label="How you hold it">{([[1, 'One hand', ask.grip.one], [2, 'Two hands', ask.grip.two]] as const).map(([n, name, t]) => <button key={n} aria-pressed={hands === n} onClick={() => regrip(n)}>{name} <small>{t.replace(/ [a-z]+$/, '')}</small></button>)}</div>{ask.grip.thrown && hands === 2 && <p className="help">Throwing it? That takes one hand.</p>}</>}
       {ask.types && ask.types.length > 1 && <div className="filters" role="group" aria-label="Kind of damage">{ask.types.map(t => <button key={t} className="filter" aria-pressed={sort === t} onClick={() => { setSort(t); setTypedDmg({}) }}>{t.replace(/^./, c => c.toUpperCase())}</button>)}</div>}
       {ask.extras.length > 0 && <div className="filters">{ask.extras.map(e => <button key={e.label} className="filter" aria-pressed={on.some(x => x.label === e.label)} onClick={() => flipExtra(e)}>{e.label} <small>+{e.dice}{e.type && ` ${e.type}`}</small></button>)}</div>}
       {on.filter(e => e.maneuver).map(e => <p key={e.label} className="spell-note">{e.tip} {e.effect && <b>{e.effect}.</b>}</p>)}
