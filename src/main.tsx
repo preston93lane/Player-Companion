@@ -7,4 +7,5 @@ import './ui/styles.css'
 import './live/live.css'
 import { Root } from './live/Root'
 import { App } from './ui/App'
-createRoot(document.getElementById('root')!).render(import.meta.env.MODE === 'preview' ? <App /> : <Root />)
+import { Catch } from './ui/Catch'
+createRoot(document.getElementById('root')!).render(<Catch page>{import.meta.env.MODE === 'preview' ? <App /> : <Root />}</Catch>)
