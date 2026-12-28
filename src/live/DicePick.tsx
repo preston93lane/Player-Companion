@@ -40,5 +40,5 @@ export function DicePick({ start, save }: { start: DiceSet; save: (s: DiceSet) =
 export const diceSheet = (start: DiceSet, save: (s: DiceSet) => void): Sheet => ({ title: 'Your dice', body: <DicePick start={start} save={save} /> })
 export function YourDice({ me, act, show }: { me: Player; act: Act; show: (s: Sheet) => void }) {
   const s = readDiceSet(me.used?.dice)
-  return <Section title="Your dice"><Dice3d className="dice-row" sizes={[20, 12, 8, 6]} set={s} still /><button className="quiet wide" onClick={() => show(diceSheet(s, x => void act('used', { set: { dice: JSON.stringify(x) } })))}>Change your dice</button></Section>
+  return <Section title="Your dice" keep="dice" tucked><Dice3d className="dice-row" sizes={[20, 12, 8, 6]} set={s} still /><button className="quiet wide" onClick={() => show(diceSheet(s, x => void act('used', { set: { dice: JSON.stringify(x) } })))}>Change your dice</button></Section>
 }

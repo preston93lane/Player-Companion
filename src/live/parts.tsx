@@ -1,5 +1,6 @@
 import { says } from './magic'
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Section } from '../ui/folds'
 import { Callout, Pop, Rules, type Sheet } from '../ui/bits'
 import { WEAPON, ARMOR, D } from '../rules/data'
 import { MASTERY_LINE } from '../rules/meta'
@@ -17,17 +18,7 @@ export function Toast({ note, close }: { note: Note; close: () => void }) {
   return note && <div className={'toast live-toast' + (note.bad ? ' bad' : '')} role="status"><span>{note.text}</span><button onClick={note.undo ?? close}>{note.undo ? 'Undo' : 'OK'}</button></div>
 }
 export function useSheet() { const [s, show] = useState<Sheet>(null); return { show, close: () => show(null), pop: <Pop sheet={s} close={() => show(null)} /> } }
-const SHUT = 'player-companion.minimized', shutNow = (): string[] => { try { const l = JSON.parse(localStorage.getItem(SHUT) ?? '[]'); return Array.isArray(l) ? l : [] } catch { return [] } }
-/** Whether someone has minimized a part of their screen. This device remembers it. No id means it always stays open. */
-export function useMinimized(id?: string): [boolean, () => void] {
-  const [list, set] = useState(shutNow), shut = !!id && list.includes(id)
-  return [shut, () => { if (!id) return; const rest = shutNow().filter(x => x !== id), next = shut ? rest : [...rest, id]; set(next); try { localStorage.setItem(SHUT, JSON.stringify(next)) } catch { /* only the memory of it is lost */ } }]
-}
-/** A titled box. With keep, its title is a button that minimizes it, and keep is the name that is remembered by. */
-export function Section({ title, side, children, className = '', keep }: { title: string; side?: ReactNode; children: ReactNode; className?: string; keep?: string }) {
-  const [shut, flip] = useMinimized(keep)
-  return <section className={('panel ' + className).trim() + (shut ? ' shut' : '')}><h2>{keep ? <button className="mini" aria-expanded={!shut} onClick={flip}>{title}</button> : title}{side && !shut && <span className="side">{side}</span>}</h2>{!shut && <div className="panel-body">{children}</div>}</section>
-}
+export { Section }
 /** Heroic Inspiration, lit while you have it. */
 export const Star = ({ on, flip, className = '', name = '' }: { on: boolean; flip: () => void; className?: string; name?: string }) => <button className={('star ' + className).trim()} aria-pressed={on} aria-label={`${name}Heroic Inspiration: ${on ? 'ready. Tap once it is used' : 'none. Tap to add it'}`} onClick={flip}><span aria-hidden>{on ? '★' : '☆'}</span> Inspiration</button>
 export function Bar({ hp, max, temp = 0 }: { hp: number; max: number; temp?: number }) {

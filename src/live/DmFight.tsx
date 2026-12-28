@@ -6,6 +6,7 @@ import { ask, int } from './Ask'
 import type { DmProps } from './Dm'
 import { srdMonsters } from './items'
 import { bigList, crText, homebrew, rollHp } from './monsters'
+import { onPhone, Tools } from '../ui/folds'
 import { CONDITIONS, Edit, Star, condName, useLoad } from './parts'
 import { PcSheet, Traits, slotSum } from './PcSheet'
 import { dressed } from './Player'
@@ -28,6 +29,9 @@ export function useOpened() {
   return { has: (k: string) => set.has(k), flip: (k: string, on = !set.has(k)) => { if (on === set.has(k)) return; setSet(was => { const n = new Set(was); on ? n.add(k) : n.delete(k); try { localStorage.setItem(KEY, JSON.stringify([...n].slice(-300))) } catch { /* only the memory of it is lost */ } return n }) } }
 }
 type Opened = ReturnType<typeof useOpened>
+/** On a phone it is the other way round: every card starts as its name, and "g" marks the ones left open. */
+const cardShut = (o: Opened, id: string) => onPhone() ? !o.has('g' + id) : o.has('f' + id)
+const shutCard = (o: Opened, id: string, shut: boolean) => onPhone() ? o.flip('g' + id, !shut) : o.flip('f' + id, shut)
 
 /** The DM Screen's tracker: same bar, same cards, same order of work. What the live table adds sits in one line under the bar. */
 export function DmFight(p: DmProps) {
@@ -64,17 +68,17 @@ export function DmFight(p: DmProps) {
   useEffect(() => { if (news !== '[]' && told.current !== news) { told.current = news; void act('guard', { list: JSON.parse(news) }) } else if (news === '[]') told.current = '' }, [news, act])
   const owe = s.players.flatMap(x => { const q = savesDue(x); return q.length ? [{ x, q }] : [] })
   const asks = s.log.filter(l => l.data?.ask && !l.data.done).reverse()
-  const allShut = s.foes.every(f => opened.has('f' + f.id))
+  const allShut = s.foes.every(f => cardShut(opened, f.id))
   const waiting = s.fighting ? s.foes.filter(f => f.kind === 'player' && f.init === null) : []
   return <>
     <div className="dm-bar track"><span className="round">Round <b>{s.round}</b></span><button title="Back to round 1, no active turn" onClick={() => void act('resetround')}>↺ Reset round</button>
-      <button className="main" onClick={() => s.foes.length && void act('next')}>⏭ Next turn</button><button title="Rolls for the monsters. Players are asked on their phones." onClick={() => void act('rollinit', { all: true }).then(ok => ok && setInits(n => n + 1))}>🎲 Init</button><button title="Rolls each monster’s hit dice" onClick={hp}>🎲 HP</button><button onClick={() => s.foes.length && void act('sort')}>⬇ Sort</button><button onClick={copy}>📋 Export</button><button title="How your dice look, and whether they’re thrown on screen" onClick={() => show(diceSheet(dmDice(), saveDmDice))}>🎲 Your dice</button>
+      <button className="main" onClick={() => s.foes.length && void act('next')}>⏭ Next turn</button><button title="Rolls for the monsters. Players are asked on their phones." onClick={() => void act('rollinit', { all: true }).then(ok => ok && setInits(n => n + 1))}>🎲 Init</button><Tools label="Set up and tools" keep="dm:fighttools" open={!s.foes.length}><button title="Rolls each monster’s hit dice" onClick={hp}>🎲 HP</button><button onClick={() => s.foes.length && void act('sort')}>⬇ Sort</button><button onClick={copy}>📋 Export</button><button title="How your dice look, and whether they’re thrown on screen" onClick={() => show(diceSheet(dmDice(), saveDmDice))}>🎲 Your dice</button>
       <Picker list={mon.list} busy={mon.busy} add={m => void act('foes', { list: [pack(m)] })} say={say} />
       <button title="One saving throw for many at once" onClick={() => groupSave()}>🛡 Group save</button>
       <button onClick={player}>+ Player</button><button onClick={party}>+ Party</button><button onClick={custom}>+ Custom</button><button onClick={() => void act('foes', { list: [{ name: 'Lair Action', kind: 'lair', init: 20 }] })}>+ Lair</button>
-      <span className="group"><select aria-label="Saved encounters" value={fight?.id ?? ''} onChange={e => setPick(e.target.value)}><option value="">Saved encounters…</option>{saved.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select><button disabled={!fight} onClick={() => fight && load(fight)}>Load</button><button onClick={save}>💾 Save</button><button className="danger" aria-label="Delete the saved encounter" disabled={!fight} onClick={del}>🗑</button></span>
+      <span className="group"><select aria-label="Saved encounters" value={fight?.id ?? ''} onChange={e => setPick(e.target.value)}><option value="">Saved encounters…</option>{saved.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select><button disabled={!fight} onClick={() => fight && load(fight)}>Load</button><button onClick={save}>💾 Save</button><button className="danger" aria-label="Delete the saved encounter" disabled={!fight} onClick={del}>🗑</button></span></Tools>
       {owe.length > 0 && <div className="owe-line" role="status"><span>🛡 Waiting for {owe.map(({ x, q }) => <button key={x.id} title="Stop waiting for this save" aria-label={`Stop waiting for ${x.name}’s save`} onClick={() => void act('used', { player: x.id, set: { saves: q.length > 1 ? JSON.stringify(q.slice(1)) : null } })}><b>{x.name}</b> {abName(q[0].ab)} DC {q[0].dc} ✕</button>)}</span></div>}</div>
-    {s.foes.length > 0 && <div className="live-line"><button aria-pressed={s.fighting} onClick={() => void act('showfight', { on: !s.fighting })}>📱 {s.fighting ? 'Players can see this fight' : 'Players can’t see this yet'}</button><span>{waiting.length ? `Waiting for ${waiting.map(f => f.name).join(', ')} to roll initiative.` : !s.fighting ? 'Init, Sort or Next turn shows it on their phones.' : ''}</span><span className="push" /><button title={allShut ? 'Show everything on every card' : 'Show only names. Whoever’s turn it is stays open.'} onClick={() => s.foes.forEach(f => opened.flip('f' + f.id, !allShut))}>{allShut ? 'Expand all' : 'Collapse all'}</button>{s.turn && <button onClick={() => void act('back')}>Back a turn</button>}
+    {s.foes.length > 0 && <div className="live-line"><button aria-pressed={s.fighting} onClick={() => void act('showfight', { on: !s.fighting })}>📱 {s.fighting ? 'Players can see this fight' : 'Players can’t see this yet'}</button><span>{waiting.length ? `Waiting for ${waiting.map(f => f.name).join(', ')} to roll initiative.` : !s.fighting ? 'Init, Sort or Next turn shows it on their phones.' : ''}</span><span className="push" /><button title={allShut ? 'Show everything on every card' : 'Show only names. Whoever’s turn it is stays open.'} onClick={() => s.foes.forEach(f => shutCard(opened, f.id, !allShut))}>{allShut ? 'Expand all' : 'Collapse all'}</button>{s.turn && <button onClick={() => void act('back')}>Back a turn</button>}
       <button onClick={() => show({ title: 'End the fight?', body: <><p>Players keep their hit points.</p><div className="stack"><button className="main" onClick={() => { close(); void act('end', { clear: true }) }}>End it and clear the board</button><button className="quiet" onClick={() => { close(); void act('end') }}>End it and keep the monsters</button></div></> })}>End fight</button></div>}
     {asks.map(l => { const q = l.data!.ask!; return <div key={l.id} className="live-line ask-line" role="status"><span><b>{s.players.find(x => x.id === l.player)?.name ?? 'A player'}: {q.what}.</b> {abName(q.ab)} save, DC {q.dc}, {q.by} damage.</span><span className="push" /><button className="main" onClick={() => groupSave(l)}>Roll the saves</button><button onClick={() => void act('save', { log: l.id, ab: q.ab, dc: q.dc })}>Dismiss</button></div> })}
     {s.area && s.area.who.length > 0 && <div className="live-line area-line"><span>🗺 In the {areaName(s.area)} on the map: <b>{caught(s).map(t => t.name + (t.hidden ? ' (hidden)' : '')).join(', ')}</b></span><span className="push" /><button onClick={() => show({ title: `Damage in the ${areaName(s.area!)}`, body: <AreaHit list={caught(s)} go={hits => { close(); void Promise.all(hits.map(h => act('hp', { ...h.to, by: -h.by }))).then(r => r.every(Boolean) && say(`Damage applied to ${hits.length}.`)) }} /> })}>Damage them</button><button onClick={() => groupSave()}>Ask for saves</button></div>}
@@ -108,12 +112,12 @@ function Card({ f, m, block, opened, ...p }: DmProps & { f: Foe; m?: Monster; bl
   // A monster's sheet opens by itself on its turn, and folds away after.
   const flipOpen = () => { opened.flip(f.id, !open); setShut(open) }
   // A card folded to its name opens for its own turn too, unless it is folded again during it.
-  const [away, setAway] = useState(false), folded = opened.has('f' + f.id) && (!on || away), fold = () => { opened.flip('f' + f.id, !folded); setAway(!folded) }
+  const [away, setAway] = useState(false), folded = cardShut(opened, f.id) && (!on || away), fold = () => { shutCard(opened, f.id, !folded); setAway(!folded) }
   useEffect(() => { setShut(false); setAway(false); if (on) box.current?.scrollIntoView({ block: f.kind === 'player' ? 'nearest' : 'start', behavior: 'smooth' }) }, [on, f.kind])
   const hit = (by: number) => void act('hp', { ...to, by }, { text: `${f.name}: ${by < 0 ? `${-by} damage` : `${by} healed`}.`, act: 'sethp', a: { ...to, undo: true, hp, temp, ...(x ? { conditions: x.conditions, deaths: x.deaths } : {}) } })
   const flip = (id: string) => void act('conditions', { ...to, list: conds.includes(id) ? conds.filter(k => k !== id) : [...conds, id] })
   const frame = { ref: box, id: 'cb-' + f.id, className: `cb ${f.kind}${on ? ' act' : ''}${!lair && hp <= 0 ? ' dead' : ''}${folded ? ' shut' : ''}`, 'aria-label': f.name, 'aria-current': on ? 'true' as const : undefined }
-  if (folded) return <article {...frame}><button className="r1 unfold" aria-expanded={false} title="Expand" onClick={fold}><i aria-hidden>▸</i>{f.name}</button></article>
+  if (folded) return <article {...frame}><button className="r1 unfold" aria-expanded={false} title="Expand" onClick={fold}><i aria-hidden>▸</i>{f.name}{!lair && <small>{[...conds.slice(0, 2).map(condName), `${hp}/${max}`].join(', ')}</small>}</button></article>
   return <article {...frame}>
     <div className="r1"><button className="foldup" aria-expanded aria-label={`Collapse ${f.name}`} title="Collapse to just the name" onClick={fold}>▾</button><label className="nm">{f.kind}{f.hidden && ', hidden from players'}{!f.hidden && f.alias && `, players see “${f.alias}”`}<Edit label={`${f.name}: name`} value={f.name} save={name => name && (x ? void act('stats', { ...to, name }) : set({ name }))} /></label>
       {!lair && <><label>AC<Edit type="number" label={`${f.name}: AC`} value={x?.ac ?? f.ac ?? 10} save={v => v && (x ? void act('stats', { ...to, ac: int(v) }) : set({ ac: int(v) }))} /></label>
@@ -129,7 +133,7 @@ function Card({ f, m, block, opened, ...p }: DmProps & { f: Foe; m?: Monster; bl
       <NoteBox name={f.name} value={f.notes ?? ''} save={notes => set({ notes })} />
       <div className="r3">{(m || x) && <button aria-expanded={open} onClick={flipOpen}>{open ? 'Hide' : 'Show'} {x ? 'character sheet' : 'stat block'}</button>}{x && <small>Spell slots: {slotSum(x, c)}</small>}{x && hp === 0 && <small className="reason">Death saves: {x.deaths?.ok ?? 0} passed, {x.deaths?.bad ?? 0} failed</small>}{f.kind === 'monster' && <button className="link" onClick={() => ask({ show, close: p.close }, `What players see instead of “${f.name}”`, [{ k: 'a', label: 'Name on their phones (blank for the real one)', value: f.alias ?? '' }], 'Save', d => set({ alias: d.a.trim() }))}>Name players see</button>}</div></div>}
     {!lair && <details className="cref" open={opened.has('c' + f.id)} onToggle={e => opened.flip('c' + f.id, e.currentTarget.open)}><summary>Condition rules</summary>{opened.has('c' + f.id) && [...TEN, ...conds.filter(id => CONDITIONS[id] && !TEN.some(t => t[0] === id)).map((id): [string, string] => [id, ''])].map(([id, icon]) => <p key={id} className={conds.includes(id) ? 'on' : ''}><b>{icon} {condName(id)}.</b> {CONDITIONS[id][1]}</p>)}</details>}
-    {on && <OffTurn s={s} f={f} block={block} open={id => { opened.flip(id, true); opened.flip('f' + id, false); setTimeout(() => document.getElementById('cb-' + id)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60) }} />}
+    {on && <OffTurn s={s} f={f} block={block} open={id => { opened.flip(id, true); shutCard(opened, id, false); setTimeout(() => document.getElementById('cb-' + id)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60) }} />}
     {lair && <LairSheet f={f} block={block} {...p} />}{open && m && !x && <MonsterSheet f={f} m={m} on={on} block={block} sheetOf={y => sound(y, s)} {...p} />}{open && x && <PcSheet x={x} c={c} opened={opened} {...p} />}
   </article>
 }

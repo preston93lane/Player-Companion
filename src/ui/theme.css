@@ -31,6 +31,15 @@ p { margin: 8px 0 } ul { list-style: none; margin: 0; padding: 0 } small { font-
 .panel > h2 { background: var(--cap); color: var(--act); margin: 0; padding: 10px 16px 9px; font-size: 21px; border-bottom: 2px solid var(--gilt) }
 .panel-body { padding: 12px 16px 14px } .panel-body > :first-child { margin-top: 0 } .panel-body > :last-child { margin-bottom: 0 }
 
+/* Sections and their parts close to one line, which says a little about what is inside. */
+.mini { display: flex; align-items: center; gap: 12px; flex: 1; width: 100%; min-height: 44px; margin: -6px 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left } .mini > span { flex: 0 1 auto } .mini > small { flex: 1 1 0; min-width: 40px; font: 400 16px/1.2 var(--body); color: var(--quiet); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.mini::after { content: ''; flex: none; width: 9px; height: 9px; margin: 0 4px 0 auto; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg) } .mini > small + *, .mini:has(> small)::after { margin-left: 0 } .mini[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg) }
+.panel.shut { margin-bottom: 10px } .panel.shut > h2 { border-bottom: 0 }
+.folder-top { display: flex; align-items: center; justify-content: space-between; gap: 12px } .folder { break-inside: avoid-column }
+.stat :is(h3, h4) > .mini, .cb h4 > .mini { flex: 1; min-height: 40px; margin: -4px 0; padding: 0; border: 0; background: none }
+/* While you are inside a long section its title stays at the top, so it can be closed from anywhere. */
+@media (max-width: 799px) { .panel.folds > h2 { position: sticky; top: var(--stick, 0px); z-index: 2 } }
+
 .main, .quiet { min-height: 52px; border-radius: 5px; padding: 8px 18px; font-weight: 700; border: 1px solid transparent } .main { background: var(--act); color: var(--on-act) } .main:disabled { background: none; border-color: var(--line); color: var(--quiet); cursor: default }
 .quiet { background: var(--raise); border-color: var(--line) } .quiet:disabled { color: var(--quiet); cursor: default } .danger { color: var(--bad) } .small { min-height: 44px; padding: 4px 16px } .wide { width: 100%; margin: 16px 0 } .stack { display: grid; gap: 10px; margin: 20px 0 }
 .plain { background: none; border: 0; padding: 0; min-height: 44px; text-decoration: underline; text-underline-offset: 3px }

@@ -5,7 +5,8 @@ import { ARMOR, BACKGROUND, D, FEAT, WEAPON, type Background, type Species } fro
 import { armorClass, bgName, className, features, gearIds, hitPoints, mod, packItems, sign, speciesName, speed, subName, tidyGear } from '../rules/engine'
 import { BG_EXTRA } from '../rules/books/older-pasts'
 import { ABILITIES, BG_LINE, BG_PACKS, CLASS, SKILLS, SPECIES_LINE, abName, type Ab } from '../rules/meta'
-import { MapStrip, Rules, Section, Step } from './bits'
+import { MapStrip, Rules, Step } from './bits'
+import { Section } from './folds'
 import { toTop } from './top'
 import { Shelf, Bump, Question, Row, Write } from './Question'
 
