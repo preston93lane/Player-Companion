@@ -14,8 +14,11 @@ export const coating = (used: Used | undefined) => read<{ name: string; dice: st
 function read<T>(v: unknown, or: T): T { try { return typeof v === 'string' ? JSON.parse(v) : or } catch { return or } }
 export const usesKey = (h: Held) => `item:${h.id}:${h.data.fx?.uses?.rest ?? 'long'}`
 export const swapKey = (h: Held) => `swap:${h.id}`
-/** The bag as it stands now: a weapon whose die has changed carries its other one. */
-export const swapped = (bag: Held[], used: Used | undefined) => bag.map(h => h.data.swap && used?.[swapKey(h)] ? { ...h, data: { ...h.data, dice: h.data.swap.dice } } : h)
+/** How many hands the player last put on a versatile weapon. */
+export const gripKey = (h: Held) => `grip:${h.id}`
+/** The bag as it stands now: a weapon whose die has changed carries its other one, and a versatile one is held the way the player chose. */
+export const swapped = (bag: Held[], used: Used | undefined) => bag.map(h => { const grip = used?.[gripKey(h)], x = grip === 1 || grip === 2 ? { ...h, grip: grip as 1 | 2 } : h
+  return h.data.swap && used?.[swapKey(h)] ? { ...x, data: { ...h.data, dice: h.data.swap.dice } } : x })
 /** Whether the other die is in force after this attack. */
 export function swapAfter(on: NonNullable<Item['swap']>['on'], now: boolean, landed: boolean, nat: number | undefined): boolean {
   if (on === 'hitmiss') return landed
