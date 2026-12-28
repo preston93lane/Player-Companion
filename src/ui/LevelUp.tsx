@@ -4,6 +4,7 @@ import { choices, prune, status } from '../rules/choices'
 import { D } from '../rules/data'
 import { abilities, attacks, casting, className, gains, hitPoints, prof, sign, slots, speed, subclassId, armorClass } from '../rules/engine'
 import { MapStrip, Rules, Section } from './bits'
+import { toTop } from './top'
 import { Question } from './Question'
 import { usePrefill } from './Builder'
 
@@ -29,7 +30,7 @@ export function LevelUp({ was, draft: c, step, seen, set, done, quit }: { was: C
   const ids = ['gains', ...qs.map(q => q.key), 'done'], at = Math.max(0, ids.indexOf(step)), id = ids[at], q = qs.find(q => q.key === id)
   usePrefill(c, q, n => set(n))
   useEffect(() => { if (q && !seen.includes(q.key)) set(c.picks[q.key] || q.kind === 'write' || q.key === 'subclass' || q.optional ? c : { ...c, picks: { ...c.picks, [q.key]: q.kind === 'bump' ? q.rec : q.rec.filter(r => q.opts.some(o => o.id === r && !o.off)).slice(0, q.count) } }, undefined, [...seen, q.key]) }, [q?.key])
-  const go = (i: number) => { set(c, ids[i]); scrollTo(0, 0) }
+  const go = (i: number) => { set(c, ids[i]); toTop() }
   const got = gains(c.classId, L, subclassId(was))
   const wait = q && status(c, q) === 'todo' ? (q.kind === 'write' ? 'Give it a name' : q.kind === 'bump' ? 'Use every point' : 'Finish this pick') : ''
   const next = [L + 1, L + 2, L + 3].filter(l => l <= 20).map(l => ({ l, g: gains(c.classId, l, subclassId(c)) })).filter(x => x.g.length)

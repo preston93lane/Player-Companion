@@ -14,7 +14,7 @@ export function useDrag(drop: (h: Held, to: string) => void) {
   useEffect(() => {
     const spot = (x: number, y: number) => (document.elementFromPoint(x, y)?.closest('[data-drop]') as HTMLElement | null)?.dataset.drop ?? ''
     const place = () => { const d = live.current!; if (ghost.current) ghost.current.style.transform = `translate(${d.x - 40}px, ${d.y - 76}px)`; const over = spot(d.x, d.y); if (over !== d.over) { d.over = over; setDrag({ h: d.h, over }) } }
-    const roll = () => { const d = live.current; if (!d?.on) return; const near = 90, by = d.y < near ? -10 : d.y > innerHeight - near - 60 ? 10 : 0; if (by) { scrollBy(0, by); place() } scroll.current = requestAnimationFrame(roll) }
+    const roll = () => { const d = live.current; if (!d?.on) return; const near = 90, by = d.y < near ? -10 : d.y > innerHeight - near - 60 ? 10 : 0; if (by) { (document.elementFromPoint(d.x, innerHeight / 2)?.closest('.views > main') ?? window).scrollBy(0, by); place() } scroll.current = requestAnimationFrame(roll) }
     const start = () => { const d = live.current!; d.on = true; clearTimeout(d.timer); d.over = spot(d.x, d.y); setDrag({ h: d.h, over: d.over }); try { navigator.vibrate?.(20) } catch { /* not on this phone */ } scroll.current = requestAnimationFrame(() => { place(); roll() }) }
     const end = (go: boolean) => { const d = live.current; if (!d) return; clearTimeout(d.timer); cancelAnimationFrame(scroll.current); live.current = null; if (d.on) { eat.current = true; setTimeout(() => { eat.current = false }, 50); setDrag(null); if (go && d.over) dropped.current(d.h, d.over) } }
     const move = (e: PointerEvent) => { const d = live.current; if (!d) return; const far = Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8

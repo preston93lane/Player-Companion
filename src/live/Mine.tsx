@@ -6,6 +6,7 @@ import { Builder } from '../ui/Builder'
 import { LevelUp } from '../ui/LevelUp'
 import { Choices, Stats, Vitals } from '../ui/SheetView'
 import { load, readBackup } from '../ui/store'
+import { toTop } from '../ui/top'
 import { YourDice } from './DicePick'
 import { Edit, Section } from './parts'
 import { SLOT } from './PcSheet'
@@ -32,9 +33,9 @@ export function Mine({ me, c: worn, bag, act, show, leave, campaign }: Props) {
   const [tab, setTab] = useState('stats'), [up, setUp] = useState<{ draft: Character; step: string; seen: string[] } | null>(null)
   const [build, setBuild] = useState<{ draft: Character; step: string } | null>(() => { try { return me.sheet ? null : JSON.parse(localStorage.getItem(DRAFT) ?? 'null') } catch { return null } }), [paste, setPaste] = useState(''), [bad, setBad] = useState(false)
   const keep = (b: typeof build) => { setBuild(b); try { b ? localStorage.setItem(DRAFT, JSON.stringify(b)) : localStorage.removeItem(DRAFT) } catch { /* only the draft is lost */ } }
-  const sit = async (x: Character) => { const b = bare(x); if (await act('sheet', { sheet: b })) { await act('stats', statsOf(dressed(b, bag))); const set = takeOver(dressed(b, bag), me); if (set) await act('used', { set }); keep(null); scrollTo(0, 0) } }
+  const sit = async (x: Character) => { const b = bare(x); if (await act('sheet', { sheet: b })) { await act('stats', statsOf(dressed(b, bag))); const set = takeOver(dressed(b, bag), me); if (set) await act('used', { set }); keep(null); toTop() } }
   if (build) return <div className="wizard"><Builder draft={build.draft} step={build.step} set={(draft, step) => keep({ draft, step: step ?? build.step })} quit={() => keep(null)} done={() => void sit(build.draft)} /></div>
-  if (up && raw) return <div className="wizard"><LevelUp was={raw} draft={up.draft} step={up.step} seen={up.seen} set={(draft, step, seen) => setUp({ draft, step: step ?? up.step, seen: seen ?? up.seen })} quit={() => setUp(null)} done={() => { void act('sheet', { sheet: bare(up.draft) }); setUp(null); scrollTo(0, 0) }} /></div>
+  if (up && raw) return <div className="wizard"><LevelUp was={raw} draft={up.draft} step={up.step} seen={up.seen} set={(draft, step, seen) => setUp({ draft, step: step ?? up.step, seen: seen ?? up.seen })} quit={() => setUp(null)} done={() => { void act('sheet', { sheet: bare(up.draft) }); setUp(null); toTop() }} /></div>
   const here = load().chars.filter(x => x.name && x.classId)
   if (!raw || !c) return <>
     <section className="hero"><div className="who"><h1>{me.name}</h1><p>{me.line || campaign}</p></div></section>
@@ -46,7 +47,7 @@ export function Mine({ me, c: worn, bag, act, show, leave, campaign }: Props) {
     <Leave campaign={campaign} leave={leave} /></>
   const props = { c, tab, setTab, set: save, show, home: () => undefined, levelUp: () => undefined, live: true }
   return <>
-    <div className="hero"><header className="bar"><span>{campaign}</span>{raw.level < 20 && <button className="main small" onClick={() => { setUp({ step: 'gains', seen: [], draft: { ...raw, level: raw.level + 1, before: JSON.stringify({ ...raw, before: undefined }) } }); scrollTo(0, 0) }}>Level up</button>}</header>
+    <div className="hero"><header className="bar"><span>{campaign}</span>{raw.level < 20 && <button className="main small" onClick={() => { setUp({ step: 'gains', seen: [], draft: { ...raw, level: raw.level + 1, before: JSON.stringify({ ...raw, before: undefined }) } }); toTop() }}>Level up</button>}</header>
       <div className="who"><h1>{raw.name}</h1><p>{statsOf(c).line}</p></div><Vitals {...props} remove={() => undefined} backup={() => undefined} /></div>
     <div className="seg two">{[['stats', 'Abilities and skills'], ['choices', 'Choices']].map(([id, n]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{n}</button>)}</div>
     {tab === 'stats' ? <div className="cols"><Stats {...props} remove={() => undefined} backup={() => undefined} /></div> : <Choices {...props} c={raw} back={raw.before ? () => save(JSON.parse(raw.before!)) : undefined}

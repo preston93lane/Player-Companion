@@ -12,6 +12,9 @@ import { ConSave, conSaves, SaveAsk, savesDue, shieldAC } from './powers'
 import { Bag } from './Bag'
 import { Mine } from './Mine'
 import { Toast, useSheet } from './parts'
+import { useViews, type View } from './views'
+import { ViewPick } from './ViewPick'
+import { toTop } from '../ui/top'
 import type { Held, Player } from './types'
 
 /** The character as they are right now: what they chose, wearing what is equipped in their bag. */
@@ -20,7 +23,7 @@ export const statsOf = (c: Character, plusAC = 0) => ({ name: c.name, line: `Lev
 
 export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>; leave: () => void }) {
   const { state, act, note, say, away } = table, s = state!, me = s.players.find(p => p.id === s.me)!, bag = useMemo(() => s.inv.filter(i => i.player === me.id), [s.inv, me.id])
-  const [tab, setTab] = useState('play'), sheet = useSheet(), [bagTab, setBagTab] = useState('mine')
+  const [tab, setTab] = useState<View>('play'), views = useViews(tab), [picking, setPicking] = useState(false), sheet = useSheet(), [bagTab, setBagTab] = useState('mine')
   const c = useMemo(() => me.sheet ? dressed(me.sheet, swapped(bag, me.used)) : null, [me.sheet, bag, me.used])
   // The DM's screen shows numbers the sheet works out, so send them whenever they move.
   const plus = shieldAC(me.used, s.fighting), now = c && JSON.stringify(statsOf(c, plus)), sent = useRef('')
@@ -43,17 +46,20 @@ export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>
     const fresh = s.log.filter(l => l.id > heard.current && !['self', 'roll'].includes(l.kind)); heard.current = Math.max(heard.current, s.log[0]?.id ?? 0)
     if (fresh.length) { say({ text: fresh.slice(0, 2).reverse().map(l => l.text.replace(new RegExp(`^${me.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( took| regained| received| spent| has| is|,)`), (_, v) => v === ',' ? 'Now,' : 'You' + (v === ' is' ? ' are' : v === ' has' ? ' have' : v))).join(' ').replace(/^Now, it is your turn/, 'It is your turn') }); try { navigator.vibrate?.(fresh.some(l => l.kind === 'turn' || l.kind === 'hp') ? [80, 60, 80] : 40) } catch { /* not on this phone */ } }
   }, [s.log, me.name, say])
-  const go = (t: string) => { setTab(t); scrollTo(0, 0) }, mine = s.turn && s.foes.find(f => f.id === s.turn)?.player_id === me.id, open = s.shops.length
-  return <div className="sheet table-app">
+  const { on } = views, many = on.length > 1, first = on.includes('play') ? 'play' : on[0], go = (t: View) => { if (!on.includes(t)) setTab(t); toTop(t) }, mine = s.turn && s.foes.find(f => f.id === s.turn)?.player_id === me.id, open = s.shops.length
+  const view = (t: View) => t === 'play' ? <Play s={s} me={me} c={c} bag={bag} act={act} show={sheet.show} close={sheet.close} toBag={() => go('bag')} toSheet={() => go('sheet')} />
+    : t === 'bag' ? <Bag s={s} me={me} c={c} bag={bag} act={act} show={sheet.show} close={sheet.close} tab={bagTab} setTab={setBagTab} />
+    : <Mine me={me} c={c} bag={bag} act={act} show={sheet.show} leave={leave} campaign={s.campaign} />
+  return <div className={'sheet table-app' + (many ? ' views' : '')} style={many ? { gridTemplateColumns: `repeat(${on.length}, minmax(0, 1fr))` } : undefined}>
     {away && <p className="notkept" role="status">Reconnecting to the table…</p>}
-    <main>{asked.length > 0 && skipped === key && <button className="main wide" onClick={() => setSkipped('')}>Roll your saving throw (DC {asked[0].dc})</button>}{due.length > 0 && later === due.join() && <button className="main wide" onClick={() => setLater('')}>Roll to keep concentrating (DC {due[0]})</button>}{tab === 'play' ? <Play s={s} me={me} c={c} bag={bag} act={act} show={sheet.show} close={sheet.close} toBag={() => go('bag')} toSheet={() => go('sheet')} />
-      : tab === 'bag' ? <Bag s={s} me={me} c={c} bag={bag} act={act} show={sheet.show} close={sheet.close} tab={bagTab} setTab={setBagTab} />
-      : <Mine me={me} c={c} bag={bag} act={act} show={sheet.show} leave={leave} campaign={s.campaign} />}</main>
+    {on.map((t, i) => <main key={t} data-view={t} style={many ? { gridColumn: i + 1 } : undefined}>{t === first && <>{asked.length > 0 && skipped === key && <button className="main wide" onClick={() => setSkipped('')}>Roll your saving throw (DC {asked[0].dc})</button>}{due.length > 0 && later === due.join() && <button className="main wide" onClick={() => setLater('')}>Roll to keep concentrating (DC {due[0]})</button>}</>}{view(t)}</main>)}
     <nav className="tabs" aria-label="Main">
-      <button aria-current={tab === 'play' ? 'page' : undefined} onClick={() => go('play')}>{mine ? 'Your turn' : 'Play'}</button>
-      <button aria-current={tab === 'bag' && bagTab !== 'shops' ? 'page' : undefined} onClick={() => { setBagTab('mine'); go('bag') }}>Bag</button>
-      {open > 0 && <button aria-current={tab === 'bag' && bagTab === 'shops' ? 'page' : undefined} onClick={() => { setBagTab('shops'); go('bag') }}>{open > 1 ? 'Shops' : 'Shop'}</button>}
-      <button aria-current={tab === 'sheet' ? 'page' : undefined} onClick={() => go('sheet')}>Character</button></nav>
+      <button aria-current={on.includes('play') ? 'page' : undefined} onClick={() => go('play')}>{mine ? 'Your turn' : 'Play'}</button>
+      <button aria-current={on.includes('bag') && bagTab !== 'shops' ? 'page' : undefined} onClick={() => { setBagTab('mine'); go('bag') }}>Bag</button>
+      {open > 0 && <button aria-current={on.includes('bag') && bagTab === 'shops' ? 'page' : undefined} onClick={() => { setBagTab('shops'); go('bag') }}>{open > 1 ? 'Shops' : 'Shop'}</button>}
+      <button aria-current={on.includes('sheet') ? 'page' : undefined} onClick={() => go('sheet')}>Character</button>
+      {views.fits > 1 && <button className="beside" aria-haspopup="dialog" onClick={() => setPicking(true)}><i aria-hidden />Side by side</button>}</nav>
+    <Pop sheet={picking && views.fits > 1 ? { title: 'Side by side', body: <ViewPick layout={views.layout} fits={views.fits} choose={l => { views.choose(l); setTab(l.n > 1 ? l.order[0] : 'play') }} /> } : null} close={() => setPicking(false)} />
     {sheet.pop}<Pop sheet={conc} close={() => asked.length && skipped !== key ? setSkipped(key) : setLater(due.join())} /><Toast note={note} close={() => say(null)} />
   </div>
 }

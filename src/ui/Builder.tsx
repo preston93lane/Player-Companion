@@ -6,6 +6,7 @@ import { armorClass, bgName, className, features, gearIds, hitPoints, mod, packI
 import { BG_EXTRA } from '../rules/books/older-pasts'
 import { ABILITIES, BG_LINE, BG_PACKS, CLASS, SKILLS, SPECIES_LINE, abName, type Ab } from '../rules/meta'
 import { MapStrip, Rules, Section, Step } from './bits'
+import { toTop } from './top'
 import { Shelf, Bump, Question, Row, Write } from './Question'
 
 export type StepId = { id: string; room: string; q?: Choice }
@@ -31,7 +32,7 @@ export function Builder({ draft: c, step, set, done, quit }: { draft: Character;
   const steps = buildSteps(c), at = Math.max(0, steps.findIndex(s => s.id === step)), cur = steps[at], boost = choices(c).find(q => q.key === 'boost')
   const put = (n: Character) => set(prune(n))
   usePrefill(c, cur.q ?? (cur.id === 'abilities' ? boost : undefined), n => set(n))
-  const go = (id: string) => { set(c, id); scrollTo(0, 0) }
+  const go = (id: string) => { set(c, id); toTop() }
   const wait = cur.id === 'class' ? (c.classId ? '' : 'Pick a class') : cur.id === 'background' ? (c.background === 'custom' && !c.own.background.trim() ? 'Give it a name' : c.background ? '' : 'Pick a background')
     : cur.id === 'species' ? (c.species ? '' : 'Pick a species') : cur.id === 'species:own' ? (c.own.species.trim() ? '' : 'Give it a name')
     : cur.id === 'abilities' ? (buyLeft(c) < 0 ? 'Too many points spent' : boost && status(c, boost) === 'todo' ? 'Use every boost point' : '') : cur.id === 'finish' ? (c.name.trim() ? '' : 'Give them a name') : cur.q && status(c, cur.q) === 'todo' ? need(c, cur.q) : ''
@@ -50,7 +51,7 @@ export function Builder({ draft: c, step, set, done, quit }: { draft: Character;
       {cur.id === 'species:own' && <OwnSpecies c={c} put={put} />}
       {cur.id === 'abilities' && <Scores c={c} set={n => set(n)} boost={boost} />}
       {cur.q && <Question c={c} q={cur.q} set={put} />}
-      {cur.q && lastQ && lastQ.id !== cur.id && <button className="quiet wide" onClick={() => { const n = autofill(c), s = buildSteps(n); set(n, s.find(x => x.q && (status(n, x.q) === 'todo' || (x.q.key === 'subclass' && !c.picks.subclass)))?.id ?? 'gear'); scrollTo(0, 0) }}>Use our suggestions for everything left</button>}
+      {cur.q && lastQ && lastQ.id !== cur.id && <button className="quiet wide" onClick={() => { const n = autofill(c), s = buildSteps(n); set(n, s.find(x => x.q && (status(n, x.q) === 'todo' || (x.q.key === 'subclass' && !c.picks.subclass)))?.id ?? 'gear'); toTop() }}>Use our suggestions for everything left</button>}
       {cur.id === 'gear' && <Gear c={c} set={n => set(n)} />}
       {cur.id === 'finish' && <Finish c={c} set={n => set(n)} go={go} open={open} />}
     </main>
