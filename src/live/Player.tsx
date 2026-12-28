@@ -1,6 +1,7 @@
 import { swapped } from './magic'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pop } from '../ui/bits'
+import { FoldScope } from '../ui/folds'
 import type { Character } from '../rules/character'
 import { armorClass, className, hitPoints, initiative, skill, speciesName, speed, subName } from '../rules/engine'
 import { useTable } from './api'
@@ -52,7 +53,7 @@ export function PlayerApp({ table, leave }: { table: ReturnType<typeof useTable>
     : <Mine me={me} c={c} bag={bag} act={act} show={sheet.show} leave={leave} campaign={s.campaign} />
   return <div className={'sheet table-app' + (many ? ' views' : '')} style={many ? { gridTemplateColumns: `repeat(${on.length}, minmax(0, 1fr))` } : undefined}>
     {away && <p className="notkept" role="status">Reconnecting to the table…</p>}
-    {on.map((t, i) => <main key={t} data-view={t} style={many ? { gridColumn: i + 1 } : undefined}>{t === first && <>{asked.length > 0 && skipped === key && <button className="main wide" onClick={() => setSkipped('')}>Roll your saving throw (DC {asked[0].dc})</button>}{due.length > 0 && later === due.join() && <button className="main wide" onClick={() => setLater('')}>Roll to keep concentrating (DC {due[0]})</button>}</>}{view(t)}</main>)}
+    {on.map((t, i) => <FoldScope key={t}><main data-view={t} style={many ? { gridColumn: i + 1 } : undefined}>{t === first && <>{asked.length > 0 && skipped === key && <button className="main wide" onClick={() => setSkipped('')}>Roll your saving throw (DC {asked[0].dc})</button>}{due.length > 0 && later === due.join() && <button className="main wide" onClick={() => setLater('')}>Roll to keep concentrating (DC {due[0]})</button>}</>}{view(t)}</main></FoldScope>)}
     <nav className="tabs" aria-label="Main">
       <button aria-current={on.includes('play') ? 'page' : undefined} onClick={() => go('play')}>{mine ? 'Your turn' : 'Play'}</button>
       <button aria-current={on.includes('bag') && bagTab !== 'shops' ? 'page' : undefined} onClick={() => { setBagTab('mine'); go('bag') }}>Bag</button>

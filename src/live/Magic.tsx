@@ -20,7 +20,7 @@ export function MagicItems({ me, c, bag, act, show, close, use, aim, tell }: { m
     show({ title: a.name, body: <Roller ask={{ title: a.name, aim: aiming, hit: a.atk ? (c ? casting(c)?.hit.value ?? 4 : 4) : undefined, dc: a.save ? `${a.save.ab.toUpperCase()} save, DC ${a.save.dc}` : undefined, dmg: a.dmg, magic: true, note: a.note, extras: [] }} tell={tell} done={() => { pay(); close() }} /> })
   }
   const drink = (h: Held) => { const f = h.data.fx!; use(f.coat ? { coat: JSON.stringify({ ...f.coat, name: h.data.name }) } : { drunk: JSON.stringify([...now, ...(f.drink ?? []).map(d => ({ ...d, name: h.data.name }))]) }); void act('drop', { inv: h.id, qty: 1, why: 'used' }) }
-  return <Section title="Your magic items" keep="magic">
+  return <Section title="Your magic items" keep="magic" brief={list.map(h => h.data.name).join(', ')}>
     {oil && <p className="lasting"><b>{oil.name}.</b> Your weapon is coated: +{oil.dice} {oil.type} on {oil.lasts ? 'every hit until you rest' : 'your next hit'}. <button className="link" onClick={() => use({ coat: null })}>Wiped off</button></p>}
     {now.map(d => <p key={d.name + d.label} className="lasting"><b>{d.name}.</b> Advantage: {d.label}, until you rest.</p>)}
     {list.map(h => { const f = h.data.fx, u = f?.uses, left = u ? Math.max(0, u.n - spend(h)) : 0

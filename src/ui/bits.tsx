@@ -36,10 +36,6 @@ export function Callout({ value, name, help, onClick }: { value: ReactNode; name
   const inside = <><b>{value}</b><span><strong>{name}</strong><small>{help}</small></span></>
   return onClick ? <button className="callout" onClick={onClick}>{inside}</button> : <div className="callout">{inside}</div>
 }
-/** A framed block with its title in a band across the top. Every group of things on a screen goes in one. */
-export function Section({ title, help, wide, children }: { title: string; help?: string; wide?: boolean; children: ReactNode }) {
-  return <section className={'panel' + (wide ? ' span' : '')}><h2>{title}</h2><div className="panel-body">{help && <p className="help">{help}</p>}{children}</div></section>
-}
 export type Sheet = { title: string; body: ReactNode } | null
 export function Pop({ sheet, close }: { sheet: Sheet; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)

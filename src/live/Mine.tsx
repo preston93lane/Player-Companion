@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { blank, type Character } from '../rules/character'
 import { className, resources, slots } from '../rules/engine'
 import { type Sheet } from '../ui/bits'
+import { FoldAll } from '../ui/folds'
 import { Builder } from '../ui/Builder'
 import { LevelUp } from '../ui/LevelUp'
 import { Choices, Stats, Vitals } from '../ui/SheetView'
@@ -50,7 +51,7 @@ export function Mine({ me, c: worn, bag, act, show, leave, campaign }: Props) {
     <div className="hero"><header className="bar"><span>{campaign}</span>{raw.level < 20 && <button className="main small" onClick={() => { setUp({ step: 'gains', seen: [], draft: { ...raw, level: raw.level + 1, before: JSON.stringify({ ...raw, before: undefined }) } }); toTop() }}>Level up</button>}</header>
       <div className="who"><h1>{raw.name}</h1><p>{statsOf(c).line}</p></div><Vitals {...props} remove={() => undefined} backup={() => undefined} /></div>
     <div className="seg two">{[['stats', 'Abilities and skills'], ['choices', 'Choices']].map(([id, n]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{n}</button>)}</div>
-    {tab === 'stats' ? <div className="cols"><Stats {...props} remove={() => undefined} backup={() => undefined} /></div> : <Choices {...props} c={raw} back={raw.before ? () => save(JSON.parse(raw.before!)) : undefined}
+    {tab === 'stats' && <FoldAll />}{tab === 'stats' ? <div className="cols"><Stats {...props} remove={() => undefined} backup={() => undefined} /></div> : <Choices {...props} c={raw} back={raw.before ? () => save(JSON.parse(raw.before!)) : undefined}
       remove={() => { clearTimeout(timer.current); wait.current = null; setLocal(null); void act('sheet', { sheet: null }, { text: `${raw.name}’s sheet is off the table.`, act: 'sheet', a: { sheet: bare(raw) } }) }}
       backup={() => show({ title: 'Backup', body: <><p>Copy this text and keep it somewhere safe.</p><textarea readOnly rows={6} value={JSON.stringify([bare(raw)])} onFocus={e => e.target.select()} /></> })} />}
     <YourDice me={me} act={act} show={show} />
@@ -60,4 +61,4 @@ export function Quick({ me, save }: { me: Player; save: (a: object) => void }) {
   return <div className="quick"><label className="wide">Name<Edit label="Name" value={me.name} save={name => name && save({ name })} /></label><label className="wide">Level and class<Edit label="Level and class" value={me.line} placeholder="Level 5 halfling bard" save={line => save({ line })} /></label>
     {([['max_hp', 'Maximum HP'], ['ac', 'Armor Class'], ['init_bonus', 'Initiative bonus'], ['pp', 'Passive Perception'], ['speed', 'Speed']] as const).map(([k, n]) => <label key={k}>{n}<Edit type="number" label={n} value={me[k] ?? 0} save={v => v !== '' && save({ [k]: Math.round(+v) })} /></label>)}</div>
 }
-const Leave = ({ campaign, leave }: { campaign: string; leave: () => void }) => <Section title="This device"><p className="help">Signed in to {campaign}. Your code gets you back in here or on another phone or iPad.</p><button className="quiet wide" onClick={leave}>Sign out on this device</button></Section>
+const Leave = ({ campaign, leave }: { campaign: string; leave: () => void }) => <Section title="This device" keep="device" tucked brief="Sign out"><p className="help">Signed in to {campaign}. Your code gets you back in here or on another phone or iPad.</p><button className="quiet wide" onClick={leave}>Sign out on this device</button></Section>
