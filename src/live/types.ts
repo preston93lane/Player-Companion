@@ -27,7 +27,7 @@ export type ItemFx = {
 /** real is the true name of an item that players know by another one. Their name for it is the item's own name. */
 export type DmNotes = { real?: string; hidden?: string; rules?: string; value?: string; fx?: ItemFx; curse?: { text?: string; stuck?: boolean; nat1?: { dice: string; type: string; unattune?: boolean } }; where?: string; holder?: string; quest?: string; section?: string; source?: string; mon?: Monster }
 export type LibItem = { id: string; data: Item; dm: DmNotes }
-export type Held = { id: string; player: string | null; item?: string | null; data: Item; qty: number; worn: boolean; attuned: boolean; note: string }
+export type Held = { id: string; player: string | null; item?: string | null; data: Item; qty: number; worn: boolean; attuned: boolean; note: string; grip?: 1 | 2 }   // grip is filled in on the player’s own screen, from what they last chose
 /** free marks a spell cast without a slot; sk is its spell and src where it comes from. */
 export type Counter = { n: string; max: number; u: number; rest: 'short' | 'long'; free?: boolean; sk?: string; src?: string }
 /** What a paper sheet holds beyond the basics. The DM writes it, and only its own player reads it. */

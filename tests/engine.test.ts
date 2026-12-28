@@ -1,7 +1,7 @@
 import { MANEUVERS, isManeuver } from '../src/rules/battle-master'
 import { maneuvers, maneuverSave, spellDice, spellFor } from '../src/rules/engine'
 import { describe, expect, it } from 'vitest'
-import { blank, type Character } from '../src/rules/character'
+import { blank, type Character, type Worn } from '../src/rules/character'
 import { autofill, choices, prune, status } from '../src/rules/choices'
 import { arrayFor } from './helpers'
 import { D, FEAT, SPELL, SUB_GIST } from '../src/rules/data'
@@ -157,6 +157,20 @@ describe('equipped gear', () => {
   it('a versatile weapon hits harder with a free hand', () => {
     const c = make('paladin', 1), dmg = (x: Character) => attacks(x).find(a => a.id === 'longsword')!.dmg
     expect(dmg(c)).toMatch(/^1d8/); expect(dmg(swapGear(c, 'shield'))).toMatch(/^1d10/)
+  })
+  it('every versatile weapon can be held either way, unless the other hand is full', () => {
+    const p = make('paladin', 1), of = (...equipped: Worn[]) => attacks({ ...p, gear: { ...p.gear, equipped } })[0]
+    const dice = (id: string) => { const g = of({ id }).grip!; return [g.one, g.two].map(x => x.split(' ')[0]).join() }
+    expect(D.weapons.filter(w => w.props.includes('versatile')).map(w => `${w.id} ${dice(w.id)}`).sort()).toEqual(['battleaxe 1d8,1d10', 'longsword 1d8,1d10', 'quarterstaff 1d6,1d8', 'spear 1d6,1d8', 'trident 1d6,1d8', 'war-pick 1d8,1d10', 'warhammer 1d8,1d10'])
+    expect([of({ id: 'quarterstaff' }).dmg, of({ id: 'quarterstaff', grip: 1 }).dmg, of({ id: 'quarterstaff', grip: 2 }).dmg]).toEqual(['1d8 + 3 bludgeoning', '1d6 + 3 bludgeoning', '1d8 + 3 bludgeoning'])
+    const full = of({ id: 'quarterstaff', grip: 2 }, { id: 'shield' }); expect([full.dmg, full.grip]).toEqual(['1d6 + 3 bludgeoning', undefined]); expect(full.note).toContain('1d8 + 3 in two hands')
+    expect(of({ id: 'greatsword' }).grip).toBeUndefined(); expect(of({ id: 'mace' }).grip).toBeUndefined()
+    // A custom weapon with its own dice goes up one size, and a magic one keeps its bonus.
+    expect(of({ id: 'longsword', name: 'Oathkeeper', dice: '2d6', bonus: 1 }).grip).toMatchObject({ now: 2, one: '2d6 + 4 slashing', two: '2d8 + 4 slashing' })
+  })
+  it('Dueling counts in one hand only', () => {
+    const f = make('fighter', 1, { picks: { 'style:1': ['dueling'], boost: ['str', 'str', 'con'] } }), of = (grip?: 1 | 2) => attacks({ ...f, gear: { ...f.gear, equipped: [{ id: 'longsword', grip }] } })[0]
+    expect([of().dmg, of(2).dmg]).toEqual(['1d8 + 5 slashing', '1d10 + 3 slashing']); expect(of(2).note ?? '').not.toContain('Dueling')
   })
   it('a shield or armor turns off the monk bonuses, and untrained armor warns', () => {
     const m = make('monk', 5, { gear: { classPack: 0, bgPack: 0, extra: ['shield', 'chain-mail'] } })
