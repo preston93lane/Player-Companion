@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Character } from '../../rules/character'
+import { sharesFiles } from './share'
 import { printSheet, type Detail } from './sheet'
 
 type Saver = { save: (f: { filename: string; data: Blob }) => Promise<unknown> }
@@ -17,17 +18,20 @@ export function PrintPanel({ c }: { c: Character }) {
     return () => clearTimeout(t)
   }, [c])
   const save = async () => {
-    const filename = `${(c.name || 'Character').replace(/[^\p{L}\p{N} '-]/gu, '').trim() || 'Character'} level ${c.level}.pdf`, data = made![kind].file
+    const filename = `${(c.name || 'Character').replace(/[^\p{L}\p{N} '-]/gu, '').trim() || 'Character'} level ${c.level}.pdf`, data = made![kind].file, pdf = new File([data], filename, { type: 'application/pdf' })
     setBusy(true); say('')
     try {
       if (claude()) {
         if (!saver) { say('This page can’t save files here. Open the app in a browser on a computer to save the sheet.'); return }
         await saver.save({ filename, data })
+      } else if (sharesFiles(pdf)) {
+        await navigator.share({ files: [pdf] }); return     // the share sheet says for itself how it went
       } else { const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000) }
       say('Saved. Open the PDF and print it at 100% size on letter paper.')
-    } catch (e) { say((e as { code?: string })?.code === 'declined' ? 'Not saved.' : 'The PDF was not saved. Try again, or open the app in a browser on a computer.') } finally { setBusy(false) }
+    } catch (e) { if ((e as Error)?.name === 'AbortError') return; say((e as { code?: string })?.code === 'declined' ? 'Not saved.' : 'The PDF was not saved. Try again, or open the app in a browser on a computer.') } finally { setBusy(false) }
   }
+  const shares = !claude() && !!made && sharesFiles(new File([made[kind].file], 'sheet.pdf', { type: 'application/pdf' }))
   return <><p>Letter-size pages. Boxes grow to fit your text, so the type never shrinks.</p>
     <div className="opts" role="radiogroup" aria-label="How much to print">{KINDS.map(([k, n, line]) => <div key={k} className={'opt ' + (kind === k ? 'on' : '')}><button className="opt-main" role="radio" aria-checked={kind === k} onClick={() => { setKind(k); say('') }}><span className="opt-text"><span className="opt-name">{n}</span><span>{line}{made && ` ${made[k].pages} pages.`}</span></span></button></div>)}</div>
-    <button className="quiet wide" disabled={!made || busy} onClick={save}>{made || said ? 'Save PDF' : 'Making your sheet'}</button><p role="status">{said}</p></>
+    <button className="quiet wide" disabled={!made || busy} onClick={save}>{made || said ? shares ? 'Print or save PDF' : 'Save PDF' : 'Making your sheet'}</button><p role="status">{said}</p></>
 }

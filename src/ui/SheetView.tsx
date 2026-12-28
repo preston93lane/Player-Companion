@@ -9,6 +9,7 @@ import { Callout, Rules, Section, WhyBody, type Sheet } from './bits'
 import { toTop } from './top'
 import { Question } from './Question'
 import { BackgroundStep, ClassStep, Gear, OwnSpecies, Scores, SpeciesStep, buyLeft } from './Builder'
+import { Catch } from './Catch'
 import { SpellCard, SpellRow } from './SpellCard'
 import { Equip } from './Equip'
 const PrintPanel = lazy(() => import('./print/PrintPanel').then(m => ({ default: m.PrintPanel })))
@@ -120,5 +121,5 @@ export function Choices({ c, set, show, back, remove, backup, live }: Props) {
     {c.level > 1 && <div className="lock"><span><b>{locked ? 'Early choices are locked' : 'Early choices are unlocked'}</b><small>{locked ? 'Class, background, species, ability scores and starting skills were set at level 1.' : 'Lock them again when you are done.'}</small></span><button className="quiet" onClick={() => setFree(!free)}>{locked ? 'Unlock' : 'Lock'}</button></div>}
     <Section title="Who you are"><ul className="rows">{ROOTS.map(([id, n]) => <li key={id}><button disabled={locked} onClick={enter(id)}><span><b>{n}</b><small>{rootLine[id]}</small></span>{locked && <strong className="tag quiet-tag">Locked</strong>}</button></li>)}</ul></Section>
     {lvs.map(l => <Section key={l} title={`Level ${l}`}><ul className="rows">{qs.filter(x => x.lv === l).map(x => { const shut = locked && isRoot(x.key) && status(c, x) === 'done'; return <li key={x.key}><button disabled={shut} onClick={enter(x.key)}><span><b>{x.title}</b><small>{name(x) || 'Nothing yet'}</small></span>{status(c, x) === 'todo' ? <strong className="tag warn">Open</strong> : shut && <strong className="tag quiet-tag">Locked</strong>}</button></li> })}{l === 1 && !live && <li><button onClick={() => { setKey('gear'); toTop() }}><span><b>Weapons and armor</b><small>Change what you carry</small></span></button></li>}</ul></Section>)}
-    <Section title="Manage"><div className="stack">{back && <button className="quiet" onClick={back}>Go back to level {c.level - 1}</button>}<button className="quiet" onClick={() => show({ title: 'Print character sheet', body: <Suspense fallback={<p>Getting the printer ready…</p>}><PrintPanel c={c} /></Suspense> })}>Print character sheet</button><button className="quiet" onClick={backup}>Copy a backup</button><button className="quiet danger" onClick={remove}>{live ? 'Take off the table' : 'Delete character'}</button></div></Section></>
+    <Section title="Manage"><div className="stack">{back && <button className="quiet" onClick={back}>Go back to level {c.level - 1}</button>}<button className="quiet" onClick={() => show({ title: 'Print character sheet', body: <Catch><Suspense fallback={<p>Getting the printer ready…</p>}><PrintPanel c={c} /></Suspense></Catch> })}>Print character sheet</button><button className="quiet" onClick={backup}>Copy a backup</button><button className="quiet danger" onClick={remove}>{live ? 'Take off the table' : 'Delete character'}</button></div></Section></>
 }
