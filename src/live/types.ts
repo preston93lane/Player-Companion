@@ -53,12 +53,15 @@ export type Foe = {
 }
 /** What the DM's screen needs to change or finish something a log line records. Players never receive it. */
 export type LogData = {
-  hit?: { to: string; player: boolean; name: string; n: number; from?: string | null }
+  hit?: { to: string; player: boolean; name: string; n: number; from?: string | null; dhp?: number; fight?: boolean }
   miss?: { to: string; from?: string | null; heal?: boolean }
   ask?: { ab: string; dc: number; by: number; half: boolean; what: string; to: string[]; parts?: Part[] }; done?: boolean
-  recap?: { rounds: number; players: { id: string; name: string; dealt: number; biggest: number; healed: number; taken: number }[] }
+  recap?: { rounds: number; players: { id: string; name: string; dealt: number; biggest: number; healed: number; taken: number; hp?: number; max_hp?: number }[]; foes?: { id: string; name: string; hp: number; max_hp: number }[] }
+  undone?: boolean                 // the DM took this hit back
 }
 export type LogLine = { id: number; at: string; player: string | null; kind: string; text: string; data?: LogData | null }
+/** A line as the export gets it, with the round and whose turn it was. Fights from before the app noted those have neither. */
+export type FightLine = LogLine & { round?: number | null; turn?: string | null }
 export type Saved = { id: string; name: string; foes: Partial<Foe>[] }
 /** The area attack lying on the 3D map this turn. who holds player ids and creature ids. */
 export type Area = { id: string; shape: 'circle' | 'cone' | 'line' | 'square' | 'area'; feet: number; who: string[] }
@@ -66,7 +69,7 @@ export type PackRow = { item?: string; data?: Item; qty: number }
 export type Pack = { id: string; name: string; cp: number; items: PackRow[] }
 export type State = {
   role: 'dm' | 'player'; campaign: string; selfServe: boolean; newCode?: string; topic: string; rev: number; libRev: number; me: string | null; now: string; round: number; turn: string | null; fighting: boolean
-  players: Player[]; inv: Held[]; shops: Shop[]; foes: Foe[]; log: LogLine[]; area?: Area | null; map?: { on: boolean; seen: string | null }; mapKey?: string; saved?: Saved[]; packs?: Pack[]; loot?: Record<string, LootScene>; library?: LibItem[]
+  players: Player[]; inv: Held[]; shops: Shop[]; foes: Foe[]; log: LogLine[]; area?: Area | null; map?: { on: boolean; seen: string | null }; mapKey?: string; cleared?: number; saved?: Saved[]; packs?: Pack[]; loot?: Record<string, LootScene>; library?: LibItem[]
 }
 /** One backup in the DM's list: what is in it, without the backup itself. */
 export type Backup = { id: string; at: string; why: 'daily' | 'fight' | 'asked' | 'restore'; fighting: boolean; items: number; shops: number; foes: number; players: { id: string; name: string; line: string; hp: number; max_hp: number; cp: number; things: number }[] }

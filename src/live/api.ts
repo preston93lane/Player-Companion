@@ -1,6 +1,6 @@
 import { RealtimeClient } from '@supabase/realtime-js'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Act, Backup, LibItem, State } from './types'
+import type { Act, Backup, FightLine, LibItem, State } from './types'
 
 // The publishable key is meant to be public. It opens nothing by itself: every call also needs a campaign code.
 const LIVE = import.meta.env.VITE_LOCAL ? { url: '', key: 'local' } : { url: 'https://jspnmcweqzzeliqiznxb.supabase.co', key: 'sb_publishable_cae3KiTtABkKza2cuLvF8A_6piOwHTT' }
@@ -56,6 +56,8 @@ export function useTable(first: string) {
     if (r.state) take(r.state)
     return r
   }, [code, take])
+  /** Every line of one fight, for the DM's export: the one that ended with this line, or else the current or latest one. */
+  const fight = useCallback(async (log?: number) => (await call<{ lines: FightLine[] }>('dnd_fight', { code, a: log ? { log } : {} }, 20000)).lines, [code])
   useEffect(() => { void pull() }, [pull])
   useEffect(() => {
     const beat = setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - last.current > (listening.current ? 40000 : 2500)) void pull() }, 1000)
@@ -72,5 +74,5 @@ export function useTable(first: string) {
     return () => { listening.current = false; void rt.disconnect() }
   }, [topic, pull])
   useEffect(() => { if (!note) return; const t = setTimeout(() => say(null), note.undo || note.bad ? 8000 : 5000); return () => clearTimeout(t) }, [note])
-  return { code, state, act, vault, note, say, away, gone }
+  return { code, state, act, vault, fight, note, say, away, gone }
 }
