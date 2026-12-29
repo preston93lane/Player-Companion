@@ -152,6 +152,7 @@ body:has(.ghost) .live-toast { opacity: .2; pointer-events: none }
 .now.soon, .soon { outline: 2px solid var(--gilt); outline-offset: -2px }
 .ask-line { border: 1px solid var(--gilt); border-radius: 5px; padding: 8px 12px }
 .groupsave .fields { display: flex; gap: 10px } .groupsave .fields .field { flex: 1; min-width: 0 }
+.log-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px } .log-tools > button:first-child { flex: 1 } .log-tools > .help { order: 1; flex-basis: 100%; margin: 0 } .log-tools > .help:empty { display: none }
 .dm-log li .fix { margin-left: 8px; min-height: 0; font-size: 14px }
 .recap table { width: 100%; border-collapse: collapse } .recap th, .recap td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right } .recap th:first-child, .recap td:first-child { text-align: left }
 .groupsave .res { display: flex; align-items: center; gap: 10px } .groupsave .res > span { flex: 1; min-width: 0 } .groupsave .res > button { flex: none; width: auto }

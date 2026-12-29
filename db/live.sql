@@ -14,7 +14,8 @@ create table dnd.campaign (
   loot jsonb not null default '{}', -- the DM's loot scenes by name, with private notes; never sent to players
   map_hash text unique, map_seen timestamptz, -- the 3D map's own key, and when it last looked
   area jsonb, -- the area attack lying on the 3D map this turn: {id, shape, feet, who: [player and foe ids]}
-  packs jsonb not null default '[]'); -- loot the DM has bundled ahead of time; never sent to players
+  packs jsonb not null default '[]', -- loot the DM has bundled ahead of time; never sent to players
+  log_from bigint not null default 0); -- the DM cleared "What just happened" up to this line. The lines stay, for recaps, corrections and exports
 create table dnd.player (
   id uuid primary key default gen_random_uuid(), campaign_id uuid not null references dnd.campaign on delete cascade,
   name text not null, code text not null unique, line text not null default '',
@@ -55,7 +56,8 @@ create table dnd.saved (
   name text not null, foes jsonb not null, unique (campaign_id, name));
 create table dnd.log (
   id bigserial primary key, campaign_id uuid not null references dnd.campaign on delete cascade, at timestamptz not null default now(),
-  player_id uuid references dnd.player on delete cascade, kind text not null, text text not null, dm_only boolean not null default false, data jsonb); -- data is what the DM's screen needs to change or finish something; players never get it
+  player_id uuid references dnd.player on delete cascade, kind text not null, text text not null, dm_only boolean not null default false, data jsonb,
+  round int, turn text); -- when in a fight it happened, and on whose turn; data is what the DM's screen needs to change or finish something; players never get it
 create index on dnd.player (campaign_id); create index on dnd.item (campaign_id); create index on dnd.inv (campaign_id, player_id); create index on dnd.inv (player_id); create index on dnd.inv (item_id);
 create index on dnd.shop (campaign_id); create index on dnd.stock (shop_id); create index on dnd.stock (item_id); create index on dnd.foe (player_id); create index on dnd.log (campaign_id, id desc); create index on dnd.log (player_id);
 do $$ declare t text; begin foreach t in array array['campaign','player','item','inv','shop','stock','foe','saved','log'] loop execute format('alter table dnd.%I enable row level security', t); end loop; end $$;
@@ -163,7 +165,7 @@ begin
     'log', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'at', l.at, 'player', l.player_id, 'kind', l.kind, 'text', l.text, 'data', case when dm then l.data end) order by l.id desc), '[]')
         from (select * from dnd.log l where l.campaign_id = g.id and (dm or (not l.dm_only and (l.player_id is null or l.player_id = me.id))) order by l.id desc limit case when dm then 120 else 30 end) l))
     || jsonb_build_object('area', case when dm then g.area when g.fighting then g.area || jsonb_build_object('who', (select coalesce(jsonb_agg(w), '[]') from jsonb_array_elements_text(g.area->'who') w where not exists (select 1 from dnd.foe f where f.id = w::uuid and f.hidden))) end)
-    || case when dm then jsonb_build_object('map', jsonb_build_object('on', g.map_hash is not null, 'seen', g.map_seen), 'loot', g.loot, 'packs', g.packs, 'saved', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'name', v.name, 'foes', v.foes) order by v.name), '[]') from dnd.saved v where v.campaign_id = g.id)) else '{}' end
+    || case when dm then jsonb_build_object('map', jsonb_build_object('on', g.map_hash is not null, 'seen', g.map_seen), 'loot', g.loot, 'packs', g.packs, 'cleared', g.log_from, 'saved', (select coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'name', v.name, 'foes', v.foes) order by v.name), '[]') from dnd.saved v where v.campaign_id = g.id)) else '{}' end
     || case when dm and lib is distinct from g.lib_rev then jsonb_build_object('library', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'data', t.data, 'dm', t.dm) order by t.data->>'name'), '[]') from dnd.item t where t.campaign_id = g.id)) else '{}' end;
 end $$;
 
@@ -236,7 +238,7 @@ begin
         jsonb_build_object('hit', jsonb_build_object('to', pid, 'player', true, 'name', p.name, 'n', n, 'dhp', p.hp - old, 'dtemp', -soak, 'fight', g.fighting, 'from', (select z.id from dnd.player z where z.id::text = a->>'from' and z.campaign_id = g.id))));
     end if;
   when 'sethp' then -- also how the DM undoes a hit
-    if (a->>'undo')::boolean then update dnd.log set data = data - 'hit' where id = (select max(l.id) from dnd.log l where l.campaign_id = g.id and l.data->'hit'->>'to' = coalesce(a->>'foe', a->>'player')); end if;
+    if (a->>'undo')::boolean then update dnd.log set data = (data - 'hit') || '{"undone":true}' where id = (select max(l.id) from dnd.log l where l.campaign_id = g.id and l.data->'hit'->>'to' = coalesce(a->>'foe', a->>'player')); end if;
     if a ? 'foe' then update dnd.foe set hp = (a->>'hp')::int, temp = greatest(0, coalesce((a->>'temp')::int, temp)) where id = (a->>'foe')::uuid and campaign_id = g.id;
     else update dnd.player set hp = greatest(0, least(max_hp, (a->>'hp')::int)), temp = greatest(0, coalesce((a->>'temp')::int, temp)), conditions = coalesce(a->'conditions', conditions), deaths = coalesce(a->'deaths', deaths) where id = pid; end if;
   when 'temp' then update dnd.player set temp = greatest(0, least(9999, (a->>'to')::int)) where id = pid returning * into q;
@@ -497,6 +499,7 @@ begin
           'healed', (select coalesce(sum((v->>'dhp')::int), 0) from h where v->>'from' = z.id::text and (v->>'n')::int > 0),
           'taken', (select coalesce(sum(-(v->>'n')::int), 0) from h where v->>'to' = z.id::text and (v->>'n')::int < 0)) order by z.ord), '[]'))) into x
       from dnd.player z where z.campaign_id = g.id and exists (select 1 from dnd.foe y where y.campaign_id = g.id and y.player_id = z.id);
+      x := jsonb_set(x, '{recap,foes}', (select coalesce(jsonb_agg(jsonb_build_object('id', y.id, 'name', y.name, 'hp', y.hp, 'max_hp', y.max_hp) order by y.ord), '[]') from dnd.foe y where y.campaign_id = g.id and y.kind = 'monster'));
     end if;
     update dnd.campaign set fighting = false, turn = null, round = 1 where id = g.id; delete from dnd.foe where campaign_id = g.id and ((a->>'clear')::boolean or kind = 'player');
     update dnd.player z set used = z.used - 'turn' where z.campaign_id = g.id;
@@ -639,11 +642,13 @@ begin
         insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, 'loot', q.name || ' received ' || dnd.coins(n) || '.');
       end loop;
     end if;
+  when 'clearlog' then -- empties "What just happened" on the DM's screens; with "to" it puts back what was there
+    update dnd.campaign set log_from = coalesce((a->>'to')::bigint, (select max(l.id) from dnd.log l where l.campaign_id = g.id), 0) where id = g.id;
   when 'say' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, pid, 'say', left(coalesce(a->>'text', ''), 400));
   else raise exception 'The app does not know how to do that.';
   end case;
 
-  delete from dnd.log where campaign_id = g.id and id < (select id from dnd.log where campaign_id = g.id order by id desc offset 400 limit 1);
+  delete from dnd.log where campaign_id = g.id and id < (select id from dnd.log where campaign_id = g.id order by id desc offset 1500 limit 1);
   update dnd.campaign set rev = rev + 1 where id = g.id returning * into g;
   -- Phones only hear "something changed" and fetch their own view, so the shared channel carries no secrets.
   begin perform realtime.send(jsonb_build_object('rev', g.rev), 'rev', 'dnd-' || g.topic, false); exception when others then null; end;
@@ -971,3 +976,30 @@ revoke all on function public.dnd_backup(text, jsonb, bigint) from public;
 grant execute on function public.dnd_backup(text, jsonb, bigint) to anon, authenticated;
 -- Every night at 12:00 UTC, which is early morning in the US.
 do $$ begin if exists (select 1 from pg_catalog.pg_extension where extname = 'pg_cron') then perform cron.schedule('dnd-daily-backup', '0 12 * * *', 'select dnd.daily_backup()'); end if; end $$;
+
+-- Every line of a fight notes its round and whose turn it was, for the exported breakdown.
+create function dnd.log_when() returns trigger language plpgsql set search_path = '' as $$
+begin
+  select c.round, (select f.name from dnd.foe f where f.id = c.turn) into new.round, new.turn from dnd.campaign c where c.id = new.campaign_id and c.fighting;
+  return new;
+end $$;
+create trigger log_when before insert on dnd.log for each row execute function dnd.log_when();
+
+-- One whole fight for the DM to export: the one that ended with line "log", or else the one going on now, or else the last one.
+create function public.dnd_fight(code text, a jsonb default '{}') returns jsonb language plpgsql stable security definer set search_path = '' as $$
+#variable_conflict use_column
+declare g dnd.campaign; last bigint; first bigint;
+begin
+  select * into g from dnd.campaign where dm_hash = dnd.hash(code); if not found then raise exception 'Only the DM can do that.'; end if;
+  if a ? 'log' or not g.fighting then
+    select max(l.id) into last from dnd.log l where l.campaign_id = g.id and l.data ? 'recap' and (not a ? 'log' or l.id = (a->>'log')::bigint);
+    if last is null then raise exception 'There is no fight to export yet.'; end if;
+  end if;
+  select coalesce(max(l.id), 0) into first from dnd.log l where l.campaign_id = g.id and l.kind = 'turn' and l.text = 'The fight is over.' and (last is null or l.id < last);
+  select coalesce(min(l.id), first + 1) into first from dnd.log l where l.campaign_id = g.id and l.id > first and (last is null or l.id < last) and l.kind = 'turn' and l.text in ('Roll initiative!', 'A fight begins.');
+  return jsonb_build_object('lines', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'at', l.at, 'player', l.player_id, 'kind', l.kind, 'text', l.text, 'data', l.data, 'round', l.round, 'turn', l.turn) order by l.id), '[]')
+    from dnd.log l where l.campaign_id = g.id and l.id >= first and (last is null or l.id <= last)));
+end $$;
+revoke all on function dnd.log_when() from public;
+revoke all on function public.dnd_fight(text, jsonb) from public;
+grant execute on function public.dnd_fight(text, jsonb) to anon, authenticated;

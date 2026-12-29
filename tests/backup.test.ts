@@ -70,5 +70,5 @@ test('only the DM gets in, and a bad file changes nothing', async () => {
 })
 test('every column of a campaign is either restored or left out on purpose', async () => {
   const cols = (await sql("select column_name c from information_schema.columns where table_schema = 'dnd' and table_name = 'campaign'")).map(x => x.c).sort()
-  expect(cols).toEqual(['id', 'dm_hash', 'map_hash', 'map_seen', 'topic', 'rev', 'lib_rev', 'name', 'round', 'turn', 'fighting', 'self_serve', 'loot', 'packs', 'area'].sort())
+  expect(cols).toEqual(['id', 'dm_hash', 'map_hash', 'map_seen', 'log_from', 'topic', 'rev', 'lib_rev', 'name', 'round', 'turn', 'fighting', 'self_serve', 'loot', 'packs', 'area'].sort())
 })

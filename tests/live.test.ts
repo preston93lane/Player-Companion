@@ -2,6 +2,7 @@ import { beforeAll, expect, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { localDb } from '../dev/localdb'
 import { readItems } from '../src/live/csv'
+import { fightNote } from '../src/live/fight-md'
 import { equipped, readCoins, rowsOf, sellsFor, unmask } from '../src/live/items'
 let L: Awaited<ReturnType<typeof localDb>>, a: any, b: any
 const dm = (act: string, x: object = {}) => L.call('dnd_act', { code: L.dm, act, a: x })
@@ -352,4 +353,35 @@ test('magic item effects, curses, short rest attunement and loot packs', async (
   expect(after.inv.filter((x: any) => !x.player && ['Bad Knife', 'Rope'].includes(x.data.name)).map((x: any) => x.qty).sort()).toEqual([1, 2])
   expect(after.players.reduce((t: number, x: any) => t + x.cp, 0) - s.players.reduce((t: number, x: any) => t + x.cp, 0)).toBe(1001); expect(n).toBeGreaterThan(0)
   expect(JSON.stringify(await see(p))).not.toContain('Hoard'); await dm('delpack', { id: 'k1' }); expect((await see()).packs).toEqual([]); await dm('delplayer', { player: p.id })
+})
+test('the DM clears the log and exports a whole fight', async () => {
+  const fight = (a: object = {}, code = L.dm) => L.call('dnd_fight', { code, a })
+  await dm('end', { clear: true })
+  let s = await dm('player', { name: 'Elm', max_hp: 30 }); const p = s.players.find((x: any) => x.name === 'Elm')
+  await dm('say', { text: 'Before the fight' }); await dm('foes', { list: [{ name: 'Wolf', max_hp: 10 }, { name: 'Bear', max_hp: 30 }] }); await dm('gather', { ids: [p.id] }); s = await see()
+  const id = (n: string) => s.foes.find((f: any) => f.name === n).id, wolf = id('Wolf'), bear = id('Bear')
+  await dm('goto', { id: s.foes.find((f: any) => f.player_id === p.id).id })
+  await L.call('dnd_hit', { code: p.code, a: { hits: [{ id: wolf, by: 12 }], what: 'Axe' } })
+  await dm('goto', { id: bear }); await dm('hp', { player: p.id, by: -4 })
+  await dm('hp', { foe: bear, by: -9 }); await dm('sethp', { foe: bear, undo: true, hp: 30 })
+  // clearing hides lines from the DM's panel only, and can be taken back
+  s = await see(); const top = s.log[0].id, was = s.cleared; s = await dm('clearlog'); expect(s.cleared).toBe(top); expect(s.log[0].id).toBe(top)
+  expect((await dm('clearlog', { to: was })).cleared).toBe(was); await dm('clearlog')
+  await expect(as(p, 'clearlog')).rejects.toThrow(/Only the DM/); await expect(fight({}, p.code)).rejects.toThrow(/Only the DM/); expect(await see(p)).not.toHaveProperty('cleared')
+  const going = fightNote(await see(), (await fight()).lines).text
+  expect(going).toContain('still going'); expect(going).toContain('| Elm | 12 | 12 | 0 | 4 | 26 of 30 HP |'); expect(going).toContain('| Wolf | 12 | Down |')
+  await dm('end', { clear: true }); s = await see(); const end = s.log[0].id
+  await dm('say', { text: 'After the fight' })
+  const { lines } = await fight(); expect((await fight({ log: end })).lines).toEqual(lines); expect(lines.at(-1).id).toBe(end)
+  const { name, text } = fightNote(await see(), lines, new Map([[p.id, 'Spell slots: none']]))
+  expect(name).toMatch(/^Fight \d{4}-\d\d-\d\d \d\d\.\d\d\.md$/)
+  for (const x of ['## Players', '| Elm | 12 | 12 | 0 | 4 | 26 of 30 HP |', '| Wolf | 12 | Down |', '| Bear | 0 | 30 of 30 HP |', '### Round 1', '**Elm’s turn**', '**Bear’s turn**', '- Elm took 4 damage.', '- **Elm**: Spell slots: none']) expect(text).toContain(x)
+  for (const x of ['Before the fight', 'After the fight', 'took 9 damage', 'it is your turn']) expect(text).not.toContain(x)
+  // an earlier fight can still be exported after another one
+  await dm('gather'); await dm('end', { clear: true }); expect((await fight({ log: end })).lines).toEqual(lines); expect((await fight()).lines.at(-1).id).toBeGreaterThan(end)
+  await dm('delplayer', { player: p.id })
+})
+test('a fight note keeps odd names from turning into formatting', () => {
+  const s: any = { campaign: 'A "b"', round: 2, now: '2026-01-02T03:04:00Z', players: [], foes: [{ id: 'x', kind: 'monster', name: 'A|b *c*', hp: 3, max_hp: 5 }], library: [] }
+  const { text } = fightNote(s, []); expect(text).toContain('| A\\|b \\*c\\* | 0 | 3 of 5 HP |'); expect(text).toContain('campaign: "A \\"b\\""'); expect(text).toContain('Nothing was recorded.')
 })
