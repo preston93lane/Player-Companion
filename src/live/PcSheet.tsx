@@ -1,7 +1,7 @@
 import { Part } from '../ui/folds'
 import { blank, type Character } from '../rules/character'
 import { isManeuver } from '../rules/battle-master'
-import { abilities, casting, maneuvers, mod, readySpells, resources, sign, skill, slots } from '../rules/engine'
+import { abilities, casting, maneuvers, mod, readySpells, resources, save, sign, skill, slots } from '../rules/engine'
 import { D, SPELL } from '../rules/data'
 import { ABILITIES } from '../rules/meta'
 import { Rules } from '../ui/bits'
@@ -18,14 +18,14 @@ export const SLOT = /^Level (\d) spell slots$/
 export const slotsOf = (x: Player, c: Character | null): [lv: number, max: number, used: number][] => c ? slots(c).map(s => [s.lv, s.n, Math.min(s.n, Number(x.used?.[`slot:${s.lv}`] ?? 0))])
   : (x.used?.own ?? []).flatMap(o => { const m = o.n.match(SLOT); return m ? [[+m[1], o.max, o.u] as [number, number, number]] : [] }).sort((a, b) => a[0] - b[0])
 export const slotSum = (x: Player, c: Character | null) => slotsOf(x, c).map(([l, m, u]) => `Lv${l} ${m - u}/${m}`).join(' · ') || 'none set'
-/** Ability scores, passives and save DC, from the full sheet when there is one and from the DM's notes when not. */
+/** Ability scores, passives and save DC, from the full sheet when there is one and from the DM's notes when not. Saves need the full sheet, because the notes don't say which ones have proficiency. */
 export function numbers(x: Player, c: Character | null) {
   const e = x.extra ?? {}, a = c && abilities(c)
-  return { sc: ABILITIES.map(({ id }) => [id, a ? a[id].value : e.sc?.[id]] as const), pp: x.pp ?? 10, pi: c ? 10 + skill(c, 'insight').value : e.pi, pv: c ? 10 + skill(c, 'investigation').value : e.pv, sdc: c ? casting(c)?.dc.value : e.sdc }
+  return { sc: ABILITIES.map(({ id }) => [id, a ? a[id].value : e.sc?.[id], c ? save(c, id).value : undefined] as const), pp: x.pp ?? 10, pi: c ? 10 + skill(c, 'insight').value : e.pi, pv: c ? 10 + skill(c, 'investigation').value : e.pv, sdc: c ? casting(c)?.dc.value : e.sdc }
 }
 export function Numbers({ x, c }: { x: Player; c: Character | null }) {
   const n = numbers(x, c), rows = [['Passive Perception', n.pp], ['Passive Insight', n.pi], ['Passive Investigation', n.pv], ['Spell save DC', n.sdc]] as const
-  return <div className="pctop"><ul className="abrow">{n.sc.map(([k, v]) => <li key={k}><small>{k.toUpperCase()}</small><b>{v === undefined ? '–' : sign(mod(v))}</b><small>{v ?? 'not set'}</small></li>)}</ul><dl>{rows.map(([l, v]) => v !== undefined && <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}</dl></div>
+  return <div className="pctop"><ul className="abrow">{n.sc.map(([k, v, sv]) => <li key={k}><small>{k.toUpperCase()}</small><b>{v === undefined ? '–' : sign(mod(v))}</b>{sv !== undefined && <span className="sv" title="Saving throw"><i className="sr">Save </i>{sign(sv)}</span>}<small>{v ?? 'not set'}</small></li>)}</ul><dl>{rows.map(([l, v]) => v !== undefined && <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}</dl></div>
 }
 export function SpellText({ x }: { x: Known }) {
   if (x.spell) return <SpellCard c={NOBODY} id={x.spell.id} />
