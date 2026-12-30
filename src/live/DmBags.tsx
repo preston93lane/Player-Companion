@@ -1,11 +1,11 @@
 import { useMemo, useState, type DragEvent, type HTMLAttributes, type ReactNode } from 'react'
 import { AddItem, wear } from './Bag'
 import type { DmProps } from './Dm'
-import { EditButton } from './DmItems'
+import { ItemPage } from './DmItem'
 import { sound, Thing } from './DmParty'
 import { useOpened } from './DmFight'
 import { canWear, coins, copyOf, KINDS, realName, rowsOf, type Row } from './items'
-import { itemLine, ItemFacts, Money, snug, tint, useFind } from './parts'
+import { itemLine, Money, snug, tint, useFind } from './parts'
 import { numbers, PcSheet } from './PcSheet'
 import type { Held, Item, Player } from './types'
 
@@ -48,10 +48,10 @@ function Stock({ hits, hand, ...p }: DmProps & { hits: Item[]; hand: Hand }) {
 /** Firefox will not drag a real button, so this is a box that acts like one. */
 const Press = ({ go, children, ...rest }: HTMLAttributes<HTMLDivElement> & { go: () => void; children: ReactNode }) => <div role="button" tabIndex={0} onClick={go} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go() } }} {...rest}>{children}</div>
 const Step = ({ n, max, set }: { n: number; max: number; set: (n: number) => void }) => <span className="step"><button aria-label="One less" disabled={n <= 1} onClick={() => set(n - 1)}>−</button><output>{n}</output><button aria-label="One more" disabled={n >= max} onClick={() => set(n + 1)}>+</button></span>
-function Give({ i, ...p }: DmProps & { i: Item }) {
-  const { s, act, close } = p, [n, setN] = useState(1), dm = (i as Row).lib?.dm, to = (player?: string) => { void act('add', { player, qty: n, ...fresh(i) }); close() }
-  return <>{(i as Row).as && <p className="asname">Players see: {(i as Row).as}</p>}<ItemFacts i={i} />{dm && (dm.hidden || dm.rules) && <div className="secret"><b>Only you see this</b>{dm.hidden && <p>{dm.hidden}</p>}{dm.rules && <p>{dm.rules}</p>}</div>}
-    <h3>How many?</h3><Step n={n} max={999} set={setN} /><h3>Give {n > 1 ? n : 'it'} to</h3><div className="filters">{s.players.map(x => <button key={x.id} className="filter" onClick={() => to(x.id)}>{x.name}</button>)}<button className="filter" onClick={() => to()}>Party loot</button></div><EditButton item={(i as Row).lib?.id} {...p} /></>
+export function Give({ i, ...p }: DmProps & { i: Item }) {
+  const { s, act, close } = p, [n, setN] = useState(1), to = (player?: string) => { void act('add', { player, qty: n, ...fresh(i) }); close() }
+  return <ItemPage i={i} {...p}>
+    <h3>How many?</h3><Step n={n} max={999} set={setN} /><h3>Give {n > 1 ? n : 'it'} to</h3><div className="filters">{s.players.map(x => <button key={x.id} className="filter" onClick={() => to(x.id)}>{x.name}</button>)}<button className="filter" onClick={() => to()}>Party loot</button></div></ItemPage>
 }
 function HowMany({ max, verb, go }: { max: number; verb: string; go: (n: number) => void }) {
   const [n, setN] = useState(max)
@@ -72,6 +72,6 @@ function Lane({ who, dim, hand, sheet, setSheet, ...p }: DmProps & { who?: Playe
     <div className="lane-top">{who ? <><small>{who.line || 'No class yet'}</small><span className="filters"><button className="filter gold" title="Give or take money" onClick={() => show({ title: `${name}’s money`, body: <><p>Has {coins(who.cp ?? 0)}.</p><h3>Give</h3><Money label="Amount to give" verb="Give" go={by => { void act('money', { ...target, by }); close() }} /><h3>Take</h3><Money label="Amount to take" verb="Take" go={n => { void act('money', { ...target, by: -n }); close() }} /></> })}>{coins(who.cp ?? 0)}</button><button className="filter" aria-expanded={sheet} onClick={() => { setSheet?.(sheet ? '' : who.id); scrollTo(0, 0) }}>Sheet</button></span></> : <small>What’s in the Bag of Holding. Any player can take from it.</small>}</div>
     <div className="lane-body" {...hand.spot(id, take(false))}>
       {who && <div className="worn" {...hand.spot(id + ' on', take(true))}><h3>Equipped <small>{on.length}</small></h3>{on.length ? <ul className="squares">{on.map(tile)}</ul> : <p className="help">Drag armor or a weapon here.</p>}</div>}
-      {who && <h3>Bag <small>{rest.length}</small></h3>}<ul className="squares">{rest.map(tile)}<li className="sq"><button className="plus" aria-label={who ? `Give ${name} an item` : 'Add to the party loot'} onClick={() => show({ title: who ? `Give ${name} an item` : 'Add to the party loot', body: <AddItem all={[...rowsOf(s.library), ...(srd ?? [])]} add={(d, qty) => { void act('add', { ...target, qty, ...fresh(d) }); close() }} /> })}>Add</button></li></ul></div>
+      {who && <h3>Bag <small>{rest.length}</small></h3>}<ul className="squares">{rest.map(tile)}<li className="sq"><button className="plus" aria-label={who ? `Give ${name} an item` : 'Add to the party loot'} onClick={() => show({ title: who ? `Give ${name} an item` : 'Add to the party loot', body: <AddItem look={i => show({ title: i.name, body: <Give i={i} {...p} /> })} all={[...rowsOf(s.library), ...(srd ?? [])]} add={(d, qty) => { void act('add', { ...target, qty, ...fresh(d) }); close() }} /> })}>Add</button></li></ul></div>
     {most > 0 && <p className={'carry' + (load > most ? ' over' : '')} title={unknown ? `${unknown} of these have no weight set, so they count as 0.` : undefined}><span>Carrying</span><b>{Math.round(load * 10) / 10} of {most} lb</b><i style={{ width: `${Math.min(100, load / most * 100)}%` }} /></p>}</section>
 }
