@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Rules } from '../ui/bits'
 import { SPELL, WEAPON } from '../rules/data'
 import { abilities, hasFeat, mod, prof, sign, type Attack, type Held as Feature } from '../rules/engine'
@@ -6,6 +6,8 @@ import { friends as allies } from './aim'
 import { owed } from './mastery'
 import { BASICS, type Basic } from './basics'
 import { boost, spendBoons, type Boon } from './boons'
+import { CoatPick } from './Coat'
+import { coatOf, dosesLeft } from './magic'
 import { checks } from './checks'
 import { condName } from './parts'
 import type { Moves, Props } from './Play'
@@ -20,7 +22,7 @@ const NONE = { action: '', bonus: 'Nothing you have uses a bonus action right no
 const STUCK = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'], QUICK = ['disengage', 'hide', 'dash']
 export const healing = (h: Held) => h.data.text?.match(/regains? (\d+d\d+(?: ?\+ ?\d+)?) Hit Points/i)?.[1]
 type P = Omit<Props, 'close'> & { k: Slot; close: () => void; m: Moves | null; turn: Turn; mine: boolean; use: (set: Record<string, unknown>) => Promise<boolean>; tell: (t: string) => void; insp?: () => void; given: Boon[] }
-type Pick = { basic: Basic } | { drink: Held } | { grab: 'Grapple' | 'Shove' } | 'chance' | 'readied' | 'attack'
+type Pick = { basic: Basic } | { drink: Held } | { coat: Held } | { grab: 'Grapple' | 'Shove' } | 'chance' | 'readied' | 'attack'
 
 const Row = ({ name, hint, tag, go }: { name: string; hint?: string; tag?: string | number | false; go: () => void }) => <button onClick={go}><span>{name}{hint && <small>{hint}</small>}</span>{tag !== undefined && tag !== false && <b>{tag}</b>}</button>
 const Group = ({ title, children }: { title: string; children: ReactNode[] }) => children.length ? <><h3>{title}</h3><div className="checks">{children}</div></> : null
@@ -28,8 +30,9 @@ const Group = ({ title, children }: { title: string; children: ReactNode[] }) =>
 /** What this character can do with one part of their turn, right now. Names first, and a tap for the rest. */
 export function Menu(p: P) {
   const { k, m, me, c, bag, turn, mine, use, tell, close, s } = p, [at, setAt] = useState<Pick | null>(null)
+  const live = useRef(p); live.current = p
   const set = (t: Turn) => { void use({ turn: t }); close() }, stuck = me.hp === 0 ? 'you are down' : me.conditions.filter(x => STUCK.includes(x)).map(x => `you are ${condName(x)}`)[0]
-  if (at) return <div className="menu"><button className="link" onClick={() => setAt(null)}>Back to your choices</button><One {...p} at={at} set={set} /></div>
+  if (at) return <div className="menu"><button className="link" onClick={() => setAt(null)}>Back to your choices</button><One {...p} now={() => live.current} at={at} set={set} /></div>
   const open = (go: () => void) => () => { close(); go() }, more = m ? attacksLeft(turn, m.per) : 0, cunning = !!m?.f.some(y => y.id === 'rogue_cunning-action')
   const own = (m?.f ?? []).filter(y => y.when === k && y.id !== 'rogue_cunning-action'), has = (y: Feature) => m!.leftOf(y) !== 0 || !!y.maneuver && c!.level >= 15
   const spells = m ? m.spells(k).filter(r => !/minute|hour/i.test(SPELL.get(r.id)!.time)) : [], surge = m?.f.find(y => y.id === 'fighter_action-surge'), arms = m?.list.filter(a => WEAPON.has(a.id)) ?? [], isLight = (a: Attack) => WEAPON.get(a.id)!.props.includes('light'), pair = !!c && hasFeat(c, 'dual-wielder'),
@@ -39,6 +42,7 @@ export function Menu(p: P) {
   const attack = (a: Attack, how?: 'offhand') => <Row key={a.key} name={a.name} tag={a.hit ? sign(a.hit.value) : a.dc!.replace(/^(\w{3})\w* save, /, '$1 ')} go={open(() => m!.swing(a, undefined, how))} />
   const powers = own.filter(has).map(y => { const left = m!.leftOf(y); return <Row key={y.id} name={y.name} tag={left !== undefined && `${left} left`} go={open(() => y.maneuver ? m!.maneuver(y) : m!.feature(y))} /> })
   const drinks = k === 'bonus' ? bag.filter(healing).map(h => <Row key={h.id} name={`Drink ${h.data.name}`} tag={h.qty > 1 && `${h.qty} left`} go={() => setAt({ drink: h })} />) : []
+  const coats = k === 'bonus' && bag.some(h => WEAPON.has(h.data.base ?? '')) ? bag.filter(h => coatOf(h.data)).map(h => <Row key={h.id} name={`Put ${h.data.name} on a weapon`} tag={`${dosesLeft(h, me.used)} left`} go={() => setAt({ coat: h })} />) : []
   const casts = m ? spells.filter(m.castable).map(r => { const x = SPELL.get(r.id)!; return <Row key={r.id} name={x.name} tag={!x.lv || r.free === 'will' || typeof r.free === 'number' && m.n(`res:Free ${x.name}`) < r.free ? 'Free' : `Lv ${x.lv}`} go={open(() => m.cast(r.id, r.from, r.ab, r.free))} /> }) : []
   // With Nick the extra attack belongs to the action, so it is not offered as a bonus action.
   const nick = arms.filter(isLight).length > 1 && arms.some(a => a.mastery === 'Nick'), owing = m && c && mine ? owed(c, m.list, turn) : []
@@ -55,14 +59,14 @@ export function Menu(p: P) {
     {k === 'action' && <Group title="Still to make with this action">{owing.filter(x => x.nick).map(x => attack(x.a))}</Group>}
     {k === 'bonus' && nick && <p className="help">Because of Nick, your second weapon attack is part of your Attack action. Your bonus action is free for something else.</p>}
     {k === 'action' && <Group title="Anyone can do these">{basics(BASICS)}</Group>}
-    <Group title="Spells">{casts}</Group><Group title="From your bag">{drinks}</Group>
-    {k === 'bonus' && !powers.length && !cunning && !casts.length && !drinks.length && !second.length && <p>{NONE.bonus}</p>}
+    <Group title="Spells">{casts}</Group><Group title="From your bag">{[...drinks, ...coats]}</Group>
+    {k === 'bonus' && !powers.length && !cunning && !casts.length && !drinks.length && !coats.length && !second.length && <p>{NONE.bonus}</p>}
     {!m && <p className="help">Add your character to see your own abilities and spells here.</p>}
     {out.length > 0 && <p className="help">Back after a rest: {out.join(', ')}.</p>}
     {!turn[k] && <button className="quiet wide" onClick={() => { tell(`uses their ${k === 'bonus' ? 'bonus action' : k}.`); set(spent(turn, k)) }}>Something else: mark it used</button>}
   </div>
 }
-function One({ at, k, m, me, c, s, turn, mine, use, set, tell, insp, given, close, act }: P & { at: Pick; set: (t: Turn) => void }) {
+function One({ at, k, m, me, c, s, bag, now: table, turn, mine, use, set, tell, insp, given, close, act }: P & { now: () => { me: Props['me']; s: Props['s'] }; at: Pick; set: (t: Turn) => void }) {
   const [roll, setRoll] = useState(''), [plan, setPlan] = useState(''), open = (go: () => void) => () => { close(); go() }
   if (at === 'chance' || at === 'readied') {
     const ready = at === 'readied', hits = m?.list.filter(a => m.weapon(a) && (ready || !WEAPON.get(a.id)?.ranged)) ?? []
@@ -76,6 +80,7 @@ function One({ at, k, m, me, c, s, turn, mine, use, set, tell, insp, given, clos
     return <><h3>{at.grab}</h3><p>The enemy makes a <b>Strength or Dexterity save, DC {dc}</b>. They pick which.</p><Rules text={hold ? 'If they fail, they are Grappled: their Speed is 0, and their attacks on anyone but you have Disadvantage. You need a free hand, and they can be at most one size bigger than you. You can drag them, at half speed.' : 'If they fail, push them 5 feet away or knock them Prone. Friends next to a Prone enemy attack it with Advantage. They can be at most one size bigger than you.'} />
       <button className="main wide" onClick={() => { tell(`tries to ${at.grab.toLowerCase()} (Strength or Dexterity save, DC ${dc}).`); set(attacked(turn, m!.per, { off: !mine })) }}>{at.grab}{m!.per > 1 ? ', in place of one attack' : ''}</button></>
   }
+  if ('coat' in at) return <><h3>{at.coat.data.name}</h3><CoatPick h={at.coat} bag={bag} now={table} act={act} close={close} /></>
   if ('drink' in at) return <><h3>{at.drink.data.name}</h3><Roller ask={{ title: at.drink.data.name, dmg: `${healing(at.drink)} healing`, extras: [], note: 'Drinking it, or giving it to someone next to you, takes a bonus action.', aim: { heal: true, many: false, targets: allies(s, me.id), pre: [me.id], send: hits => { if (hits.length) void act('hit', { hits, heal: true, what: at.drink.data.name }) } } }} tell={tell} done={() => { void act('drop', { inv: at.drink.id, qty: 1, why: 'used' }); set(spent(turn, 'bonus')) }} /></>
   const b = at.basic, list = checks(c, me).filter(x => b.checks?.includes(x.id)), now = list.find(x => x.id === roll), go = () => { const t = did(turn, k, ['dodge', 'disengage', 'dash', 'hide', 'ready'].includes(b.id) ? b.id : undefined); set(b.id === 'ready' ? { ...t, ready: plan.trim().slice(0, 140) } : t) }
   if (now) { const x = boost(given, 'check', { conditions: me.conditions }); return <><h3>{b.name}: {now.title}</h3><Roller key={now.id} ask={{ title: now.title, hit: now.hit, adv: Math.min(1, now.adv + +x.adv), floor: now.floor, note: [b.id === 'hide' && '15 or higher hides you.', now.note, ...x.why].filter(Boolean).join(' '), extras: [], auto: x.auto, offer: x.offer, luck: lucky(c), mind: m?.mind() }} insp={insp} tell={tell} done={used => { const gone = spendBoons(given, 'check', used); if (Object.keys(gone).length) void use(gone); go() }} /></> }

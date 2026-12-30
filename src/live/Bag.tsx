@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Sheet } from '../ui/bits'
 import { Part } from '../ui/folds'
 import type { Character } from '../rules/character'
@@ -8,6 +8,8 @@ import { canWear, coins, copyOf, isArmor, isService, isShield, isWeapon, KINDS, 
 import { ItemChips, ItemFacts, Money, Section, itemLine, snug, tint, useFind, useLoad } from './parts'
 import { Roller } from './Roller'
 import { Doll, fill, fitsPlace, Square, useDrag } from './Doll'
+import { CoatPick } from './Coat'
+import { coatOf, coatOn, dosesLeft, lastsFor } from './magic'
 import { dressed } from './Player'
 import type { Act, Held, Item, Player, Shop, State, Stock } from './types'
 
@@ -34,7 +36,8 @@ export function Bag(p: Props) {
   // Things of one kind sit together, so there is no need for a heading over each.
   const order = Object.keys(KINDS), at = (h: Held) => { const i = order.indexOf(h.data.kind); return i < 0 ? order.length : i }, sorted = (l: Held[]) => [...l].sort((a, b) => at(a) - at(b) || a.data.name.localeCompare(b.data.name))
   const words = q.trim().toLowerCase(), found = (h: Held) => h.data.name.toLowerCase().includes(words), on = sorted(bag.filter(h => h.worn)), rest = sorted(bag.filter(h => !h.worn && found(h)))
-  const open = (h: Held) => show({ title: h.data.name, body: <One h={h} {...p} /> })
+  const live = useRef(p); live.current = p
+  const open = (h: Held) => show({ title: h.data.name, body: <One h={h} {...p} now={() => live.current} /> })
   // Which things the player put in the off hand or on the other ring finger. The table only knows that they are worn, so this device remembers where.
   const OFF = 'player-companion.offhand', [second, setSecond] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(OFF) ?? '[]') } catch { return [] } })
   const side = (id: string, other: boolean) => { const l = [...second.filter(x => x !== id), ...(other ? [id] : [])].slice(-20); setSecond(l); try { localStorage.setItem(OFF, JSON.stringify(l)) } catch { /* only the memory of it is lost */ } }
@@ -84,18 +87,19 @@ function Purse({ s, me, act, close }: Props) {
   return <><p>You have <b>{coins(me.cp ?? 0)}</b>. Type amounts like 12 gp 5 sp.</p>{s.selfServe && <><h3>Found or earned</h3><Money label="Amount to add" verb="Add" go={by => { void act('money', { by }); close() }} /></>}<h3>Spent</h3><Money label="Amount spent" verb="Spend" go={n => { void act('money', { by: -n }); close() }} />
     {others.length > 0 && <><h3>Give to</h3><div className="filters">{others.map(o => <button key={o.id} className="filter" aria-pressed={to === o.id} onClick={() => setTo(o.id)}>{o.name}</button>)}</div><Money label="Amount to give" verb="Give" go={cp => { void act('pay', { to, cp }); close() }} /></>}</>
 }
-function One({ h, s, me, c, bag, act, close }: Props & { h: Held }) {
+function One({ h, s, me, c, bag, act, close, now }: Props & { h: Held; now: () => Pick<Props, 'me' | 's'> }) {
   const plan = canWear(h.data) && h.player === me.id ? swapPlan(bag, h, c) : null
-  const mine = h.player === me.id, [qty, setQty] = useState(1), [note, setNote] = useState(h.note), heal = h.data.text?.match(/regains? (\d+d\d+(?: ?\+ ?\d+)?) Hit Points/i)?.[1], [drink, setDrink] = useState(false)
+  const mine = h.player === me.id, [qty, setQty] = useState(1), [note, setNote] = useState(h.note), heal = h.data.text?.match(/regains? (\d+d\d+(?: ?\+ ?\d+)?) Hit Points/i)?.[1], [drink, setDrink] = useState(false), coat = mine ? coatOf(h.data) : undefined, [coating, setCoating] = useState(false), on = mine ? coatOn(h, me.used) : null
   const run = (act_: string, a: object) => { void act(act_, a); close() }, others = s.players.filter(p => p.id !== me.id)
   if (drink) return <Roller ask={{ title: h.data.name, dmg: `${heal} healing`, extras: [], note: 'Drinking it takes a Bonus Action.', apply: n => void act('hp', { by: n }) }} tell={text => void act('roll', { text })} done={() => run('drop', { inv: h.id, qty: 1, why: 'used' })} />
-  return <><ItemFacts i={h.data} />
+  if (coating) return <CoatPick h={h} bag={bag} now={now} act={act} close={close} />
+  return <><ItemFacts i={h.data} />{on && <p className="lasting"><b>Coated with {on.name}.</b> +{on.dice} {on.type} on {lastsFor(on)}.</p>}
     {!mine ? <button className="main wide" onClick={() => run('give', { inv: h.id, qty, to: me.id })}>Take {qty === h.qty && qty > 1 ? 'all' : qty}</button> : <div className="stack">
       {canWear(h.data) && <button className="main" onClick={() => { void wear(bag, h, act, c); close() }}>{h.worn ? 'Put it away' : 'Equip it'}</button>}
       {plan?.ac && (plan.ac[0] !== plan.ac[1] || isArmor(h.data) || isShield(h.data) || !!h.data.ac) && <Change label={h.worn ? 'If you put it away:' : 'If you equip it:'} ac={plan.ac} />}
       {!h.worn && dull(h) && canWear(h.data) && <p className="help">Its magic does nothing until you attune to it.</p>}
       {h.data.att && (h.attuned ? <button className="quiet" onClick={() => run('item', { inv: h.id, attuned: false })}>End attunement</button> : <p className="help">To attune, pick it when you take a short rest ({bag.filter(x => x.attuned).length} of 3 used).</p>)}
-      {heal ? <button className="main" onClick={() => setDrink(true)}>Drink one</button> : !canWear(h.data) && <button className="quiet" onClick={() => run('drop', { inv: h.id, qty: 1, why: 'used' })}>Use one</button>}</div>}
+      {heal ? <button className="main" onClick={() => setDrink(true)}>Drink one</button> : coat ? <button className="main" onClick={() => setCoating(true)}>Put it on a weapon <small>{dosesLeft(h, me.used)} left</small></button> : !canWear(h.data) && <button className="quiet" onClick={() => run('drop', { inv: h.id, qty: 1, why: 'used' })}>Use one</button>}</div>}
     {h.qty > 1 && <><h3>How many?</h3><div className="filters">{[...new Set([1, 5, 10, Math.floor(h.qty / 2), h.qty])].filter(n => n > 0 && n <= h.qty).sort((a, b) => a - b).map(n => <button key={n} className="filter" aria-pressed={qty === n} onClick={() => setQty(n)}>{n === h.qty ? `All ${n}` : n}</button>)}</div></>}
     {mine && <><h3>Give {qty > 1 ? qty : 'it'} to</h3><div className="filters">{others.map(o => <button key={o.id} className="filter" onClick={() => run('give', { inv: h.id, qty, to: o.id })}>{o.name}</button>)}<button className="filter" onClick={() => run('give', { inv: h.id, qty, to: null })}>Party loot</button></div>
       <label className="field">Your note<input value={note} onChange={e => setNote(e.target.value)} onBlur={() => note !== h.note && void act('item', { inv: h.id, note })} placeholder="Where it came from, what you plan to do" /></label>

@@ -15,8 +15,9 @@ import { boons, boost, spendBoons, startAt, BOON, type Boon, type BoonKind } fro
 import { CheckPad } from './Check'
 import { ArcaneRecovery, canRecover, Font, knows, lucky, MajestyBack, Mantle } from './powers'
 import { hitDice, ShortRest } from './HitDice'
-import { coating, gripKey, itemVs, swapAfter, swapKey } from './magic'
+import { coatAfter, coatKey, coatOn, gripKey, itemVs, swapAfter, swapKey } from './magic'
 import { addsType, ignores, second } from './harm'
+import { CoatPick } from './Coat'
 import { MagicItems, PlainRest } from './Magic'
 import { Bar, Conditions, Pips, Section, Star, condName } from './parts'
 import { FoldAll, Part } from '../ui/folds'
@@ -35,6 +36,7 @@ export function Play(p: Props) {
   const [opened, setOpened] = useState<string[]>([]), use = (set: Record<string, unknown>) => { if (set.turn) setOpened([]); return act('used', { set }) }
   useEffect(() => setOpened([]), [s.turn])
   const off = s.fighting && !!s.turn && !mine, live = useRef<Now>({ used, turn, off }); live.current = { used, turn, off }
+  const table = useRef({ me, s }); table.current = { me, s }
   const [menu, setMenu] = useState<Slot | null>(null), shut = () => setMenu(null)
   const tell = (text: string, extra?: object) => void act('roll', { text, ...extra })
   const given = boons(me, s.players), spend = (set: Record<string, unknown>) => void act('used', { set })
@@ -49,7 +51,7 @@ export function Play(p: Props) {
     {c && m && <Doing {...p} c={c} used={used} use={use} off={off} m={m} opened={opened} flip={id => setOpened(o => o.includes(id) ? o.filter(x => x !== id) : [...o, id])} />}
     <Own own={used.own ?? []} set={own => use({ own })} />
     {!c && <NoSheet {...p} />}
-    <MagicItems me={me} c={c} bag={p.bag} act={act} show={show} close={close} use={spend} tell={tell} aim={m ? (many, what) => m.aim(false, many, what) : undefined} />
+    <MagicItems me={me} c={c} bag={p.bag} act={act} show={show} close={close} use={spend} tell={tell} coat={h => show({ title: h.data.name, body: <CoatPick h={h} bag={p.bag} now={() => table.current} act={act} close={close} /> })} aim={m ? (many, what) => m.aim(false, many, what) : undefined} />
     <Rest me={me} c={c} bag={p.bag} act={act} show={show} close={close} />
     <Pop sheet={menu && s.fighting && foe ? { title: SLOT[menu], body: <Menu key={menu} k={menu} {...p} close={shut} m={m} turn={turn} mine={mine} use={use} tell={tell} insp={insp} given={given} /> } : null} close={shut} />
   </>
@@ -125,6 +127,8 @@ export type Moves = ReturnType<typeof movesOf>
 /** Everything this character can do, and what tapping it opens. now() is read when something is used, so a sheet left open while the turn moves on cannot save an old turn. */
 function movesOf({ s, me, c, bag, act, show, close, use, tell, insp, given, now }: Props & { c: Character; given: Boon[]; insp?: () => void; use: (set: Record<string, unknown>) => Promise<boolean>; tell: (t: string, extra?: object) => void; now: () => Now }) {
   const list = attacks(c), res = resources(c), f = features(c), sp = readySpells(c), sl = slots(c), n = (key: string) => Number(now().used[key] ?? 0), fight = s.fighting
+  /** The equipped weapon behind an attack that carries a poison or oil. Two of the same name count as either. */
+  const coated = (a: Attack) => { if (!WEAPON.get(a.id)) return undefined; for (const h of bag) { const k = h.worn && h.data.name === a.name && h.data.base ? coatOn(h, now().used) : null; if (k) return { h, k } } return undefined }
   const held = (a: Attack) => bag.find(h => h.worn && h.data.name === a.name && h.data.base), per = attacksPer(c)
   const dice = res.find(r => r.name.startsWith('Superiority dice')), diceLeft = dice ? dice.max - Math.min(dice.max, n('res:' + dice.name)) : 0
   const resOf = (name: string) => res.find(r => r.name.toLowerCase().replace(/ \(.*/, '') === name.toLowerCase().replace(/ \(.*/, ''))
@@ -145,16 +149,17 @@ function movesOf({ s, me, c, bag, act, show, close, use, tell, insp, given, now 
     if (fight && a.dc && SPELL.get(a.id)?.save) aiming.save = { ab: SPELL.get(a.id)!.save, dc: +(a.dc.match(/\d+$/)?.[0] ?? 10), half: !!miss }
     // With the Vex target already picked, or with nobody to pick, its Advantage is on from the start.
     const vexing = !!v && (aiming.targets.length === 0 || !!aiming.pre?.includes(v.id))
-    const oil = WEAPON.get(a.id) ? coating(now().used) : null
+    const wet = coated(a), oil = wet?.k
     const savage = !!WEAPON.get(a.id) && hasFeat(c, 'savage-attacker') && !(fight && now().turn.on?.some(x => x.startsWith('savage:')))
-    show({ title: a.name, body: <><Roller key={a.key + (start ?? '') + (how ?? '')} ask={{ title: a.name, aim: aiming, types: SPELL.has(a.id) ? kindsOf(SPELL.get(a.id)!) : undefined, magic: SPELL.has(a.id) || !!held(a)?.data.bonus || !!held(a)?.data.att || !!held(a)?.data.rarity, pierce: ignores(c, SPELL.has(a.id)), miss, savage, asks: !!a.hit && (!!miss || !!onHit(c, a, '') || how === undefined && partners(c, list, a).length > 0), start, adv: a.hit ? startAt(boosted(), start === MANEUVER.get('feinting-attack')!.name || vexing) : 0, dis: a.hit ? boosted().dis : false, luck: lucky(c), auto: a.hit ? boosted().auto : [], offer: a.hit ? boosted().offer : [], hit: a.hit?.value, dc: a.dc, dmg: extra ? offhand(c, a) : a.dmg, grip: a.grip && !extra && held(a) ? { ...a.grip, set: g => void use({ [gripKey(held(a)!)]: g }) } : undefined, low: a.low, crit: subclassId(c) === 'champion' ? (c.level >= 15 ? 18 : 19) : 20, note: [a.range !== '5 ft' && `Range ${a.range}.`, how === 'nick' && 'Nick: this second attack is part of your Attack action. Your bonus action stays free.', how === 'cleave' && 'Cleave: a second creature within 5 feet of the first.', v && `Vex: Advantage on ${v.name || 'the creature you just hit'}.`, how === 'offhand' && (hasFeat(c, 'dual-wielder') ? 'Only after you attack with a different Light weapon this turn. This one doesn’t need to be Light.' : 'Only after you attack with another Light weapon this turn.'), a.mastery && how !== 'nick' && `${a.mastery}: ${MASTERY_LINE[a.mastery] ?? ''}.`, a.note && (extra ? a.note.replace(/Light: [^.]*(\. |$)/, '') : a.note + '.').replace(/([^.])$/, '$1.'), ...(a.hit ? boosted().why : [])].filter(Boolean).join(' '), extras: [...(a.turn ? [{ label: a.turn.label, dice: String(a.turn.n), on: !how && start !== MANEUVER.get('riposte')!.name }] : []), ...extrasFor(c, a, held(a)).map(e => ({ type: addsType(e.label, c), ...e })), ...(oil ? [{ label: oil.name, dice: oil.dice, on: true, type: oil.type.toLowerCase() }] : []), ...(weapon(a) ? strikes(c, diceLeft).filter(e => !precise(e) && fits(maneuvers(c).find(m => m.name === e.label)!.id, a)) : [])], hitExtras: weapon(a) ? strikes(c, diceLeft).filter(precise) : [] }} tell={tell} done={(used, r) => { close(); const set: Record<string, unknown> = a.hit ? spendBoons(given, 'attack', used) : {}
+    show({ title: a.name, body: <><Roller key={a.key + (start ?? '') + (how ?? '')} ask={{ title: a.name, aim: aiming, types: SPELL.has(a.id) ? kindsOf(SPELL.get(a.id)!) : undefined, magic: SPELL.has(a.id) || !!held(a)?.data.bonus || !!held(a)?.data.att || !!held(a)?.data.rarity, pierce: ignores(c, SPELL.has(a.id)), miss, savage, asks: !!a.hit && (!!oil || !!miss || !!onHit(c, a, '') || how === undefined && partners(c, list, a).length > 0), start, adv: a.hit ? startAt(boosted(), start === MANEUVER.get('feinting-attack')!.name || vexing) : 0, dis: a.hit ? boosted().dis : false, luck: lucky(c), auto: a.hit ? boosted().auto : [], offer: a.hit ? boosted().offer : [], hit: a.hit?.value, dc: a.dc, dmg: extra ? offhand(c, a) : a.dmg, grip: a.grip && !extra && held(a) ? { ...a.grip, set: g => void use({ [gripKey(held(a)!)]: g }) } : undefined, low: a.low, crit: subclassId(c) === 'champion' ? (c.level >= 15 ? 18 : 19) : 20, note: [a.range !== '5 ft' && `Range ${a.range}.`, how === 'nick' && 'Nick: this second attack is part of your Attack action. Your bonus action stays free.', how === 'cleave' && 'Cleave: a second creature within 5 feet of the first.', v && `Vex: Advantage on ${v.name || 'the creature you just hit'}.`, oil && `${oil.name} is on this weapon.${oil.save ? ` On a hit they make a DC ${oil.save.dc} ${abName(oil.save.ab)} save. If they pass, tap it off under Damage.` : ''}${oil.lasts ? '' : (oil.hits ?? 1) > 1 ? ` Good for ${oil.hits} more hits.` : ' A hit uses it up, a miss doesn’t.'}`, how === 'offhand' && (hasFeat(c, 'dual-wielder') ? 'Only after you attack with a different Light weapon this turn. This one doesn’t need to be Light.' : 'Only after you attack with another Light weapon this turn.'), a.mastery && how !== 'nick' && `${a.mastery}: ${MASTERY_LINE[a.mastery] ?? ''}.`, a.note && (extra ? a.note.replace(/Light: [^.]*(\. |$)/, '') : a.note + '.').replace(/([^.])$/, '$1.'), ...(a.hit ? boosted().why : [])].filter(Boolean).join(' '), extras: [...(a.turn ? [{ label: a.turn.label, dice: String(a.turn.n), on: !how && start !== MANEUVER.get('riposte')!.name }] : []), ...extrasFor(c, a, held(a)).map(e => ({ type: addsType(e.label, c), ...e })), ...(oil ? [{ label: oil.name, dice: oil.dice, on: true, type: oil.type.toLowerCase() }] : []), ...(weapon(a) ? strikes(c, diceLeft).filter(e => !precise(e) && fits(maneuvers(c).find(m => m.name === e.label)!.id, a)) : [])], hitExtras: weapon(a) ? strikes(c, diceLeft).filter(precise) : [] }} tell={tell} done={(used, r) => { close(); const set: Record<string, unknown> = a.hit ? spendBoons(given, 'attack', used) : {}
       // Vex is used up by the next attack on that creature, and a new hit with a Vex weapon sets it again.
       const target = r.at.map(t => t.name).join(', '), hurt = r.landed && r.dealt !== 0
       if (a.hit && v && (!r.at.length || r.at.some(t => t.id === v.id))) set.vex = null
       if (a.mastery === 'Vex' && r.rolled && hurt) set.vex = `${fight ? s.round : 0}|${r.at[0]?.id ?? ''}|${target}`
       const w = held(a)
       if (w?.data.swap && (!w.data.att || w.attuned) && a.hit && r.rolled) { const was = !!now().used[swapKey(w)], is = swapAfter(w.data.swap.on, was, r.landed && r.nat !== 1, r.nat); if (is !== was) set[swapKey(w)] = is ? true : null }
-      if (oil && !oil.lasts && r.landed && used.some(e => e.label === oil.name)) set.coat = null
+      // A hit uses the coating up, even when a save or a tap left its damage out. A miss leaves it on.
+      if (wet && r.landed && r.nat !== 1) { const left = coatAfter(wet.k); if (left !== now().used[coatKey(wet.h)]) set[coatKey(wet.h)] = left }
       // The item's own effects, curse included, are worked out by the database, which knows the target's AC.
       const h = held(a); if (h && a.hit && r.rolled && (h.data.att || h.data.rarity || h.data.fx)) void act('strike', { inv: h.id, total: r.total, nat: r.nat, targets: r.landed ? r.at.map(t => t.id) : [] })
       if (dice && diceLeft && used.some(e => e.maneuver)) set['res:' + dice.name] = n('res:' + dice.name) + 1; let turn = now().turn
@@ -244,7 +249,7 @@ function movesOf({ s, me, c, bag, act, show, close, use, tell, insp, given, now 
   const cantrips = new Set(list.filter(a => SPELL.has(a.id)).map(a => a.id)), spells = (w: When) => sp.filter(r => isFree(SPELL.get(r.id)!.time) === w && !cantrips.has(r.id))
   /** Whether a spell can be cast right now: at will, free, or with a slot that is left. */
   const castable = (r: typeof sp[0]) => { const x = SPELL.get(r.id)!; return !x.lv || r.free === 'will' || typeof r.free === 'number' && n(`res:Free ${x.name}`) < r.free || sl.some(y => y.lv >= x.lv && n(`slot:${y.lv}`) < y.n) }
-  return { aim, list, res, f, sp, sl, n, mind, vex, held, per, dice, diceLeft, resOf, leftOf, weapon, swing, cast, maneuver, feature, spells, castable }
+  return { aim, list, res, f, sp, sl, n, mind, vex, held, per, dice, diceLeft, resOf, leftOf, weapon, coated, swing, cast, maneuver, feature, spells, castable }
 }
 /** Spells whose help is worn by whoever receives them. */
 const SHARED: Record<string, BoonKind | undefined> = { Bless: 'bless', Guidance: 'guidance' }
@@ -263,7 +268,7 @@ function Doing({ s, c, bag, act, show, used, use, off, toBag, m, opened, flip }:
   const WHEN: [When, string][] = [['action', 'Actions'], ['bonus', 'Bonus actions'], ['reaction', 'Reactions'], ['always', 'Always on, or part of something else']]
   const spells = (w: When) => m.spells(w).filter(r => !q || SPELL.get(r.id)!.name.toLowerCase().includes(q))
   return <>
-    <Fold title="Attacks" why={noAttack} open={opened.includes('attacks')} flip={() => flip('attacks')} keep="attacks" brief={list.map(a => a.name).join(', ')} panel>{fight && off ? <p className="help">It isn’t your turn, so an attack now uses your reaction.</p> : more > 0 && <p className="next"><b>{more} more {more === 1 ? 'attack' : 'attacks'}</b> with this action</p>}{second.map(x => <p key={x.a.key} className="next"><b>Still to make:</b> {x.a.name} attack. {x.nick ? 'Nick makes it part of your action.' : 'It uses your bonus action.'}</p>)}{vex && <p className="next"><b>Vex:</b> Advantage on your next attack on {vex.name || 'the creature you hit'}.</p>}{bag.some(h => canWear(h.data)) && <Part title="Your gear" keep="gear" tucked={bag.some(h => h.worn)} brief={bag.filter(h => h.worn).map(h => h.data.name).join(', ') || 'Nothing equipped'}><Gear bag={bag} act={act} c={c} /></Part>}<ul className="cards">{list.map(a => <li key={a.key}><button className="card split" onClick={() => swing(a)}><b className="card-name">{a.name}</b><span className="chips"><span className="strong">{a.dmg}</span>{a.grip && <span>{a.grip.now === 2 ? 'Two hands' : 'One hand'}</span>}<span>{a.range}</span>{a.mastery && <span>{a.mastery}</span>}</span><strong className={a.hit ? '' : 'dc'}>{a.hit ? sign(a.hit.value) : a.dc!.replace(/^(\w{3})\w* save, /, '$1 ')}</strong></button></li>)}</ul>
+    <Fold title="Attacks" why={noAttack} open={opened.includes('attacks')} flip={() => flip('attacks')} keep="attacks" brief={list.map(a => a.name).join(', ')} panel>{fight && off ? <p className="help">It isn’t your turn, so an attack now uses your reaction.</p> : more > 0 && <p className="next"><b>{more} more {more === 1 ? 'attack' : 'attacks'}</b> with this action</p>}{second.map(x => <p key={x.a.key} className="next"><b>Still to make:</b> {x.a.name} attack. {x.nick ? 'Nick makes it part of your action.' : 'It uses your bonus action.'}</p>)}{vex && <p className="next"><b>Vex:</b> Advantage on your next attack on {vex.name || 'the creature you hit'}.</p>}{bag.some(h => canWear(h.data)) && <Part title="Your gear" keep="gear" tucked={bag.some(h => h.worn)} brief={bag.filter(h => h.worn).map(h => h.data.name).join(', ') || 'Nothing equipped'}><Gear bag={bag} act={act} c={c} /></Part>}<ul className="cards">{list.map(a => <li key={a.key}><button className="card split" onClick={() => swing(a)}><b className="card-name">{a.name}</b><span className="chips"><span className="strong">{a.dmg}</span>{a.grip && <span>{a.grip.now === 2 ? 'Two hands' : 'One hand'}</span>}<span>{a.range}</span>{a.mastery && <span>{a.mastery}</span>}{(k => k && <span className="good">+{k.dice} {k.type}, {k.name}</span>)(m.coated(a)?.k)}</span><strong className={a.hit ? '' : 'dc'}>{a.hit ? sign(a.hit.value) : a.dc!.replace(/^(\w{3})\w* save, /, '$1 ')}</strong></button></li>)}</ul>
       {!bag.some(h => WEAPON.has(h.data.base ?? '')) && <p className="help">Weapons in your bag show up here. <button className="link" onClick={toBag}>Open your bag</button></p>}</Fold>
     <Section title="What you have left" keep="left" brief={[...sl.map(x => `Level ${x.lv} slots ${x.n - Math.min(x.n, n(`slot:${x.lv}`))}/${x.n}`), ...res.map(r => `${r.name.replace(/ \(.*/, '')} ${r.max - Math.min(r.max, n('res:' + r.name))}/${r.max}`)].join(', ')}><ul className="rows">
       {sl.map(x => <li key={x.lv} className="res"><span><b>Level {x.lv} slots</b></span><Pips label={`level ${x.lv} slot`} max={x.n} used={Math.min(x.n, n(`slot:${x.lv}`))} set={v => use({ [`slot:${x.lv}`]: v || null })} /></li>)}
@@ -310,12 +315,12 @@ function Own({ own, set }: { own: Counter[]; set: (o: Counter[]) => void }) {
 /** What is still spent after a rest. */
 export function afterRest(used: Used, c: Character | null, long: boolean): Used {
   // Heroic Inspiration stays until it is spent, and a human wakes up with it.
-  const dies = Object.fromEntries(Object.entries(used).filter(([k]) => k === 'dice' || k.startsWith('swap:') || k.startsWith('grip:')))   // how their dice look and how they hold a weapon are theirs for good, and a changed die waits for the next attack, rest or no rest
+  const dies = Object.fromEntries(Object.entries(used).filter(([k]) => k === 'dice' || k.startsWith('swap:') || k.startsWith('grip:') || k.startsWith('dose:')))   // how their dice look and how they hold a weapon are theirs for good, a changed die waits for the next attack, and an opened vial stays as empty as it was
   if (long) return { ...dies, ...(used.own ? { own: used.own.map(o => ({ ...o, u: 0 })) } : {}), ...(used.insp || c?.species === 'human' ? { insp: true } : {}) }
   const out: Used = { ...used }; delete out.turn
   delete out.vex
-  delete out.conc; delete out.majesty; delete out.saves; delete out.coat; delete out.drunk
-  for (const k of Object.keys(out)) if (k.startsWith('item:') && k.endsWith(':short')) delete out[k]
+  delete out.conc; delete out.majesty; delete out.saves; delete out.drunk
+  for (const k of Object.keys(out)) if (k.startsWith('coat:') || k.startsWith('item:') && k.endsWith(':short')) delete out[k]
   for (const k of ['buff:bardic', 'buff:bless', 'buff:guidance', 'buff:help']) delete out[k]   // none of these outlasts an hour's rest
   if (out.own) out.own = out.own.map(o => o.rest === 'short' ? { ...o, u: 0 } : o)
   if (c) { for (const r of resources(c)) { const k = 'res:' + r.name; if (/^Short/.test(r.back)) delete out[k]; else if (/^One back/.test(r.back) && Number(out[k])) { if (Number(out[k]) > 1) out[k] = Number(out[k]) - 1; else delete out[k] } } if (c.classId === 'warlock') for (const k of Object.keys(out)) if (k.startsWith('slot:')) delete out[k] }
