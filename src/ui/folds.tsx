@@ -35,18 +35,18 @@ export function FoldAll() {
 }
 
 type Folding = { title: string; side?: ReactNode; children: ReactNode; keep?: string; tucked?: boolean; brief?: ReactNode }
-const Title = ({ title, brief, shut, flip }: { title: string; brief?: ReactNode; shut: boolean; flip: () => void }) => <button className="mini" aria-expanded={!shut} onClick={flip}><span>{title}</span>{shut && brief ? <small>{brief}</small> : null}</button>
+const Title = ({ title, badge, note, brief, shut, flip }: { note?: ReactNode; title: string; badge?: ReactNode; brief?: ReactNode; shut: boolean; flip: () => void }) => <button className="mini" aria-expanded={!shut} onClick={flip}>{badge}<span>{title}</span>{(shut ? brief : note) ? <small>{shut ? brief : note}</small> : null}</button>
 /** Closing something long from its stuck title would leave the screen somewhere below it, so bring the title back into view. */
 function useClose(shut: boolean, flip: () => void) {
   const box = useRef<HTMLElement>(null)
   return { box, tap: () => { flip(); if (!shut) requestAnimationFrame(() => { const b = box.current; if (b && b.getBoundingClientRect().top < (parseFloat(getComputedStyle(b).scrollMarginTop) || 0)) b.scrollIntoView({ block: 'start' }) }) } }
 }
 /** A framed block with its title in a band across the top. Every group of things on a screen goes in one.
-    With keep, its title is a button that closes it, and keep is the name that is remembered by. brief is what a closed one still tells you. */
-export function Section({ title, side, help, wide, children, className = '', keep, tucked = false, brief }: Folding & { help?: string; wide?: boolean; className?: string }) {
+    With keep, its title is a button that closes it, and keep is the name that is remembered by. brief is what a closed one still tells you, note is what an open one says there, and badge is a small mark before the title. */
+export function Section({ title, badge, note, side, help, wide, children, className = '', keep, tucked = false, brief }: Folding & { badge?: ReactNode; note?: ReactNode; help?: string; wide?: boolean; className?: string }) {
   const [shut, flip] = useFold(keep, tucked), { box, tap } = useClose(shut, flip), add = useContext(Add)
   useEffect(() => keep ? add?.({ id: keep, tucked }) : undefined, [add, keep, tucked])
-  return <section ref={box} className={['panel', wide && 'span', className, keep && 'folds', shut && 'shut'].filter(Boolean).join(' ')}><h2>{keep ? <Title {...{ title, brief, shut }} flip={tap} /> : title}{side && !shut && <span className="side">{side}</span>}</h2>{!shut && <div className="panel-body">{help && <p className="help">{help}</p>}{children}</div>}</section>
+  return <section ref={box} className={['panel', wide && 'span', className, keep && 'folds', shut && 'shut'].filter(Boolean).join(' ')}><h2>{keep ? <Title {...{ title, badge, note, brief, shut }} flip={tap} /> : <>{badge}{title}</>}{side && !shut && <span className="side">{side}</span>}</h2>{!shut && <div className="panel-body">{help && <p className="help">{help}</p>}{children}</div>}</section>
 }
 /** A smaller part inside a section, which closes the same way. */
 export function Part({ title, side, children, keep, tucked, brief, as: H = 'h3' }: Folding & { as?: 'h3' | 'h4' }) {

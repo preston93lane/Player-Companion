@@ -1,5 +1,5 @@
 import type { Character } from '../rules/character'
-import type { Spell } from '../rules/data'
+import { SPELL, type Spell } from '../rules/data'
 import { adept, attacks, casting, sign, spellDice, spellFor } from '../rules/engine'
 import { abName, type Ab } from '../rules/meta'
 import { Callout, Rules } from './bits'
@@ -9,10 +9,17 @@ const time = (s: Spell) => up(s.time.replace('bonus-action', 'bonus action').rep
 const NEEDS: Record<string, string> = { V: 'Voice', S: 'Free hand', M: 'Material' }
 /** What the spell's dice are for. */
 const diceFor = (s: Spell) => s.dtype[0] ? `${up(s.dtype[0])} damage` : /regains?.{0,40}hit points/i.test(s.text) ? 'Healing' : 'Dice'
-/** The few facts that tell one spell from another in a list. */
-export function SpellRow({ c, id, ab, free, open }: { c: Character; id: string; ab?: Ab; free?: string; open: () => void }) {
+/** Each spell level gets its own box. Its color differs from the levels next to it: gold for cantrips, then purple and blue by turns. */
+export const levelBox = (lv: number) => ({ title: lv ? `Level ${lv} spells` : 'Cantrips', className: `lv ${lv ? lv % 2 ? 'odd' : 'even' : 'free'}`, badge: <i className="lv-badge" aria-hidden="true">{lv || ''}</i> })
+/** The levels in a list of spells, lowest first, each with its spells. */
+export function byLevel<T extends { id: string }>(l: T[]): [number, T[]][] {
+  const out = new Map<number, T[]>(); for (const r of l) { const lv = SPELL.get(r.id)!.lv; out.set(lv, [...(out.get(lv) ?? []), r]) }
+  return [...out].sort((a, b) => a[0] - b[0])
+}
+/** The few facts that tell one spell from another in a list. gone says what this turn already used, when that rules the spell out. */
+export function SpellRow({ c, id, ab, free, gone, open }: { c: Character; id: string; ab?: Ab; free?: string; gone?: string; open: () => void }) {
   const s = spellFor(c, id), dice = diceOf(c, s, ab)
-  return <li><button className="card" onClick={open}><b className="card-name">{s.name}</b><span className="chips">
+  return <li><button className={'card' + (gone ? ' gone' : '')} onClick={open}><b className="card-name">{s.name}</b><span className="chips">{gone && <span className="strong">{gone}</span>}
     {dice && <span className="strong">{dice} {s.dtype[0]?.toLowerCase() ?? (diceFor(s) === 'Healing' ? 'healing' : '')}</span>}{s.atk && <span>Attack roll</span>}{s.save && <span>{abName(s.save)} save</span>}
     {s.time !== 'action' && <span>{time(s)}</span>}<span>{s.range}</span>{s.conc && <span>Concentration</span>}{s.rit && <span>Ritual</span>}{free && <span className="good">{free}</span>}</span></button></li>
 }
