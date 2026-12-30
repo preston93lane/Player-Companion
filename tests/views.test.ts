@@ -11,7 +11,12 @@ test('a tab without a place sits beside Play, whichever side Play is on', () => 
 test('choosing a side swaps, so nothing shows twice', () => {
   expect(place(two.order, 0, 'bag')).toEqual(['bag', 'play', 'sheet']); expect(place(two.order, 1, 'sheet')).toEqual(['play', 'sheet', 'bag']); expect(place(two.order, 0, 'play')).toEqual(two.order)
 })
+test('Actions only shows beside something else, and older saved choices gain it', () => {
+  const l: Layout = { n: 2, order: ['play', 'acts', 'bag', 'sheet'] }
+  expect(showing(l, 2, 'play')).toEqual(['play', 'acts']); expect(showing(l, 2, 'bag')).toEqual(['play', 'bag']); expect(showing(l, 2, 'acts')).toEqual(['play', 'acts']); expect(showing(l, 1, 'acts')).toEqual(['play'])
+  expect(readLayout('{"n":3,"order":["bag","play","sheet"]}')).toEqual({ n: 3, order: ['bag', 'play', 'sheet', 'acts'] })
+})
 test('a broken saved choice falls back to one view', () => {
-  for (const t of [null, '', '{', 'null', '{"n":2}', '{"n":4,"order":["play","bag","sheet"]}', '{"n":2,"order":["play","play","bag"]}']) expect(readLayout(t).n).toBe(1)
-  expect(readLayout(JSON.stringify(two))).toEqual(two)
+  for (const t of [null, '', '{', 'null', '{"n":2}', '{"n":4,"order":["play","bag","sheet"]}', '{"n":2,"order":["play","play","bag"]}', '{"n":2,"order":["play","bag","map"]}']) expect(readLayout(t).n).toBe(1)
+  expect(readLayout(JSON.stringify(two))).toEqual({ n: 2, order: [...two.order, 'acts'] })
 })

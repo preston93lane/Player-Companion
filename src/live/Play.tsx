@@ -29,17 +29,22 @@ import type { Act, Counter, Held, Player, State, Turn, Used } from './types'
 
 export type Props = { s: State; me: Player; c: Character | null; bag: Held[]; act: Act; show: (s: Sheet) => void; close: () => void; toBag: () => void; toSheet: () => void }
 const HEALTH = { fresh: 'Unhurt', hurt: 'Hurt', bloodied: 'Bloodied', down: 'Down', '': '' }
-export function Play(p: Props) {
-  const { s, me, c, act, show, close } = p, used = me.used ?? {}, turn = used.turn ?? {}, foe = s.foes.find(f => f.player_id === me.id), mine = !!foe && s.turn === foe.id
-  // Whatever this turn has used up folds away, so what is left stands out. A tap opens it again, until the next thing is used or the turn moves on.
-  const [opened, setOpened] = useState<string[]>([]), use = (set: Record<string, unknown>) => { if (set.turn) setOpened([]); return act('used', { set }) }
-  useEffect(() => setOpened([]), [s.turn])
+/** Where this character's turn stands, and everything they can do with it. Each view that shows the turn has its own. */
+export function useTurn(p: Props, moved?: () => void) {
+  const { s, me, c, act } = p, used = me.used ?? {}, turn = used.turn ?? {}, foe = s.foes.find(f => f.player_id === me.id), mine = !!foe && s.turn === foe.id
+  const use = (set: Record<string, unknown>) => { if (set.turn) moved?.(); return act('used', { set }) }
   const off = s.fighting && !!s.turn && !mine, live = useRef<Now>({ used, turn, off }); live.current = { used, turn, off }
-  const [menu, setMenu] = useState<Slot | null>(null), shut = () => setMenu(null)
   const tell = (text: string, extra?: object) => void act('roll', { text, ...extra })
   const given = boons(me, s.players), spend = (set: Record<string, unknown>) => void act('used', { set })
   const insp = used.insp ? () => { void use({ insp: null }); tell('uses Heroic Inspiration.') } : undefined
   const m = c && movesOf({ ...p, c, use, tell, insp, given, now: () => live.current })
+  return { used, turn, foe, mine, off, use, tell, given, spend, insp, m }
+}
+export function Play(p: Props) {
+  const { s, me, c, act, show, close } = p, [opened, setOpened] = useState<string[]>([]), { used, turn, foe, mine, off, use, tell, given, spend, insp, m } = useTurn(p, () => setOpened([]))
+  // Whatever this turn has used up folds away, so what is left stands out. A tap opens it again, until the next thing is used or the turn moves on.
+  useEffect(() => setOpened([]), [s.turn, turn.action, turn.bonus, turn.reaction])
+  const [menu, setMenu] = useState<Slot | null>(null), shut = () => setMenu(null)
   return <>
     <Health me={me} act={act} show={show} close={close} roll={() => show({ title: 'Roll', body: <CheckPad bag={p.bag} me={me} c={c} tell={tell} close={close} insp={insp} given={given} use={spend} mind={m?.mind} /> })} />
     <Given given={given} me={me} drop={k => spend({ ['buff:' + k]: null })} />
