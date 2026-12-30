@@ -3,7 +3,7 @@ import type { Character } from '../rules/character'
 import { autofill, choices, got, prune, status } from '../rules/choices'
 import { SPELL, WEAPON, ARMOR, D } from '../rules/data'
 import { MANEUVER, USE_LINE } from '../rules/battle-master'
-import { abilities, armorClass, attacks, bgName, casting, className, features, hitPoints, initiative, maneuverSave, maneuvers, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, subName, languages, subTools, type Scored, type When } from '../rules/engine'
+import { abilities, armorClass, attacks, bgName, casting, className, features, hitPoints, initiative, maneuverSave, maneuvers, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, subName, languages, training, type Scored, type When } from '../rules/engine'
 import { ABILITIES, MASTERY_LINE, SKILLS, abName } from '../rules/meta'
 import { Callout, Rules, WhyBody, type Sheet } from './bits'
 import { FoldAll, FoldScope, Section } from './folds'
@@ -43,6 +43,7 @@ export function Stats({ c, show, set, live }: Props) {
     {!live && <Equip c={c} set={set} />}
     <Section title="Attacks" keep="c:attacks" tucked={live} brief={attacks(c).map(a => a.name).join(', ')}><ul className="rows">{attacks(c).map(a => <li key={a.key}><button onClick={() => show({ title: a.name, body: SPELL.has(a.id) ? <SpellCard c={c} id={a.id} ab={readySpells(c).find(r => r.id === a.id)?.ab} /> : <>{a.hit && <WhyBody s={a.hit} extra="Roll a d20 and add this to hit." />}<p><b>Damage</b> {a.dmg}{a.grip && `, or ${a.grip.line}`}</p>{a.mastery && <p><b>{a.mastery}</b> {MASTERY_LINE[a.mastery]}. {D.masteries[a.mastery]}</p>}{a.note && <p>{a.note}.</p>}</> })}>
       <span><b>{a.name}</b><small>{[a.dmg, a.range, a.mastery].filter(Boolean).join(', ')}</small></span><strong>{a.hit ? sign(a.hit.value) : a.dc!.replace(/^(\w{3})\w* save, /, '$1 ')}</strong></button></li>)}</ul></Section>
+    <Training c={c} show={show} />
     <Section title="Abilities and saves" keep="c:abilities" brief={ABILITIES.map(a => `${a.name.slice(0, 3)} ${sign(mod(ab[a.id].value))}`).join(', ')} help="The big number is what you add to a roll. The save is for resisting something."><ul className="abs">{ABILITIES.map(a => { const s = save(c, a.id), v = ab[a.id]; return <li key={a.id}><button className="tile" onClick={why(a.name, v, true, a.use + '.')}><b>{sign(mod(v.value))}</b><span>{a.name}</span><small>Score {v.value}</small></button><button className={'save ' + (s.trained ? 'trained' : '')} onClick={why(`${a.name} save`, s)}>Save {sign(s.value)}</button></li> })}</ul></Section>
     <Section title="Skills" keep="c:skills" brief={Object.keys(SKILLS).filter(id => skill(c, id).trained).map(id => SKILLS[id][0]).join(', ')}><ul className="rows two">{Object.keys(SKILLS).map(id => { const s = skill(c, id); return <li key={id}><button onClick={why(SKILLS[id][0], s, false, SKILLS[id][2] + '.')}><span className={s.trained ? 'trained' : ''}>{SKILLS[id][0]}{s.expert ? ' (doubled)' : ''}</span><strong>{sign(s.value)}</strong></button></li> })}</ul>
     <p className="help">Skills you are trained in are marked with a dot.{k && <> Passive Perception is {10 + skill(c, 'perception').value}.</>}</p></Section>
@@ -55,11 +56,23 @@ function HpWhy({ c, set }: { c: Character; set: (c: Character) => void }) {
   const put = (n: number) => { setOff(n); set({ ...c, hp: { ...c.hp, 0: n } }) }
   return <><WhyBody s={hitPoints(now)} plain /><p>Rolled your hit points on paper? Match your sheet:</p><span className="step"><button aria-label="One less" onClick={() => put(off - 1)}>−</button><output>{hitPoints(now).value}</output><button aria-label="One more" onClick={() => put(off + 1)}>+</button></span></>
 }
+/** What the character is trained in, with armor and masteries shown even when nothing is equipped. */
+function Training({ c, show }: { c: Character; show: (s: Sheet) => void }) {
+  const t = training(c), open = choices(c).filter(q => /^mastery:|:mastery$/.test(q.key)).reduce((n, q) => n + Math.max(0, q.count - got(c, q.key).length), 0), weapons = t.weapons.join(', ')
+  const Fact = ({ n, v, small, body }: { n: string; v: string; small?: string; body: ReactNode }) => <li><button onClick={() => show({ title: n, body })}><span><b>{n}</b><small>{v}</small>{small && <small>{small}</small>}</span></button></li>
+  return <Section title="Training and weapon masteries" keep="c:training" brief={[t.armor.length ? t.armor.join(', ') : 'No armor', ...t.masteries.map(w => `${w.name} (${w.mastery})`)].join(', ')}>
+    <ul className="rows"><Fact n="Armor training" v={t.armor.join(', ') || 'None'} small={t.noArmor.length && t.armor.length ? `Not trained: ${t.noArmor.join(', ').toLowerCase()}` : undefined} body={<><p>{t.armor.length ? `You are trained in ${t.armor.join(', ').toLowerCase().replace(/, ([^,]+)$/, ' and $1')}.` : 'You are not trained in any armor or shields.'}</p><p>If you wear armor you are not trained in, you can’t cast spells, and any roll that uses Strength or Dexterity has Disadvantage. A shield you are not trained with doesn’t raise your Armor Class.</p></>} />
+      <Fact n="Weapon training" v={weapons} body={<><p>{t.allWeapons ? 'You are trained with every simple and martial weapon.' : `You are trained with every simple weapon${t.weapons.length > 1 ? `, and with these martial ones: ${t.weapons.slice(1).join(', ').replace(/, ([^,]+)$/, ' and $1')}` : ''}.`}</p><p>You add your proficiency bonus, {sign(prof(c.level))}, to hit with weapons you are trained with. You can use any other weapon, but without that bonus.</p></>} />
+      {t.tools.length > 0 && <Fact n="Tools" v={t.tools.join(', ')} body={<p>You add your proficiency bonus, {sign(prof(c.level))}, to checks you make with these. If you are also trained in a skill the check uses, you have Advantage too.</p>} />}</ul>
+    {(t.masteries.length > 0 || open > 0) && <><h3>Weapon masteries</h3><p className="help">An extra effect you get with these weapons. After a long rest, you can swap {['fighter', 'barbarian'].includes(c.classId) ? 'one of them' : 'them'} under Choices.</p>
+      <ul className="rows">{t.masteries.map(w => <li key={w.id}><button onClick={() => show({ title: `${w.name}: ${w.mastery}`, body: <><p><b>{MASTERY_LINE[w.mastery]}.</b></p><p>{D.masteries[w.mastery]}</p></> })}><span><b>{w.name}</b><small>{MASTERY_LINE[w.mastery]}</small></span><strong>{w.mastery}</strong></button></li>)}</ul>
+      {open > 0 && <p className="spell-note">{open === 1 ? 'One mastery is' : `${open} masteries are`} not picked yet. Pick under Choices.</p>}</>}
+  </Section>
+}
 function Kit({ c }: { c: Character }) {
   const ps = packs(c), items = [...new Set([...ps.flatMap(p => p ? packItems(p) : []), ...c.gear.extra.map(i => ARMOR.get(i)?.name ?? WEAPON.get(i)!.name)])].filter(Boolean)
-  const langs = languages(c), bg = D.backgrounds.find(b => b.id === c.background)
-  const tools = [bg?.tool !== 'None' && bg?.tool, ...got(c, 'tools'), ...got(c, 'tools:war'), ...Object.keys(c.picks).filter(k => /:tools$/.test(k)).flatMap(k => got(c, k)), c.classId === 'rogue' && bg?.id !== 'criminal' && "Thieves' Tools", c.classId === 'druid' && 'Herbalism Kit', ...(c.classId === 'artificer' ? ["Thieves' Tools", "Tinker's tools"] : []), ...subTools(c)].filter(Boolean)
-  return <Section title="Background, languages and gear" keep="c:kit" tucked brief={bgName(c)}><dl className="facts"><dt>Background</dt><dd>{bgName(c)}</dd><dt>Languages</dt><dd>{langs.join(', ')}</dd>{tools.length > 0 && <><dt>Tools</dt><dd>{tools.join(', ')}</dd></>}<dt>Starting gear</dt><dd>{items.map(i => i[0].toUpperCase() + i.slice(1)).join(', ') || 'Nothing yet'}</dd></dl></Section>
+  const langs = languages(c)
+  return <Section title="Background, languages and gear" keep="c:kit" tucked brief={bgName(c)}><dl className="facts"><dt>Background</dt><dd>{bgName(c)}</dd><dt>Languages</dt><dd>{langs.join(', ')}</dd><dt>Starting gear</dt><dd>{items.map(i => i[0].toUpperCase() + i.slice(1)).join(', ') || 'Nothing yet'}</dd></dl></Section>
 }
 function Moves({ c, show }: { c: Character; show: (s: Sheet) => void }) {
   const f = features(c), r = resources(c), [find, setFind] = useState(''), t = find.trim().toLowerCase(), l = f.filter(x => !t || (x.name + x.line + x.text).toLowerCase().includes(t))

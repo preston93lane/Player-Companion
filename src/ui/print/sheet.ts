@@ -3,7 +3,7 @@
 import type { Character } from '../../rules/character'
 import { got, spellLine } from '../../rules/choices'
 import { ARMOR, D, SPELL, WEAPON } from '../../rules/data'
-import { abilities, armorClass, attacks, bgName, casting, className, equipped, features, gearIds, hitPoints, initiative, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, spellFor, subName, languages, subTools, type Attack, type Ready } from '../../rules/engine'
+import { abilities, armorClass, attacks, bgName, casting, className, equipped, features, gearIds, hitPoints, initiative, mod, packItems, packs, prof, readySpells, resources, save, sign, skill, slots, speciesName, speed, spellFor, subName, languages, training, type Attack, type Ready } from '../../rules/engine'
 import { ABILITIES, SKILLS, abName } from '../../rules/meta'
 import { ACCENT, BODY, FAINT, INK, PAGE, Pdf, QUIET, RULE, SMALL, tall, type Column, type Strip } from './pdf'
 
@@ -231,9 +231,8 @@ function gear(p: Pdf, c: Character, flow: Flow) {
   p.text('Coins', col.x, col.y + 14, { f: 'title', size: 16, color: ACCENT }); col.y += 21
   const cw = (col.w - 16) / 5; ['Copper', 'Silver', 'Electrum', 'Gold', 'Platinum'].forEach((n, i) => { const x = col.x + i * (cw + 4); p.grid(x, col.y, cw, 42); p.text(n, x + cw / 2, col.y + 53, { size: SMALL, align: 'center' }) }); col.y += 64
   p.text('Attuned magic items, 3 at most', col.x, col.y + 10, { f: 'bold' }); for (let i = 1; i <= 3; i++) p.line(col.x, col.y + 12 + i * 20, col.x + col.w, col.y + 12 + i * 20, RULE, .5); col.y += 82
-  const bg = D.backgrounds.find(b => b.id === c.background), langs = languages(c)
-  const tools = [bg?.tool !== 'None' && bg?.tool, ...got(c, 'tools'), ...got(c, 'tools:war'), ...Object.keys(c.picks).filter(k => /:tools$/.test(k)).flatMap(k => got(c, k)), c.classId === 'rogue' && bg?.id !== 'criminal' && "Thieves' Tools", c.classId === 'druid' && 'Herbalism Kit', ...(c.classId === 'artificer' ? ["Thieves' Tools", "Tinker's tools"] : []), ...subTools(c)].filter(Boolean)
-  flow.box('Background and training', '', [...p.strips(`**Background:** ${bgName(c)}`, col.w - PAD * 2, { after: 2 }), ...p.strips(`**Languages:** ${langs.map(x => cap(String(x))).join(', ')}`, col.w - PAD * 2, { after: 2 }), ...(tools.length ? p.strips(`**Tools:** ${tools.join(', ')}`, col.w - PAD * 2) : [])])
+  const langs = languages(c), t = training(c), said = (n: string, l: string[]) => p.strips(`**${n}:** ${l.join(', ') || 'None'}`, col.w - PAD * 2, { after: 2 })
+  flow.box('Background and training', '', [...p.strips(`**Background:** ${bgName(c)}`, col.w - PAD * 2, { after: 2 }), ...p.strips(`**Languages:** ${langs.map(x => cap(String(x))).join(', ')}`, col.w - PAD * 2, { after: 2 }), ...said('Armor', t.armor), ...said('Weapons', t.weapons), ...(t.masteries.length ? said('Weapon masteries', t.masteries.map(w => `${w.name} (${w.mastery})`)) : []), ...(t.tools.length ? said('Tools', t.tools) : [])])
   const write = (t: string) => writing(p, { ...flow.col, y: flow.col.y + 2, bottom: flow.col.bottom - foot + 6 }, t)
   write('Story, allies and notes'); if (!flow.lastOnPage) { flow.next(); write('More notes') }
   let y = FLOOR - foot + 14; for (const s of p.strips(CREDIT, INNER, { size: SMALL, color: QUIET })) { s.draw(PAGE.side, y); y += s.h }

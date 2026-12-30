@@ -384,7 +384,7 @@ function bigger(w: Weapon, own?: string) {
 }
 export function attacks(c: Character): Attack[] {
   const ab = abilities(c), p = prof(c.level), out: Attack[] = [], M = (a: Ab) => mod(ab[a].value), inv = invocations(c)
-  const mastered = new Set(Object.keys(c.picks).filter(k => k.startsWith('mastery:') || k.endsWith(':mastery')).flatMap(k => c.picks[k])), die = c.classId === 'monk' ? row(c).res.martial_arts_die : 0
+  const mastered = masteredIds(c), die = c.classId === 'monk' ? row(c).res.martial_arts_die : 0
   const plus = (n: number) => n ? ` ${n < 0 ? '−' : '+'} ${Math.abs(n)}` : ''
   const lone = freeHands(c) > 0, armed = equipped(c).filter(x => WEAPON.has(x.id ?? ''))
   armed.forEach((held, i) => {
@@ -558,6 +558,22 @@ export function gains(classId: string, level: number, sub?: string) {
 export const className = (c: Character) => D.classes[c.classId]?.name ?? ''
 /** Tools a subclass trains you with. */
 export const subTools = (c: Character) => book(c)?.tools ?? []
+const masteredIds = (c: Character) => new Set(Object.keys(c.picks).filter(k => k.startsWith('mastery:') || k.endsWith(':mastery')).flatMap(k => c.picks[k]))
+export function toolList(c: Character): string[] {
+  const bg = BACKGROUND.get(c.background)
+  const all = [bg?.tool !== 'None' && bg?.tool, ...got(c, 'tools'), ...got(c, 'tools:war'), ...Object.keys(c.picks).filter(k => /:tools$/.test(k)).flatMap(k => got(c, k)), c.classId === 'rogue' && bg?.id !== 'criminal' && "Thieves' Tools", c.classId === 'druid' && 'Herbalism Kit', ...(c.classId === 'artificer' ? ["Thieves' Tools", "Tinker's tools"] : []), ...subTools(c)]
+  return [...new Set(all.filter((x): x is string => !!x))]
+}
+const ARMOR_KINDS = [['light', 'Light armor'], ['medium', 'Medium armor'], ['heavy', 'Heavy armor'], ['shield', 'Shields']] as const
+/** What a character may wear and wield well. Weapons they know only some of are named one by one, so nobody has to look up what counts. */
+export function training(c: Character) {
+  const martial = D.weapons.filter(w => w.martial), known = martial.filter(w => canUseWeapon(c, w)), mastered = masteredIds(c)
+  return {
+    armor: ARMOR_KINDS.filter(([k]) => canUseArmor(c, k)).map(x => x[1] as string), noArmor: ARMOR_KINDS.filter(([k]) => !canUseArmor(c, k)).map(x => x[1] as string),
+    weapons: known.length === martial.length ? ['Simple weapons', 'Martial weapons'] : ['Simple weapons', ...known.map(w => w.name)], allWeapons: known.length === martial.length,
+    masteries: D.weapons.filter(w => mastered.has(w.id)), tools: toolList(c),
+  }
+}
 export const subName = (c: Character) => { const s = subclassId(c); return s === 'custom' ? c.notes['subclass:own']?.[0]?.name ?? '' : subclass(c)?.name ?? '' }
 export const speciesName = (c: Character) => c.species === 'custom' ? c.own.species || 'Your own species' : SPECIES.get(c.species)?.name ?? ''
 export const bgName = (c: Character) => c.background === 'custom' ? c.own.background || 'Your own background' : BACKGROUND.get(c.background)?.name ?? ''
