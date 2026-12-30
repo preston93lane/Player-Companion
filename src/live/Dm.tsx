@@ -21,17 +21,17 @@ import { useDrafts, type Drafts } from './scribe'
 import type { Act, Item, LogLine, State } from './types'
 import type { Sheet } from '../ui/bits'
 
-export type DmProps = { s: State; act: Act; show: (s: Sheet) => void; close: () => void; say: (text: string) => void; srd: Item[] | null; drafts: Drafts; go: (t: Tab) => void }
+export type DmProps = { s: State; now: () => State; act: Act; show: (s: Sheet) => void; close: () => void; say: (text: string) => void; srd: Item[] | null; drafts: Drafts; go: (t: Tab) => void }
 const TABS = [['fight', 'Fight'], ['party', 'Party'], ['bags', 'Bags'], ['bestiary', 'Bestiary'], ['spells', 'Spells'], ['homebrew', 'Homebrew'], ['loot', 'Loot'], ['items', 'Items'], ['shops', 'Shops'], ['packs', 'Packs']] as const
 type Tab = typeof TABS[number][0]
 export function DmApp({ table, leave }: { table: ReturnType<typeof useTable>; leave: () => void }) {
-  const { code, state, act, vault, fight, note, say, away } = table, s = state!, sheet = useSheet(), srd = useLoad(srdItems)
+  const { code, state, now, act, vault, fight, note, say, away } = table, s = state!, sheet = useSheet(), srd = useLoad(srdItems)
   const [tab, setTab] = useState<Tab>(() => { const h = location.hash.slice(1); return TABS.some(t => t[0] === h) ? h as Tab : s.players.length ? 'fight' : 'party' })
   const drafts = useDrafts(() => go('items'))
   const go = (t: Tab) => { setTab(t); history.replaceState(null, '', '#' + t); scrollTo(0, 0) }
   useEffect(() => { if (s.newCode) sheet.show({ title: 'Your new DM code', body: <><p>The old code has stopped working everywhere, and this device is already using the new one. Copy it for your other devices. You can find it again under Campaign.</p><DmCode code={s.newCode} /></> }) }, [s.newCode])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (s.mapKey) sheet.show({ title: 'Your map key', body: <MapKey code={s.mapKey} /> }) }, [s.mapKey])   // eslint-disable-line react-hooks/exhaustive-deps
-  const p: DmProps = { s, act, show: sheet.show, close: sheet.close, say: text => say({ text }), srd, drafts, go }
+  const p: DmProps = { s, now, act, show: sheet.show, close: sheet.close, say: text => say({ text }), srd, drafts, go }
   useEffect(() => { setDice(dmDice()); return () => setDice(null) }, [])
   // Things players do that the DM would otherwise miss while looking at another screen.
   const heard = useRef(s.log[0]?.id ?? 0)

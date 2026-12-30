@@ -3,6 +3,7 @@ import { D } from '../rules/data'
 import { readItems } from './csv'
 import { Section, Tools, useReveal } from '../ui/folds'
 import type { DmProps } from './Dm'
+import { ItemPage, Notes } from './DmItem'
 import { DmScribe, PasteItems } from './DmScribe'
 import { Effects } from './DmEffects'
 import { DiceBoxes } from './DiceBoxes'
@@ -30,18 +31,14 @@ export function DmItems(p: DmProps) {
 }
 /** Opens one of the DM's own items to change it. Bags and shops that hold it follow. */
 export const editItem = ({ act, show, close, say }: Pick<DmProps, 'act' | 'show' | 'close' | 'say'>, i?: Row, copy = false, saved?: () => void) => show({ title: i && !copy ? `Edit ${i.name}` : 'New item', body: <Form i={i} dm={copy ? undefined : i?.lib?.dm} save={(data, dm) => { void act('saveitem', { ...(i?.lib && !copy ? { id: i.lib.id } : {}), data, dm }).then(ok => { if (ok) { say(`${dm.real ?? data.name} saved.`); saved?.() } }); close() }} /> })
-export function EditButton({ item, ...p }: DmProps & { item?: string | null }) {
-  const row = item ? rowsOf(p.s.library).find(i => i.lib?.id === item) : undefined
-  return row ? <button className="quiet wide" onClick={() => editItem(p, row)}>Edit this item</button> : null
-}
 function Detail({ i, s, act, say, edit }: DmProps & { i: Row; edit: (i: Row, copy?: boolean) => void }) {
   const [qty, setQty] = useState(1), [open, setOpen] = useState(false), [text, setText] = useState(i.revealed || i.lib?.dm.hidden || ''), [named, setNamed] = useState(false), what = i.lib ? { item: i.lib.id } : { data: copyOf(i) }, dm = i.lib?.dm ?? {}
-  const give = (player?: string, name = 'the party loot') => void act('add', { player, qty, ...what }).then(ok => ok && say(`${i.name} went to ${name}.`)), names = ['value', 'where', 'holder', 'quest', 'section', 'source'] as const, label = { value: 'Value', where: 'Where it is found', holder: 'Holder', quest: 'Quest', section: 'Section', source: 'Source' }
+  const give = (player?: string, name = 'the party loot') => void act('add', { player, qty, ...what }).then(ok => ok && say(`${i.name} went to ${name}.`))
   return <section className="panel"><h2>{i.name}</h2><div className="panel-body">
     <h3>Give {qty > 1 ? qty : 'it'} to</h3><div className="filters">{s.players.map(x => <button key={x.id} className="filter" onClick={() => give(x.id, x.name)}>{x.name}</button>)}<button className="filter" onClick={() => give()}>Party loot</button><span className="step"><button aria-label="Fewer" disabled={qty <= 1} onClick={() => setQty(qty - 1)}>−</button><output aria-label="How many">{qty}</output><button aria-label="More" onClick={() => setQty(qty + 1)}>+</button></span></div>
     {s.shops.length > 0 && <><h3>Put it on sale in</h3><div className="filters">{s.shops.map(x => <button key={x.id} className="filter" disabled={x.stock.some(k => k.data.name === (i.as ?? i.name))} onClick={() => void act('stock', { shop: x.id, items: [{ ...what, price: i.cp ?? readCoins(dm.value ?? '') ?? 0, qty: i.lib ? 1 : null }] }).then(ok => ok && say(`${i.name} is on the shelf at ${x.name}. Check its price under Shops.`))}>{x.name}</button>)}</div></>}
     <h3>What players see</h3><p className="asname">{i.as ?? i.name}</p><ItemFacts i={i} />{!i.text && !i.revealed && <p className="help">No description.</p>}
-    {i.lib && <><div className="secret"><b>Only you see this</b>{dm.real && <p>Its real name is <strong>{dm.real}</strong>.</p>}{dm.hidden && <p>{dm.hidden}</p>}{dm.rules && <p>{dm.rules}</p>}<dl className="facts">{names.map(k => dm[k] && <div key={k}><dt>{label[k]}</dt><dd>{dm[k]}</dd></div>)}</dl>{!dm.real && !dm.hidden && !dm.rules && <p className="help">No hidden notes.</p>}</div>
+    {i.lib && <><Notes dm={dm} real />
       {dm.fx && <div className="filters"><button className="filter" onClick={() => void act('saveitem', { id: i.lib!.id, data: { ...i.lib!.data, fx: dm.fx }, dm: { ...dm, fx: undefined }, tell: 'yes' }).then(ok => ok && say('They can now see and use what it does.'))}>Let players use what it does</button></div>}
       {dm.curse && <div className="filters"><button className="filter" onClick={() => void act('curse', { item: i.lib!.id, on: !i.curse }).then(ok => ok && say(i.curse ? 'The curse is hidden again.' : 'The curse is revealed.'))}>{i.curse ? 'Hide the curse again' : 'Reveal the curse'}</button></div>}
       {!open ? <button className="quiet wide" onClick={() => setOpen(true)}>{i.revealed ? 'Change what you revealed' : 'Reveal its secret'}</button> : <div className="part"><label className="field">What players will read<textarea rows={5} value={text} onChange={e => setText(e.target.value)} /></label>{i.as && <label className="check"><input type="checkbox" checked={named} onChange={e => setNamed(e.target.checked)} /> Also show them its real name, {i.name}</label>}<p className="help">Trim anything meant for you before you send it. Whoever holds the item gets a notice.</p><div className="filters"><button className="main" onClick={() => { void act('saveitem', { id: i.lib!.id, data: { ...i.lib!.data, revealed: text.trim() || undefined, ...(named ? { name: i.name } : {}) }, ...(named ? { dm: { ...dm, real: undefined } } : {}), tell: text.trim() || named ? 'yes' : 'no' }).then(ok => ok && say(text.trim() || named ? 'Revealed.' : 'Hidden again.')); setOpen(false) }}>{text.trim() || named ? 'Reveal this' : 'Reveal nothing'}</button><button className="quiet" onClick={() => setOpen(false)}>Cancel</button></div></div>}</>}
@@ -71,8 +68,8 @@ export function Form({ i, dm = {}, save, done = 'Save item' }: { i?: Item; dm?: 
     <button className="main wide" disabled={!v.name.trim() || cp === undefined}>{done}</button></form>
 }
 const TABLE: Record<string, string> = { pocket: 'Pocket trash', salvage: 'Salvage', minor: 'Minor cache', major: 'Major hoard' }
-function Finds({ s, act, srd }: DmProps) {
-  const [l, setL] = useState<string[]>([]), roll = async (k: string) => { const t = (await finds())[k]; setL(o => [t[Math.floor(Math.random() * t.length)], ...o]) }
-  const give = (t: string, player?: string) => { const hit = srd?.find(i => i.name.toLowerCase() === t.toLowerCase()); void act('add', { player, data: hit ? copyOf(hit) : { name: t, kind: 'treasure' } }).then(ok => ok && setL(o => o.filter(x => x !== t))) }
-  return <><p>Roll on the loot tables from your DM Screen, then hand it out.</p><div className="filters">{Object.entries(TABLE).map(([k, n]) => <button key={k} className="filter" onClick={() => void roll(k)}>{n}</button>)}</div><ul className="list">{l.map((t, i) => <li key={t + i}><b>{t}</b><div className="filters">{s.players.map(x => <button key={x.id} className="filter" onClick={() => give(t, x.id)}>{x.name}</button>)}<button className="filter" onClick={() => give(t)}>Party loot</button><button className="link" onClick={() => setL(l.filter((_, j) => j !== i))}>Skip it</button></div></li>)}</ul></>
+function Finds(p: DmProps) {
+  const { s, act, srd, show } = p, known = (t: string) => srd?.find(i => i.name.toLowerCase() === t.toLowerCase()), [l, setL] = useState<string[]>([]), roll = async (k: string) => { const t = (await finds())[k]; setL(o => [t[Math.floor(Math.random() * t.length)], ...o]) }
+  const give = (t: string, player?: string) => { const hit = known(t); void act('add', { player, data: hit ? copyOf(hit) : { name: t, kind: 'treasure' } }).then(ok => ok && setL(o => o.filter(x => x !== t))) }
+  return <><p>Roll on the loot tables from your DM Screen, then hand it out.</p><div className="filters">{Object.entries(TABLE).map(([k, n]) => <button key={k} className="filter" onClick={() => void roll(k)}>{n}</button>)}</div><ul className="list">{l.map((t, i) => <li key={t + i}>{known(t) ? <button className="link name" onClick={() => show({ title: t, body: <ItemPage i={known(t)!} {...p} /> })}><b>{t}</b></button> : <b>{t}</b>}<div className="filters">{s.players.map(x => <button key={x.id} className="filter" onClick={() => give(t, x.id)}>{x.name}</button>)}<button className="filter" onClick={() => give(t)}>Party loot</button><button className="link" onClick={() => setL(l.filter((_, j) => j !== i))}>Skip it</button></div></li>)}</ul></>
 }

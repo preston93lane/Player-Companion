@@ -42,6 +42,9 @@ export function itemLine(i: Item) {
   const w = WEAPON.get(i.base ?? ''), a = ARMOR.get(i.base ?? '')
   return [w ? `${i.dice ?? w.dice}${i.bonus ? ` + ${i.bonus}` : ''} ${w.type.toLowerCase()}` : a ? (a.kind === 'shield' ? `+${2 + (i.bonus ?? 0)} AC` : `AC ${a.base + (i.bonus ?? 0)}, ${a.kind}`) : i.kind === 'armor' && i.bonus ? `+${i.bonus} AC` : KIND_ONE[i.kind] ?? i.kind, i.rarity && i.rarity !== 'mundane' ? i.rarity : '', i.att ? 'attunement' : ''].filter(Boolean).join(', ')
 }
+/** One item in a list to pick from: its name opens it to read, and the button at the end takes it. */
+export const PickRow = ({ i, look, add, verb, end, done }: { i: Item; look: () => void; add: () => void; verb: string; end?: string; done?: boolean }) => { const as = (i as { as?: string }).as
+  return <li className="picker"><button onClick={look}><span><b>{i.name}</b>{as && <small className="as">Players see: {as}</small>}<small>{i.id?.startsWith('own:') ? 'Yours. ' : ''}{itemLine(i)}</small></span>{end && <strong className="price">{end}</strong>}</button><button className="small" disabled={done} aria-label={`${verb}: ${i.name}`} onClick={add}>{verb}</button></li> }
 /** The color of an item's rarity, as a class. */
 export const tint = (i: Item) => ' r-' + (i.rarity ?? 'common').replace(' ', '-')
 /** Long words get smaller letters, so a square never splits Quarterstaff in two. */

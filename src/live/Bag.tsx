@@ -5,7 +5,7 @@ import type { Character } from '../rules/character'
 import { WEAPON } from '../rules/data'
 import { armorClass } from '../rules/engine'
 import { canWear, coins, copyOf, isArmor, isService, isShield, isWeapon, KINDS, sellsFor, srdItems, startingGear, swapsOut, slotOf, SLOT_NAME, type Slot } from './items'
-import { ItemChips, ItemFacts, Money, Section, itemLine, snug, tint, useFind, useLoad } from './parts'
+import { ItemChips, ItemFacts, Money, PickRow, Section, itemLine, snug, tint, useFind, useLoad } from './parts'
 import { Roller } from './Roller'
 import { Doll, fill, fitsPlace, Square, useDrag } from './Doll'
 import { CoatPick } from './Coat'
@@ -106,10 +106,10 @@ function One({ h, s, me, c, bag, act, close, now }: Props & { h: Held; now: () =
       <button className="quiet danger wide" onClick={() => { void act('drop', { inv: h.id, qty }, s.selfServe ? { text: `${h.data.name} removed.`, act: 'add', a: { data: h.data, qty } } : undefined); close() }}>Remove {qty > 1 ? qty : 'it'} from my bag</button></>}</>
 }
 /** Look something up, or write it down in a few words. */
-export function AddItem({ all, add }: { all: Item[] | null; add: (i: Item, qty: number) => void }) {
+export function AddItem({ all, add, look }: { all: Item[] | null; add: (i: Item, qty: number) => void; look?: (i: Item) => void }) {
   const { q, setQ, hits } = useFind(all), [qty, setQty] = useState('1'), n = Math.max(1, +qty || 1), t = q.trim()
   return <><div className="oneline"><input type="search" autoFocus aria-label="Item name" placeholder="Rope, longsword, potion…" value={q} onChange={e => setQ(e.target.value)} /><input className="num" aria-label="How many" inputMode="numeric" value={qty} onChange={e => setQty(e.target.value.replace(/\D/g, '').slice(0, 5))} /></div>
-    {t && <ul className="rows">{hits.slice(0, 30).map(i => <li key={i.id}><button onClick={() => add(i, n)}><span><b>{i.name}</b><small>{itemLine(i)}</small></span><strong className="tag">Add{n > 1 ? ` ${n}` : ''}</strong></button></li>)}<li><button onClick={() => add({ name: t[0].toUpperCase() + t.slice(1), kind: 'gear' }, n)}><span><b>{t}</b><small>Write it down just like this</small></span><strong className="tag">Add{n > 1 ? ` ${n}` : ''}</strong></button></li></ul>}</>
+    {t && <ul className="rows">{hits.slice(0, 30).map(i => look ? <PickRow key={i.id} i={i} look={() => look(i)} add={() => add(i, n)} verb={`Add${n > 1 ? ` ${n}` : ''}`} /> : <li key={i.id}><button onClick={() => add(i, n)}><span><b>{i.name}</b><small>{itemLine(i)}</small></span><strong className="tag">Add{n > 1 ? ` ${n}` : ''}</strong></button></li>)}<li><button onClick={() => add({ name: t[0].toUpperCase() + t.slice(1), kind: 'gear' }, n)}><span><b>{t}</b><small>Write it down just like this</small></span><strong className="tag">Add{n > 1 ? ` ${n}` : ''}</strong></button></li></ul>}</>
 }
 function Shops({ s, me, bag, act, show, close }: Props) {
   const [q, setQ] = useState(''), [selling, setSelling] = useState(false), t = q.trim().toLowerCase(), work = (x: Shop) => x.stock.filter(isService), goods = (x: Shop) => x.stock.filter(k => !isService(k))

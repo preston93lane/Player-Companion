@@ -26,14 +26,14 @@ export type Note = { text: string; bad?: boolean; undo?: () => void } | null
 export function useTable(first: string) {
   const [code, setCode] = useState(first)
   const [state, setState] = useState<State | null>(null), [note, say] = useState<Note>(null), [away, setAway] = useState(false), [gone, setGone] = useState('')
-  const lib = useRef<{ rev: number; list: LibItem[] }>({ rev: -1, list: [] }), seen = useRef(0), listening = useRef(false), last = useRef(0)
+  const lib = useRef<{ rev: number; list: LibItem[] }>({ rev: -1, list: [] }), seen = useRef(0), listening = useRef(false), last = useRef(0), latest = useRef<State | null>(null)
   const take = useCallback((s: State) => {
     last.current = Date.now(); setAway(false)
     if (s.rev < seen.current) return                       // an older answer that arrived late
     seen.current = s.rev
     if (s.library) lib.current = { rev: s.libRev, list: s.library }
     if (s.newCode) { saveCode(s.newCode); setCode(s.newCode) }   // the DM replaced their code: this computer carries on with the new one
-    setState({ ...s, library: lib.current.list })
+    setState(latest.current = { ...s, library: lib.current.list })
   }, [])
   const pull = useCallback(async () => {
     try { take(await call('dnd_state', { code, lib: lib.current.rev })) } catch (e) { if (e instanceof Refused && e.code) setGone(e.message); else setAway(true) }
@@ -74,5 +74,7 @@ export function useTable(first: string) {
     return () => { listening.current = false; void rt.disconnect() }
   }, [topic, pull])
   useEffect(() => { if (!note) return; const t = setTimeout(() => say(null), note.undo || note.bad ? 8000 : 5000); return () => clearTimeout(t) }, [note])
-  return { code, state, act, vault, fight, note, say, away, gone }
+  /** The table as of the last answer, for steps that follow each other without waiting for the screen. */
+  const now = useCallback(() => latest.current!, [])
+  return { code, state, now, act, vault, fight, note, say, away, gone }
 }
