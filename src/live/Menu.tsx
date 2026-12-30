@@ -19,17 +19,18 @@ export const SLOT: Record<Slot, string> = { action: 'Your action', bonus: 'Your 
 const NONE = { action: '', bonus: 'Nothing you have uses a bonus action right now. That’s fine: not every turn has one.', reaction: '' }
 const STUCK = ['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious'], QUICK = ['disengage', 'hide', 'dash']
 export const healing = (h: Held) => h.data.text?.match(/regains? (\d+d\d+(?: ?\+ ?\d+)?) Hit Points/i)?.[1]
-type P = Omit<Props, 'close'> & { k: Slot; close: () => void; m: Moves | null; turn: Turn; mine: boolean; use: (set: Record<string, unknown>) => Promise<boolean>; tell: (t: string) => void; insp?: () => void; given: Boon[] }
-type Pick = { basic: Basic } | { drink: Held } | { grab: 'Grapple' | 'Shove' } | 'chance' | 'readied' | 'attack'
+type P = Omit<Props, 'close'> & { k: Slot; close: () => void; m: Moves | null; turn: Turn; mine: boolean; use: (set: Record<string, unknown>) => Promise<boolean>; tell: (t: string) => void; insp?: () => void; given: Boon[]; start?: Pick; pick?: (at: Pick) => void }
+export type Pick = { basic: Basic } | { drink: Held } | { grab: 'Grapple' | 'Shove' } | 'chance' | 'readied' | 'attack'
 
 const Row = ({ name, hint, tag, go }: { name: string; hint?: string; tag?: string | number | false; go: () => void }) => <button onClick={go}><span>{name}{hint && <small>{hint}</small>}</span>{tag !== undefined && tag !== false && <b>{tag}</b>}</button>
 const Group = ({ title, children }: { title: string; children: ReactNode[] }) => children.length ? <><h3>{title}</h3><div className="checks">{children}</div></> : null
 
-/** What this character can do with one part of their turn, right now. Names first, and a tap for the rest. */
+/** What this character can do with one part of their turn, right now. Names first, and a tap for the rest.
+    A list that stays on screen passes pick, to open that rest somewhere else, where start says what to open. */
 export function Menu(p: P) {
-  const { k, m, me, c, bag, turn, mine, use, tell, close, s } = p, [at, setAt] = useState<Pick | null>(null)
+  const { k, m, me, c, bag, turn, mine, use, tell, close, s } = p, [at, setIn] = useState<Pick | null>(p.start ?? null), setAt = p.pick ?? setIn
   const set = (t: Turn) => { void use({ turn: t }); close() }, stuck = me.hp === 0 ? 'you are down' : me.conditions.filter(x => STUCK.includes(x)).map(x => `you are ${condName(x)}`)[0]
-  if (at) return <div className="menu"><button className="link" onClick={() => setAt(null)}>Back to your choices</button><One {...p} at={at} set={set} /></div>
+  if (at) return <div className="menu">{!p.start && <button className="link" onClick={() => setIn(null)}>Back to your choices</button>}<One {...p} at={at} set={set} /></div>
   const open = (go: () => void) => () => { close(); go() }, more = m ? attacksLeft(turn, m.per) : 0, cunning = !!m?.f.some(y => y.id === 'rogue_cunning-action')
   const own = (m?.f ?? []).filter(y => y.when === k && y.id !== 'rogue_cunning-action'), has = (y: Feature) => m!.leftOf(y) !== 0 || !!y.maneuver && c!.level >= 15
   const spells = m ? m.spells(k).filter(r => !/minute|hour/i.test(SPELL.get(r.id)!.time)) : [], surge = m?.f.find(y => y.id === 'fighter_action-surge'), arms = m?.list.filter(a => WEAPON.has(a.id)) ?? [], isLight = (a: Attack) => WEAPON.get(a.id)!.props.includes('light'), pair = !!c && hasFeat(c, 'dual-wielder'),
@@ -59,7 +60,7 @@ export function Menu(p: P) {
     {k === 'bonus' && !powers.length && !cunning && !casts.length && !drinks.length && !second.length && <p>{NONE.bonus}</p>}
     {!m && <p className="help">Add your character to see your own abilities and spells here.</p>}
     {out.length > 0 && <p className="help">Back after a rest: {out.join(', ')}.</p>}
-    {!turn[k] && <button className="quiet wide" onClick={() => { tell(`uses their ${k === 'bonus' ? 'bonus action' : k}.`); set(spent(turn, k)) }}>Something else: mark it used</button>}
+    {s.fighting && !turn[k] && <button className="quiet wide" onClick={() => { tell(`uses their ${k === 'bonus' ? 'bonus action' : k}.`); set(spent(turn, k)) }}>Something else: mark it used</button>}
   </div>
 }
 function One({ at, k, m, me, c, s, turn, mine, use, set, tell, insp, given, close, act }: P & { at: Pick; set: (t: Turn) => void }) {
