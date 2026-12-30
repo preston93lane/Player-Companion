@@ -818,8 +818,8 @@ revoke all on function dnd.end_marks() from public;
 revoke all on function public.dnd_hit(text, jsonb, bigint) from public;
 grant execute on function public.dnd_hit(text, jsonb, bigint) to anon, authenticated;
 
--- What the 3D map on the DM's computer follows: the board, the turn and everyone's health. It never gets codes, sheets, bags,
--- notes or money. It asks often, so it passes the last "rev" it saw, and gets only that number back when nothing changed.
+-- What the 3D map on the DM's computer follows: the board, the turn, everyone's health, and what each character has equipped, so its
+-- figures wear and hold the same. It never gets codes, sheets, the rest of a bag, notes or money. It asks often, so it passes the last "rev" it saw, and gets only that number back when nothing changed.
 create function public.dnd_map(key text, rev bigint default -1) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare g dnd.campaign;
 begin
@@ -828,7 +828,8 @@ begin
   if g.map_seen is null or g.map_seen < now() - interval '30 seconds' then update dnd.campaign c set map_seen = now() where c.id = g.id; end if;
   if g.rev = dnd_map.rev then return jsonb_build_object('rev', g.rev); end if;
   return jsonb_build_object('campaign', g.name, 'topic', g.topic, 'rev', g.rev, 'round', g.round, 'turn', g.turn, 'fighting', g.fighting, 'area', g.area->>'id',
-    'players', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'hp', p.hp, 'max_hp', p.max_hp, 'temp', p.temp, 'conditions', p.conditions) order by p.ord), '[]') from dnd.player p where p.campaign_id = g.id),
+    'players', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'hp', p.hp, 'max_hp', p.max_hp, 'temp', p.temp, 'conditions', p.conditions,
+        'gear', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('base', i.data->>'base', 'kind', i.data->>'kind', 'name', left(i.data->>'name', 80))) order by i.ord), '[]') from dnd.inv i where i.player_id = p.id and i.worn)) order by p.ord), '[]') from dnd.player p where p.campaign_id = g.id),
     'foes', (select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'kind', f.kind, 'player_id', f.player_id, 'name', f.name, 'alias', f.alias, 'hidden', f.hidden, 'init', f.init,
         'hp', coalesce(p.hp, f.hp), 'max_hp', coalesce(p.max_hp, f.max_hp), 'temp', coalesce(p.temp, f.temp), 'conditions', coalesce(p.conditions, f.conditions)) order by f.ord), '[]')
       from dnd.foe f left join dnd.player p on p.id = f.player_id where f.campaign_id = g.id));
