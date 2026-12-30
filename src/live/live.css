@@ -218,3 +218,9 @@ body:has(.ghost) .live-toast { opacity: .2; pointer-events: none }
 @media (max-width: 739px), (max-height: 539px) {
   .toolbox { display: flex; align-items: center; gap: 12px } .toolbox::after { content: ''; width: 8px; height: 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg) } .toolbox[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg) } .tools.shut { display: none } .cb .unfold small { display: block; margin-left: auto; padding-left: 10px; font-family: var(--body); white-space: nowrap }
 }
+/* Only actions and bonus actions, for a side of their own. They sit next to each other once there is room for two columns. */
+.seg.four { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.views > [data-view=acts] { container-type: inline-size; padding: 14px 12px 24px } .acts { display: grid; gap: 12px; align-items: start } .acts .panel { margin: 0 } .acts .spent .checks { opacity: .5 }
+@container (min-width: 520px) { .acts { grid-template-columns: repeat(2, minmax(0, 1fr)) } .acts .checks { grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: 5px; overflow: clip } .acts .checks button { border-width: 0 0 1px; border-radius: 0; width: 100% } .acts .checks button:last-child { border-bottom: 0 } }
+/* In one narrow column the short list goes on top, or the long one would push it out of sight. */
+@container (max-width: 519.9px) { .acts > .panel:nth-of-type(2) { order: -1 } }

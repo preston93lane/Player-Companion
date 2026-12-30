@@ -37,6 +37,10 @@ p { margin: 8px 0 } ul { list-style: none; margin: 0; padding: 0 } small { font-
 .panel.shut { margin-bottom: 10px } .panel.shut > h2 { border-bottom: 0 }
 .folder-top { display: flex; align-items: center; justify-content: space-between; gap: 12px } .folder { break-inside: avoid-column }
 .stat :is(h3, h4) > .mini, .cb h4 > .mini { flex: 1; min-height: 40px; margin: -4px 0; padding: 0; border: 0; background: none }
+/* Spell levels: a colored title bar, edge and number on each, never the same color as the level before it. */
+.lv { --lv: var(--arcane); --lv-bar: #2c1f4d; border-color: var(--lv); border-left-width: 5px } .lv.even { --lv: var(--sky); --lv-bar: #14294d } .lv.free { --lv: var(--gilt); --lv-bar: #33280f }
+.lv.panel > h2 { background: var(--lv-bar); border-bottom-color: var(--lv); color: var(--ink) } .lv .mini > small { color: var(--ink) }
+.lv-badge { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--lv); color: var(--ground); font: 700 21px/1 var(--num) } .lv-badge:empty { width: 20px; height: 20px; margin: 0 6px; border-radius: 3px; transform: rotate(45deg) }
 /* While you are inside a long section its title stays at the top, so it can be closed from anywhere. */
 @media (max-width: 799px) { .panel.folds > h2 { position: sticky; top: var(--stick, 0px); z-index: 2 } }
 
