@@ -284,6 +284,11 @@ test('the 3D map: its key does only what a map does, and an area reaches the pho
   s = await map('foes', { list: [{ name: 'Gnoll', max_hp: 22, notes: 'SECRET' }, { name: 'Lurker', hidden: true, max_hp: 9 }, { kind: 'player', name: 'Ash', hp: 1 }], exact: true, hp: true }); await dm('hp', { player: a.id, by: -1 })
   const [gnoll, lurker, ash] = ['Gnoll', 'Lurker', 'Ash'].map(n => s.foes.find((f: any) => f.name === n)); expect(ash.hp).toBeGreaterThan(1)
   s = await look(); expect(s.foes.find((f: any) => f.name === 'Ash').hp).toBe(ash.hp - 1); expect(await look(s.rev)).toEqual({ rev: s.rev }); expect(JSON.stringify(s)).not.toMatch(new RegExp(`SECRET|${a.code}|"cp"|sheet`))
+  // what a character has equipped, and nothing else from the bag, so the figure on the map wears the same
+  const gear = async () => (await look()).players.find((p: any) => p.id === a.id).gear, mine = async () => (await see(a)).inv.filter((i: any) => i.player === a.id)
+  await as(a, 'wear', { on: [], off: (await mine()).map((i: any) => i.id) }); expect(await gear()).toEqual([])
+  await dm('add', { player: a.id, data: { name: 'Moon Blade', kind: 'weapon', base: 'scimitar', text: 'A LONG STORY' } }); expect(await gear()).toEqual([])
+  await as(a, 'wear', { on: [(await mine()).find((i: any) => i.data.name === 'Moon Blade').id], off: [] }); expect(await gear()).toEqual([{ name: 'Moon Blade', kind: 'weapon', base: 'scimitar' }]); expect(JSON.stringify(await look())).not.toContain('LONG STORY')
   for (const x of ['hp', 'sethp', 'delfoe', 'end', 'newdmcode', 'mapkey', 'player', 'saveitem', 'say', 'roll']) await expect(map(x, { foe: gnoll.id, by: -5, player: a.id })).rejects.toThrow(/map cannot/)
   await expect(L.call('dnd_state', { code: key })).rejects.toThrow(/does not match/); await expect(L.call('dnd_hit', { code: key, a: {} })).rejects.toThrow(/does not match/); await expect(as(a, 'area', { who: [] })).rejects.toThrow(/Only the DM/); await expect(L.call('dnd_map', { key: a.code })).rejects.toThrow(/does not match/); await expect(L.call('dnd_map', { key: '' })).rejects.toThrow(/does not match/)
   await map('next'); const put = (id: string) => map('area', { id, shape: 'circle', feet: 20, who: [gnoll.id, lurker.id, ash.id, b.id, 'not-an-id'] })
