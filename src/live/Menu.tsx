@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Rules } from '../ui/bits'
+import { Part } from '../ui/folds'
+import { byLevel, levelBox } from '../ui/SpellCard'
 import { SPELL, WEAPON } from '../rules/data'
 import { abilities, hasFeat, mod, prof, sign, type Attack, type Held as Feature } from '../rules/engine'
 import { friends as allies } from './aim'
@@ -40,7 +42,7 @@ export function Menu(p: P) {
   const attack = (a: Attack, how?: 'offhand') => <Row key={a.key} name={a.name} tag={a.hit ? sign(a.hit.value) : a.dc!.replace(/^(\w{3})\w* save, /, '$1 ')} go={open(() => m!.swing(a, undefined, how))} />
   const powers = own.filter(has).map(y => { const left = m!.leftOf(y); return <Row key={y.id} name={y.name} tag={left !== undefined && `${left} left`} go={open(() => y.maneuver ? m!.maneuver(y) : m!.feature(y))} /> })
   const drinks = k === 'bonus' ? bag.filter(healing).map(h => <Row key={h.id} name={`Drink ${h.data.name}`} tag={h.qty > 1 && `${h.qty} left`} go={() => setAt({ drink: h })} />) : []
-  const casts = m ? spells.filter(m.castable).map(r => { const x = SPELL.get(r.id)!; return <Row key={r.id} name={x.name} tag={!x.lv || r.free === 'will' || typeof r.free === 'number' && m.n(`res:Free ${x.name}`) < r.free ? 'Free' : `Lv ${x.lv}`} go={open(() => m.cast(r.id, r.from, r.ab, r.free))} /> }) : []
+  const casts = m ? byLevel(spells.filter(m.castable)).map(([lv, l]) => <Part key={lv} title={levelBox(lv).title} keep={'menu:lv:' + lv} brief={l.map(r => SPELL.get(r.id)!.name).join(', ')}><div className="checks">{l.map(r => { const x = SPELL.get(r.id)!; return <Row key={r.id} name={x.name} tag={!x.lv || r.free === 'will' || typeof r.free === 'number' && m.n(`res:Free ${x.name}`) < r.free ? 'Free' : `Lv ${x.lv}`} go={open(() => m.cast(r.id, r.from, r.ab, r.free))} /> })}</div></Part>) : []
   // With Nick the extra attack belongs to the action, so it is not offered as a bonus action.
   const nick = arms.filter(isLight).length > 1 && arms.some(a => a.mastery === 'Nick'), owing = m && c && mine ? owed(c, m.list, turn) : []
   const second = k === 'bonus' && light.length > 1 && !nick ? light.map(a => attack(a, 'offhand')) : []
@@ -56,7 +58,7 @@ export function Menu(p: P) {
     {k === 'action' && <Group title="Still to make with this action">{owing.filter(x => x.nick).map(x => attack(x.a))}</Group>}
     {k === 'bonus' && nick && <p className="help">Because of Nick, your second weapon attack is part of your Attack action. Your bonus action is free for something else.</p>}
     {k === 'action' && <Group title="Anyone can do these">{basics(BASICS)}</Group>}
-    <Group title="Spells">{casts}</Group><Group title="From your bag">{drinks}</Group>
+    {casts}<Group title="From your bag">{drinks}</Group>
     {k === 'bonus' && !powers.length && !cunning && !casts.length && !drinks.length && !second.length && <p>{NONE.bonus}</p>}
     {!m && <p className="help">Add your character to see your own abilities and spells here.</p>}
     {out.length > 0 && <p className="help">Back after a rest: {out.join(', ')}.</p>}

@@ -11,7 +11,7 @@ import { toTop } from './top'
 import { Question } from './Question'
 import { BackgroundStep, ClassStep, Gear, OwnSpecies, Scores, SpeciesStep, buyLeft } from './Builder'
 import { Catch } from './Catch'
-import { SpellCard, SpellRow } from './SpellCard'
+import { byLevel, levelBox, SpellCard, SpellRow } from './SpellCard'
 import { Equip } from './Equip'
 const PrintPanel = lazy(() => import('./print/PrintPanel').then(m => ({ default: m.PrintPanel })))
 
@@ -88,14 +88,14 @@ export function spellNumbers(c: Character, show: (s: Sheet) => void) {
   ]
 }
 function Spells({ c, show }: { c: Character; show: (s: Sheet) => void }) {
-  const l = readySpells(c), k = casting(c), s = slots(c), lv = [...new Set(l.map(r => SPELL.get(r.id)!.lv))]
+  const l = readySpells(c), k = casting(c), s = slots(c)
   const free = (f: number | 'will' | undefined, from: string) => f === 'will' ? 'Free at will' : f ? `${f} free a ${from === 'Signature Spells' ? 'rest' : 'day'}` : ''
   const open = (id: string, from = '', ab = k?.ab) => () => show({ title: SPELL.get(id)!.name, body: <SpellCard c={c} id={id} from={from} ab={ab} /> })
   return <>{k && <Section wide title="Spellcasting" keep="s:numbers" brief={`Save DC ${k.dc.value}, ${sign(k.hit.value)} to hit`}><div className="callouts">
       {spellNumbers(c, show).map(x => <Callout key={x.name} {...x} />)}</div>
     {s.length > 0 && <h3>Spell slots</h3>}
     {s.length > 0 && <div className="slots">{s.map(x => <div key={x.lv}><span>Level {x.lv}</span><b aria-label={`${x.n} slots`}>{'●'.repeat(x.n)}</b></div>)}</div>}</Section>}
-    {lv.map(n => <Section key={n} title={n ? `Level ${n}` : 'Cantrips'} keep={'s:' + n} brief={l.filter(r => SPELL.get(r.id)!.lv === n).map(r => SPELL.get(r.id)!.name).join(', ')} help={n ? undefined : 'Cast these as often as you like.'}><ul className="cards">{l.filter(r => SPELL.get(r.id)!.lv === n).map(r => <SpellRow key={r.id} c={c} id={r.id} ab={r.ab} free={free(r.free, r.from)} open={open(r.id, r.from, r.ab)} />)}</ul></Section>)}</>
+    {byLevel(l).map(([n, y]) => <Section key={n} {...levelBox(n)} keep={'s:' + n} brief={y.map(r => SPELL.get(r.id)!.name).join(', ')} help={n ? undefined : 'Cast these as often as you like.'}><ul className="cards">{y.map(r => <SpellRow key={r.id} c={c} id={r.id} ab={r.ab} free={free(r.free, r.from)} open={open(r.id, r.from, r.ab)} />)}</ul></Section>)}</>
 }
 /** The choices that make the character who they are. From level 2 they are locked, so nobody changes one by accident. */
 const ROOTS = [['class', 'Class'], ['background', 'Background'], ['species', 'Species'], ['abilities', 'Ability scores']]
