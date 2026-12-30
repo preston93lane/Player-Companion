@@ -15,13 +15,15 @@ export type Item = {
 }
 /** One thing an item with uses can do. With atk, dmg or save it opens a roll. */
 export type ItemAct = { name: string; cost?: number; atk?: boolean; dmg?: string; save?: { ab: string; dc: number; half: boolean }; hurt?: string; note?: string }
+/** hits: how many hits it is good for, 1 when left out. lasts: every hit until the next rest instead. doses: how many times one of the item can be put on. edged: only for piercing and slashing weapons. */
+export type Coat = { dice: string; type: string; hits?: number; lasts?: boolean; doses?: number; save?: { ab: string; dc: number }; edged?: boolean }
 export type ItemFx = {
   hit?: { dice: string; type: string; beat?: number; save?: { ab: string; dc: number } }[]
   vs?: { on: 'save' | 'check' | 'init'; label: string }[]
   uses?: { n: number; rest: 'short' | 'long'; label?: string; acts?: ItemAct[] }
   note?: string
   drink?: { on: 'save' | 'check' | 'init'; label: string }[]
-  coat?: { dice: string; type: string; lasts?: boolean }   // lasts: until the next rest instead of one hit
+  coat?: Coat                      // it goes on a weapon, such as a poison or a blade oil
   keepConc?: boolean               // one use keeps a spell you would have lost
 }
 /** real is the true name of an item that players know by another one. Their name for it is the item's own name. */
