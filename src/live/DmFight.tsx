@@ -18,7 +18,7 @@ import { guardOf, sameGuard } from './harm'
 import { savesDue } from './powers'
 import { endFight, setSpent, spentOf, startTurn } from './spent'
 import { inspire } from './DmParty'
-import type { Foe, LogLine, Monster, Player, Saved, State } from './types'
+import { present, type Foe, type LogLine, type Monster, type Player, type Saved, type State } from './types'
 
 /** The ten the DM Screen has, in its order. Others a player sets on their phone show up after them. */
 const TEN: [id: string, icon: string][] = [['concentrating', '🧠'], ['prone', '⬇️'], ['poisoned', '🤢'], ['restrained', '🕸️'], ['stunned', '💫'], ['blinded', '🙈'], ['charmed', '💘'], ['frightened', '😱'], ['paralyzed', '🧊'], ['invisible', '👻']]
@@ -52,8 +52,8 @@ export function DmFight(p: DmProps) {
   // A new player is saved first, then stepped onto the board once their id is known.
   const [join, setJoin] = useState(''), sent = useRef('')
   useEffect(() => { const x = join && [...s.players].reverse().find(y => y.name === join); if (x && sent.current !== x.id) { sent.current = x.id; setJoin(''); void act('party', { ids: [x.id] }) } }, [join, s.players, act])
-  const names = [...new Set(s.players.map(x => x.extra?.party ?? ''))], party = () => { if (!s.players.length) return say('No players yet. Use + Player, or import your backup under Party.'); if (s.players.every(x => s.foes.some(f => f.player_id === x.id))) return say('Everyone is already on the board.'); if (names.length < 2) return void act('party')
-    ask(p, 'Party', [{ k: 'n', label: 'Party', type: 'select', opts: names.map(n => [n, `${n || 'No party name'} (${s.players.filter(x => (x.extra?.party ?? '') === n).length})`]) }], 'Add to board', d => void act('party', { ids: s.players.filter(x => (x.extra?.party ?? '') === d.n).map(x => x.id) })) }
+  const around = present(s.players), names = [...new Set(around.map(x => x.extra?.party ?? ''))], party = () => { if (!around.length) return say('No players yet. Use + Player, or import your backup under Party.'); if (around.every(x => s.foes.some(f => f.player_id === x.id))) return say('Everyone is already on the board.'); if (names.length < 2) return void act('party', { ids: around.map(x => x.id) })
+    ask(p, 'Party', [{ k: 'n', label: 'Party', type: 'select', opts: names.map(n => [n, `${n || 'No party name'} (${around.filter(x => (x.extra?.party ?? '') === n).length})`]) }], 'Add to board', d => void act('party', { ids: around.filter(x => (x.extra?.party ?? '') === d.n).map(x => x.id) })) }
   const custom = () => ask(p, 'Custom monster', [{ k: 'name', label: 'Name', value: 'Custom Monster' }, { k: 'ac', label: 'AC', type: 'number', value: 10 }, { k: 'hp', label: 'HP', type: 'number', value: 15 }, { k: 'ib', label: 'Initiative bonus', type: 'number', value: 0 }], 'Add monster', d => { if (d.name.trim()) void act('foes', { list: [{ name: d.name.trim(), ac: int(d.ac, 10), max_hp: Math.max(1, int(d.hp, 1)), init_bonus: int(d.ib) }] }) })
   const load = (f: Saved) => {
     const go = (hp: boolean) => { close(); void act('foes', { list: f.foes, exact: true, hp }) }, off = f.foes.flatMap(x => { const y = x.kind === 'player' && s.players.find(z => z.id === x.player_id || z.name.toLowerCase() === x.name?.toLowerCase()); return y && x.hp !== undefined && Math.min(x.hp, y.max_hp) !== y.hp ? [[y, x.hp] as const] : [] })

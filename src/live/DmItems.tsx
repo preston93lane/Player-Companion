@@ -10,7 +10,7 @@ import { DiceBoxes } from './DiceBoxes'
 import { WEAPON } from '../rules/data'
 import { coins, copyOf, isArmor, KINDS, RARITIES, readCoins, rowsOf, type Row } from './items'
 import { ItemFacts, itemLine, useFind } from './parts'
-import type { DmNotes, Item } from './types'
+import { present, type DmNotes, type Item } from './types'
 
 const finds = () => import('./data/finds.json').then(m => m.default as Record<string, string[]>)
 export function DmItems(p: DmProps) {
@@ -35,7 +35,7 @@ function Detail({ i, s, act, say, edit }: DmProps & { i: Row; edit: (i: Row, cop
   const [qty, setQty] = useState(1), [open, setOpen] = useState(false), [text, setText] = useState(i.revealed || i.lib?.dm.hidden || ''), [named, setNamed] = useState(false), what = i.lib ? { item: i.lib.id } : { data: copyOf(i) }, dm = i.lib?.dm ?? {}
   const give = (player?: string, name = 'the party loot') => void act('add', { player, qty, ...what }).then(ok => ok && say(`${i.name} went to ${name}.`))
   return <section className="panel"><h2>{i.name}</h2><div className="panel-body">
-    <h3>Give {qty > 1 ? qty : 'it'} to</h3><div className="filters">{s.players.map(x => <button key={x.id} className="filter" onClick={() => give(x.id, x.name)}>{x.name}</button>)}<button className="filter" onClick={() => give()}>Party loot</button><span className="step"><button aria-label="Fewer" disabled={qty <= 1} onClick={() => setQty(qty - 1)}>−</button><output aria-label="How many">{qty}</output><button aria-label="More" onClick={() => setQty(qty + 1)}>+</button></span></div>
+    <h3>Give {qty > 1 ? qty : 'it'} to</h3><div className="filters">{present(s.players).map(x => <button key={x.id} className="filter" onClick={() => give(x.id, x.name)}>{x.name}</button>)}<button className="filter" onClick={() => give()}>Party loot</button><span className="step"><button aria-label="Fewer" disabled={qty <= 1} onClick={() => setQty(qty - 1)}>−</button><output aria-label="How many">{qty}</output><button aria-label="More" onClick={() => setQty(qty + 1)}>+</button></span></div>
     {s.shops.length > 0 && <><h3>Put it on sale in</h3><div className="filters">{s.shops.map(x => <button key={x.id} className="filter" disabled={x.stock.some(k => k.data.name === (i.as ?? i.name))} onClick={() => void act('stock', { shop: x.id, items: [{ ...what, price: i.cp ?? readCoins(dm.value ?? '') ?? 0, qty: i.lib ? 1 : null }] }).then(ok => ok && say(`${i.name} is on the shelf at ${x.name}. Check its price under Shops.`))}>{x.name}</button>)}</div></>}
     <h3>What players see</h3><p className="asname">{i.as ?? i.name}</p><ItemFacts i={i} />{!i.text && !i.revealed && <p className="help">No description.</p>}
     {i.lib && <><Notes dm={dm} real />
@@ -71,5 +71,5 @@ const TABLE: Record<string, string> = { pocket: 'Pocket trash', salvage: 'Salvag
 function Finds(p: DmProps) {
   const { s, act, srd, show } = p, known = (t: string) => srd?.find(i => i.name.toLowerCase() === t.toLowerCase()), [l, setL] = useState<string[]>([]), roll = async (k: string) => { const t = (await finds())[k]; setL(o => [t[Math.floor(Math.random() * t.length)], ...o]) }
   const give = (t: string, player?: string) => { const hit = known(t); void act('add', { player, data: hit ? copyOf(hit) : { name: t, kind: 'treasure' } }).then(ok => ok && setL(o => o.filter(x => x !== t))) }
-  return <><p>Roll on the loot tables from your DM Screen, then hand it out.</p><div className="filters">{Object.entries(TABLE).map(([k, n]) => <button key={k} className="filter" onClick={() => void roll(k)}>{n}</button>)}</div><ul className="list">{l.map((t, i) => <li key={t + i}>{known(t) ? <button className="link name" onClick={() => show({ title: t, body: <ItemPage i={known(t)!} {...p} /> })}><b>{t}</b></button> : <b>{t}</b>}<div className="filters">{s.players.map(x => <button key={x.id} className="filter" onClick={() => give(t, x.id)}>{x.name}</button>)}<button className="filter" onClick={() => give(t)}>Party loot</button><button className="link" onClick={() => setL(l.filter((_, j) => j !== i))}>Skip it</button></div></li>)}</ul></>
+  return <><p>Roll on the loot tables from your DM Screen, then hand it out.</p><div className="filters">{Object.entries(TABLE).map(([k, n]) => <button key={k} className="filter" onClick={() => void roll(k)}>{n}</button>)}</div><ul className="list">{l.map((t, i) => <li key={t + i}>{known(t) ? <button className="link name" onClick={() => show({ title: t, body: <ItemPage i={known(t)!} {...p} /> })}><b>{t}</b></button> : <b>{t}</b>}<div className="filters">{present(s.players).map(x => <button key={x.id} className="filter" onClick={() => give(t, x.id)}>{x.name}</button>)}<button className="filter" onClick={() => give(t)}>Party loot</button><button className="link" onClick={() => setL(l.filter((_, j) => j !== i))}>Skip it</button></div></li>)}</ul></>
 }

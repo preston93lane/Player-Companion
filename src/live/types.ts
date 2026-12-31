@@ -33,7 +33,7 @@ export type Held = { id: string; player: string | null; item?: string | null; da
 /** free marks a spell cast without a slot; sk is its spell and src where it comes from. */
 export type Counter = { n: string; max: number; u: number; rest: 'short' | 'long'; free?: boolean; sk?: string; src?: string }
 /** What a paper sheet holds beyond the basics. The DM writes it, and only its own player reads it. */
-export type Extra = { party?: string; sc?: Record<string, number>; pi?: number; pv?: number; sdc?: number; spells?: string[]; mans?: { name: string; desc: string }[]; traits?: { name: string; note: string }[] }
+export type Extra = { away?: boolean; party?: string; sc?: Record<string, number>; pi?: number; pv?: number; sdc?: number; spells?: string[]; mans?: { name: string; desc: string }[]; traits?: { name: string; note: string }[] }
 export type LootTier = 'pocket' | 'salvage' | 'minor' | 'major'
 export type Find = { v: LootTier; t: string; n: string; keep: boolean; used: boolean }
 export type LootScene = { name: string; scene: string; kind: string; tier: string; items: Find[] }
@@ -83,3 +83,6 @@ export type Monster = {
 }
 /** Sends one change. Resolves to false, with the reason already on screen, when the table says no. */
 export type Act = (act: string, a?: object, undo?: { text: string; act: string; a: object }) => Promise<boolean>
+
+/** Everyone not marked away. An away character is kept, but left out of payouts, fights and hand-out lists. */
+export const present = (players: Player[]) => players.filter(p => !p.extra?.away)

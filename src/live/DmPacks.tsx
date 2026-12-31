@@ -4,7 +4,7 @@ import type { DmProps } from './Dm'
 import { ItemPage, rowOf } from './DmItem'
 import { coins, copyOf, readCoins, rowsOf, type Row } from './items'
 import { Edit, PickRow, useFind } from './parts'
-import type { Item, Pack, PackRow } from './types'
+import { present, type Item, type Pack, type PackRow } from './types'
 
 /** Bundles of loot built ahead of time and handed out in one tap. */
 export function DmPacks(p: DmProps) {
@@ -24,7 +24,7 @@ export function DmPacks(p: DmProps) {
       : <div className="split shops"><nav className="panel" aria-label="Loot packs"><h2>Packs</h2><ul className="rows pick panel-body">{packs.map(x => <li key={x.id} className={x.id === pack.id ? 'sel' : ''}><button aria-current={x.id === pack.id ? 'true' : undefined} onClick={() => setSel(x.id)}><span><b>{x.name}</b><small>{[`${x.items.length} ${x.items.length === 1 ? 'item' : 'items'}`, x.cp > 0 && coins(x.cp)].filter(Boolean).join(', ')}</small></span></button></li>)}</ul></nav>
         <div className="shop" key={pack.id}><section className="panel"><h2>{pack.name}</h2><div className="panel-body">
           <div className="quick"><label>Name<Edit label="Pack name" value={pack.name} save={v => v.trim() && save({ ...pack, name: v.trim() })} /></label><label>Coins<Edit label="Coins in the pack" value={coins(pack.cp)} save={v => { const n = readCoins(v); if (n === undefined) say('Type the amount like 120 gp.'); else save({ ...pack, cp: n }) }} /></label></div>
-          <h3>Hand it out</h3><div className="filters"><button className="main" disabled={!pack.items.length && !pack.cp} onClick={() => give()}>To the party</button>{s.players.map(x => <button key={x.id} className="filter" disabled={!pack.items.length && !pack.cp} onClick={() => give(x.id, x.name)}>{x.name}</button>)}</div>
+          <h3>Hand it out</h3><div className="filters"><button className="main" disabled={!pack.items.length && !pack.cp} onClick={() => give()}>To the party</button>{present(s.players).map(x => <button key={x.id} className="filter" disabled={!pack.items.length && !pack.cp} onClick={() => give(x.id, x.name)}>{x.name}</button>)}</div>
           <p className="help">To the party puts the items in the party loot and splits the coins between everyone. The pack stays here, so you can hand it out again.</p>
           <Part title="In the pack" keep="pk:in" brief={`${pack.items.length}`}>{!pack.items.length && <p className="help">Nothing yet. Search below to add things.</p>}
           <ul className="rows">{pack.items.map((r, i) => <li key={(r.item ?? r.data?.name) + String(i)} className="res"><button className="link name" disabled={!!r.item && !rowOf(s, r.item)} onClick={() => read(r, i)}><b>{what(r)}</b></button><span className="step"><button aria-label={`One fewer ${what(r)}`} onClick={() => save({ ...pack, items: r.qty > 1 ? pack.items.map((x, j) => j === i ? { ...x, qty: x.qty - 1 } : x) : pack.items.filter((_, j) => j !== i) })}>−</button><output>{r.qty}</output><button aria-label={`One more ${what(r)}`} onClick={() => save({ ...pack, items: pack.items.map((x, j) => j === i ? { ...x, qty: x.qty + 1 } : x) })}>+</button></span></li>)}</ul></Part>
