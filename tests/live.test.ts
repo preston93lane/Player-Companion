@@ -385,3 +385,14 @@ test('a fight note keeps odd names from turning into formatting', () => {
   const s: any = { campaign: 'A "b"', round: 2, now: '2026-01-02T03:04:00Z', players: [], foes: [{ id: 'x', kind: 'monster', name: 'A|b *c*', hp: 3, max_hp: 5 }], library: [] }
   const { text } = fightNote(s, []); expect(text).toContain('| A\\|b \\*c\\* | 0 | 3 of 5 HP |'); expect(text).toContain('campaign: "A \\"b\\""'); expect(text).toContain('Nothing was recorded.')
 })
+
+test('an away character is kept, but hidden from the others and left out of a shared pack', async () => {
+  let s = await dm('player', { name: 'Stays' }); const c = s.players.at(-1); s = await dm('player', { name: 'Visits', cp: 500 }); const d = s.players.at(-1)
+  await dm('extra', { player: d.id, set: { away: true } })
+  expect(who(await see(c), d)).toBeUndefined(); expect(who(await see(d), d)).toBeDefined(); expect(who(await see(), d).extra.away).toBe(true)
+  s = await dm('pack', { name: 'Away chest', cp: 100, items: [] })
+  await dm('givepack', { id: s.packs.find((x: any) => x.name === 'Away chest').id })
+  expect(who(await see(), d).cp).toBe(500)
+  await dm('extra', { player: d.id, set: { away: null } })
+  expect(who(await see(c), d)).toBeDefined()
+})

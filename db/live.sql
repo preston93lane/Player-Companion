@@ -152,7 +152,7 @@ begin
   return jsonb_build_object('role', case when dm then 'dm' else 'player' end, 'campaign', g.name, 'topic', g.topic, 'rev', g.rev, 'libRev', g.lib_rev, 'me', me.id, 'now', now(),
     'selfServe', g.self_serve, 'round', g.round, 'turn', case when dm or not exists (select 1 from dnd.foe f where f.id = g.turn and f.hidden) then g.turn end, 'fighting', g.fighting,
     'players', (select coalesce(jsonb_agg(case when dm or p.id = me.id then to_jsonb(p) - 'campaign_id' - 'ord'
-        else jsonb_build_object('id', p.id, 'name', p.name, 'line', p.line, 'hp', p.hp, 'max_hp', p.max_hp, 'temp', p.temp, 'conditions', p.conditions) end order by p.ord), '[]') from dnd.player p where p.campaign_id = g.id),
+        else jsonb_build_object('id', p.id, 'name', p.name, 'line', p.line, 'hp', p.hp, 'max_hp', p.max_hp, 'temp', p.temp, 'conditions', p.conditions) end order by p.ord), '[]') from dnd.player p where p.campaign_id = g.id and (dm or p.id = me.id or p.extra->>'away' is null)),
     'inv', (select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'player', i.player_id, 'item', case when dm then i.item_id end, 'data', i.data, 'qty', i.qty, 'worn', i.worn, 'attuned', i.attuned, 'note', i.note) order by i.ord), '[]')
         from dnd.inv i where i.campaign_id = g.id and (dm or i.player_id = me.id or i.player_id is null)),
     'shops', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'blurb', s.blurb, 'open', s.open, 'pays', jsonb_build_array(s.pays, s.pays_uncommon, s.pays_rare), 'offers', s.offers, 'cash', case when dm then s.cash end, 'purse', case when dm then s.purse end,
@@ -634,9 +634,9 @@ begin
     if msg <> '' then insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, tid, 'loot', coalesce(q.name, 'The party loot') || ' received ' || msg || '.'); end if;
     cost := (x->>'cp')::bigint;
     if cost > 0 then
-      select count(*) into old from dnd.player where campaign_id = g.id;
+      select count(*) into old from dnd.player where campaign_id = g.id and extra->>'away' is null;
       at_ := 0;
-      for q in select z.* from dnd.player z where z.campaign_id = g.id and (tid is null or z.id = tid) order by z.ord loop
+      for q in select z.* from dnd.player z where z.campaign_id = g.id and (z.id = tid or (tid is null and z.extra->>'away' is null)) order by z.ord loop
         n := case when tid is null then cost / old + case when at_ < cost % old then 1 else 0 end else cost end; at_ := at_ + 1;
         update dnd.player set cp = cp + n where id = q.id;
         insert into dnd.log (campaign_id, player_id, kind, text) values (g.id, q.id, 'loot', q.name || ' received ' || dnd.coins(n) || '.');

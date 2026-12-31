@@ -7,7 +7,7 @@ import { useOpened } from './DmFight'
 import { canWear, coins, copyOf, KINDS, realName, rowsOf, type Row } from './items'
 import { itemLine, Money, snug, tint, useFind } from './parts'
 import { numbers, PcSheet } from './PcSheet'
-import type { Held, Item, Player } from './types'
+import { present, type Held, type Item, type Player } from './types'
 
 const RARITIES = ['common', 'uncommon', 'rare', 'very rare', 'legendary', 'artifact']
 /** What the mouse is carrying: something from a bag, or a fresh one from the item list. */
@@ -51,7 +51,7 @@ const Step = ({ n, max, set }: { n: number; max: number; set: (n: number) => voi
 export function Give({ i, ...p }: DmProps & { i: Item }) {
   const { s, act, close } = p, [n, setN] = useState(1), to = (player?: string) => { void act('add', { player, qty: n, ...fresh(i) }); close() }
   return <ItemPage i={i} {...p}>
-    <h3>How many?</h3><Step n={n} max={999} set={setN} /><h3>Give {n > 1 ? n : 'it'} to</h3><div className="filters">{s.players.map(x => <button key={x.id} className="filter" onClick={() => to(x.id)}>{x.name}</button>)}<button className="filter" onClick={() => to()}>Party loot</button></div></ItemPage>
+    <h3>How many?</h3><Step n={n} max={999} set={setN} /><h3>Give {n > 1 ? n : 'it'} to</h3><div className="filters">{present(s.players).map(x => <button key={x.id} className="filter" onClick={() => to(x.id)}>{x.name}</button>)}<button className="filter" onClick={() => to()}>Party loot</button></div></ItemPage>
 }
 function HowMany({ max, verb, go }: { max: number; verb: string; go: (n: number) => void }) {
   const [n, setN] = useState(max)
